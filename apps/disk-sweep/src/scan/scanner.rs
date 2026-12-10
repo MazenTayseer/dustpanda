@@ -1,0 +1,257 @@
+//! The disk scanner: walks a folder in parallel and measures everything inside.
+//!
+//! Size rules:
+//! - Sizes are the space used on disk (allocated size), like `du` reports.
+//! - A file with several hard links is counted once (the first place we see it).
+//! - Symbolic links are listed but never followed.
+//! - Other volumes are not entered unless `ScanOptions::cross_volumes` is set.
+//! - Folders we cannot read are kept, marked `unreadable` and counted.
+
+use crate::scan::tree::{Flags, NodeKind};
+use crate::system::platform;
+use rayon::prelude::*;
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::fs::{self, Metadata};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+#[derive(Clone, Debug, Default)]
+pub struct ScanOptions {
+    /// Also scan other disks that are mounted inside the folder.
+    pub cross_volumes: bool,
+}
+
+/// One scanned file or folder, before it is stored in the final `Tree`.
+pub struct ScannedEntry {
+    pub name: OsString,
+    pub kind: NodeKind,
+    /// Bytes on disk, including everything inside (for folders).
+    pub size: u64,
+    pub file_count: u64,
+    pub flags: Flags,
+    pub children: Vec<ScannedEntry>,
+}
+
+/// Live counters the UI can show while a scan runs. Safe to read from any thread.
+#[derive(Default)]
+pub struct Progress {
+    pub files: AtomicU64,
+    pub dirs: AtomicU64,
+    pub bytes: AtomicU64,
+    pub errors: AtomicU64,
+}
+
+#[derive(Debug)]
+pub enum ScanError {
+    Cancelled,
+    /// The folder to scan could not be opened at all.
+    CannotRead(PathBuf, io::Error),
+    /// ...because of macOS privacy protection, which Full Disk Access lifts.
+    NeedsFullDiskAccess(PathBuf),
+    NotAFolder(PathBuf),
+    /// The scanner's worker threads could not be started.
+    Threads(rayon::ThreadPoolBuildError),
+}
+
+impl std::fmt::Display for ScanError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ScanError::Cancelled => write!(f, "The scan was cancelled."),
+            ScanError::NeedsFullDiskAccess(path) => write!(
+                f,
+                "macOS blocked access to {}. Give the app Full Disk Access to scan it.",
+                path.display()
+            ),
+            ScanError::CannotRead(path, err) => write!(f, "Cannot read {}: {err}", path.display()),
+            ScanError::NotAFolder(path) => write!(f, "{} is not a folder.", path.display()),
+            ScanError::Threads(err) => write!(f, "Could not start the scanner: {err}"),
+        }
+    }
+}
+
+/// Scans `root` and everything inside it.
+///
+/// Runs on several threads at once. Check `progress` from another thread to
+/// follow along, and set `cancel` to true to stop early.
+pub fn scan(
+    root: &Path,
+    options: &ScanOptions,
+    progress: &Progress,
+    cancel: &AtomicBool,
+) -> Result<ScannedEntry, ScanError> {
+    // A privacy block is only worth explaining when Full Disk Access would lift it.
+    // With access granted, what macOS still refuses is locked for every app.
+    let privacy_fixable = platform::full_disk_access() != Some(true);
+    let cannot_read = |err: io::Error| {
+        if privacy_fixable && platform::is_privacy_block(&err) {
+            ScanError::NeedsFullDiskAccess(root.to_path_buf())
+        } else {
+            ScanError::CannotRead(root.to_path_buf(), err)
+        }
+    };
+    // For the starting folder we do follow a symlink, because the user picked it on purpose.
+    let meta = fs::metadata(root).map_err(cannot_read)?;
+    if !meta.is_dir() {
+        return Err(ScanError::NotAFolder(root.to_path_buf()));
+    }
+    // Fail early with a clear message if the starting folder itself is unreadable.
+    fs::read_dir(root).map_err(cannot_read)?;
+
+    let info = platform::entry_info(&meta);
+    let rules = platform::volume_rules(root);
+    let mut allowed_devices = rules.extra_devices;
+    allowed_devices.push(info.device);
+
+    let scanner = Scanner {
+        options,
+        progress,
+        cancel,
+        privacy_fixable,
+        allowed_devices,
+        skip_paths: rules.skip_paths,
+        seen_hard_links: Mutex::new(HashSet::new()),
+    };
+    let root_entry = ScannedEntry {
+        name: root.as_os_str().to_owned(),
+        kind: NodeKind::Dir,
+        size: info.allocated,
+        file_count: 0,
+        flags: Flags::default(),
+        children: Vec::new(),
+    };
+
+    // Our own thread pool, with tidybara stacks because each folder level uses a bit of stack.
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .max(4);
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .stack_size(16 * 1024 * 1024)
+        .build()
+        .map_err(ScanError::Threads)?;
+    let result = pool.install(|| scanner.scan_dir(root, root_entry));
+
+    if cancel.load(Ordering::Relaxed) {
+        return Err(ScanError::Cancelled);
+    }
+    Ok(result)
+}
+
+struct Scanner<'a> {
+    options: &'a ScanOptions,
+    progress: &'a Progress,
+    cancel: &'a AtomicBool,
+    /// False when the app already has Full Disk Access, so no folder is marked as needing it.
+    privacy_fixable: bool,
+    allowed_devices: Vec<u64>,
+    skip_paths: Vec<PathBuf>,
+    /// (device, inode) of every hard-linked file seen so far.
+    seen_hard_links: Mutex<HashSet<(u64, u64)>>,
+}
+
+impl Scanner<'_> {
+    /// Reads one folder, then scans its subfolders in parallel.
+    fn scan_dir(&self, path: &Path, mut dir: ScannedEntry) -> ScannedEntry {
+        if self.cancel.load(Ordering::Relaxed) {
+            return dir;
+        }
+        self.progress.dirs.fetch_add(1, Ordering::Relaxed);
+
+        let entries = match fs::read_dir(path) {
+            Ok(entries) => entries,
+            Err(err) => {
+                dir.flags.unreadable = true;
+                dir.flags.privacy_blocked =
+                    self.privacy_fixable && platform::is_privacy_block(&err);
+                self.progress.errors.fetch_add(1, Ordering::Relaxed);
+                return dir;
+            }
+        };
+
+        let mut subdirs = Vec::new();
+        for entry in entries {
+            // A folder can hold a huge number of items; stop reading it when cancelled.
+            if self.cancel.load(Ordering::Relaxed) {
+                return dir;
+            }
+            // An entry can vanish or fail between listing and reading; skip it.
+            let Ok(entry) = entry else {
+                self.progress.errors.fetch_add(1, Ordering::Relaxed);
+                continue;
+            };
+            // `DirEntry::metadata` does not follow symlinks, which is what we want.
+            let Ok(meta) = entry.metadata() else {
+                self.progress.errors.fetch_add(1, Ordering::Relaxed);
+                continue;
+            };
+            let child_path = entry.path();
+            let child = self.measure(entry.file_name(), &child_path, &meta);
+            if child.kind == NodeKind::Dir && !child.flags.other_volume {
+                subdirs.push((child_path, child));
+            } else {
+                dir.children.push(child);
+            }
+        }
+
+        // Scan subfolders on whichever threads are free (rayon shares the work).
+        let scanned: Vec<ScannedEntry> = subdirs
+            .into_par_iter()
+            .map(|(child_path, child)| self.scan_dir(&child_path, child))
+            .collect();
+        dir.children.extend(scanned);
+
+        dir.size += dir.children.iter().map(|c| c.size).sum::<u64>();
+        dir.file_count += dir.children.iter().map(|c| c.file_count).sum::<u64>();
+        dir
+    }
+
+    /// Measures one entry (without looking inside folders yet).
+    fn measure(&self, name: OsString, path: &Path, meta: &Metadata) -> ScannedEntry {
+        let info = platform::entry_info(meta);
+        let file_type = meta.file_type();
+        let kind = if file_type.is_symlink() {
+            NodeKind::Symlink
+        } else if file_type.is_dir() {
+            NodeKind::Dir
+        } else if file_type.is_file() {
+            NodeKind::File
+        } else {
+            NodeKind::Other
+        };
+
+        let mut entry = ScannedEntry {
+            name,
+            kind,
+            size: info.allocated,
+            file_count: if kind == NodeKind::Dir { 0 } else { 1 },
+            flags: Flags::default(),
+            children: Vec::new(),
+        };
+
+        if kind == NodeKind::Dir {
+            let skipped = self.skip_paths.iter().any(|skip| skip == path);
+            let other_volume = !self.allowed_devices.contains(&info.device);
+            if skipped || (other_volume && !self.options.cross_volumes) {
+                // Its space belongs to another volume, so it adds nothing here.
+                entry.flags.other_volume = true;
+                entry.size = 0;
+            }
+        } else {
+            if info.link_count > 1 && !self.first_time_seen(info.device, info.inode) {
+                entry.flags.hard_link_duplicate = true;
+                entry.size = 0;
+            }
+            self.progress.files.fetch_add(1, Ordering::Relaxed);
+            self.progress.bytes.fetch_add(entry.size, Ordering::Relaxed);
+        }
+        entry
+    }
+
+    /// Remembers a hard-linked file. Returns false if we had already seen it.
+    fn first_time_seen(&self, device: u64, inode: u64) -> bool {
+        self.seen_hard_links.lock().unwrap().insert((device, inode))
+    }
+}

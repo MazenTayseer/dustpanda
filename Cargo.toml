@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["apps/*"]
+# Shared crates go in crates/ once a second app shows what is really shared
+# (see tasks/dev-junk-plan.md). Add "crates/*" to members then.
+
+[workspace.package]
+edition = "2024"
+
+# Profiles only work in the workspace root, so Disk Sweep's release settings live here.
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

@@ -1,0 +1,402 @@
+//! The scan result: every file and folder, kept in one compact list in memory.
+//!
+//! Each entry ("node") is stored in `Tree::nodes` and is referred to by its
+//! position in that list (its `NodeId`). The UI only ever holds these numbers
+//! and asks for details when it needs them, so it never has to load millions
+//! of entries at once.
+
+use crate::scan::file_types::FileType;
+use crate::scan::scanner::ScannedEntry;
+use std::cmp::Reverse;
+use std::ffi::OsStr;
+use std::path::PathBuf;
+
+pub type NodeId = u32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NodeKind {
+    File,
+    Dir,
+    Symlink,
+    /// Sockets, device files, pipes and similar special entries.
+    Other,
+}
+
+/// Special situations worth showing in the UI.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Flags {
+    /// The folder could not be read, so its contents are missing.
+    pub unreadable: bool,
+    /// ...and the reason is macOS privacy protection, and the app has no Full Disk
+    /// Access yet (granting it fixes this). Folders macOS locks for every app are only `unreadable`.
+    pub privacy_blocked: bool,
+    /// The folder is a different volume, so it was not scanned.
+    pub other_volume: bool,
+    /// A hard link to a file that is already counted elsewhere, so its size is 0 here.
+    pub hard_link_duplicate: bool,
+}
+
+pub struct Node {
+    pub name: Box<OsStr>,
+    pub parent: Option<NodeId>,
+    /// Always kept sorted from largest to smallest.
+    pub children: Vec<NodeId>,
+    /// Bytes on disk, including everything inside (for folders).
+    pub size: u64,
+    /// Number of files inside (1 for a file, 0 for an empty folder).
+    pub file_count: u64,
+    pub kind: NodeKind,
+    pub file_type: FileType,
+    pub flags: Flags,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SortBy {
+    Size,
+    Name,
+    FileCount,
+}
+
+/// Totals for one file type, used by the legend.
+#[derive(Clone, Copy, Debug)]
+pub struct TypeTotal {
+    pub file_type: FileType,
+    pub size: u64,
+    pub file_count: u64,
+}
+
+pub struct Tree {
+    pub nodes: Vec<Node>,
+    /// Full path of the scanned folder (the root node).
+    pub root_path: PathBuf,
+}
+
+impl Tree {
+    /// The scanned folder itself is always the first node.
+    pub const ROOT: NodeId = 0;
+
+    /// Turns a finished scan into a `Tree`.
+    pub fn from_scan(root_path: PathBuf, scanned: ScannedEntry) -> Tree {
+        let mut tree = Tree {
+            nodes: Vec::new(),
+            root_path,
+        };
+        tree.add_entry(scanned, None);
+        tree
+    }
+
+    /// Adds a scanned entry (and everything inside it) and returns its id.
+    fn add_entry(&mut self, entry: ScannedEntry, parent: Option<NodeId>) -> NodeId {
+        let id = self.nodes.len() as NodeId;
+        let ScannedEntry {
+            name,
+            kind,
+            size,
+            file_count,
+            flags,
+            mut children,
+        } = entry;
+        let file_type = match kind {
+            NodeKind::File => FileType::from_name(&name),
+            _ => FileType::Other,
+        };
+        self.nodes.push(Node {
+            name: name.into_boxed_os_str(),
+            parent,
+            children: Vec::new(),
+            size,
+            file_count,
+            kind,
+            file_type,
+            flags,
+        });
+
+        // Sorting here means children get ids in largest-first order
+        // (`Reverse` turns the usual smallest-first order around).
+        children.sort_by_key(|c| Reverse(c.size));
+        let child_ids = children
+            .into_iter()
+            .map(|child| self.add_entry(child, Some(id)))
+            .collect();
+        self.nodes[id as usize].children = child_ids;
+        id
+    }
+
+    pub fn node(&self, id: NodeId) -> &Node {
+        &self.nodes[id as usize]
+    }
+
+    /// True if `id` exists and is still part of the tree (not trashed or replaced by a rescan).
+    pub fn contains(&self, id: NodeId) -> bool {
+        if id as usize >= self.nodes.len() {
+            return false;
+        }
+        let mut current = id;
+        while let Some(parent) = self.node(current).parent {
+            current = parent;
+        }
+        current == Tree::ROOT
+    }
+
+    /// The display name. The root shows its full path.
+    pub fn name(&self, id: NodeId) -> String {
+        if id == Tree::ROOT {
+            self.root_path.to_string_lossy().into_owned()
+        } else {
+            self.node(id).name.to_string_lossy().into_owned()
+        }
+    }
+
+    /// The ids from the root down to `id` (both included).
+    pub fn ancestors(&self, id: NodeId) -> Vec<NodeId> {
+        let mut chain = vec![id];
+        let mut current = id;
+        while let Some(parent) = self.node(current).parent {
+            chain.push(parent);
+            current = parent;
+        }
+        chain.reverse();
+        chain
+    }
+
+    /// The full path on disk of a node.
+    pub fn path(&self, id: NodeId) -> PathBuf {
+        let mut path = self.root_path.clone();
+        for ancestor in self.ancestors(id).into_iter().skip(1) {
+            path.push(&*self.node(ancestor).name);
+        }
+        path
+    }
+
+    /// The children of a folder in the requested order (largest first for size and count).
+    pub fn sorted_children(&self, id: NodeId, sort: SortBy) -> Vec<NodeId> {
+        let mut children = self.node(id).children.clone();
+        match sort {
+            SortBy::Size => {} // already stored largest-first
+            SortBy::Name => children.sort_by_cached_key(|&c| self.name(c).to_lowercase()),
+            SortBy::FileCount => children.sort_by_key(|&c| Reverse(self.node(c).file_count)),
+        }
+        children
+    }
+
+    /// Calls `visit` for `id` and every node inside it.
+    pub fn walk(&self, id: NodeId, mut visit: impl FnMut(NodeId, &Node)) {
+        // A to-do list instead of recursion, because folders can be nested very deeply.
+        let mut todo = vec![id];
+        while let Some(current) = todo.pop() {
+            let node = self.node(current);
+            visit(current, node);
+            todo.extend_from_slice(&node.children);
+        }
+    }
+
+    /// Every folder that could not be read.
+    pub fn unreadable(&self) -> Vec<NodeId> {
+        let mut found = Vec::new();
+        self.walk(Tree::ROOT, |id, node| {
+            if node.flags.unreadable {
+                found.push(id);
+            }
+        });
+        found
+    }
+
+    /// Size and file count per file type for everything inside `id`.
+    pub fn type_totals(&self, id: NodeId) -> Vec<TypeTotal> {
+        let mut totals: Vec<TypeTotal> = FileType::ALL
+            .iter()
+            .map(|&file_type| TypeTotal {
+                file_type,
+                size: 0,
+                file_count: 0,
+            })
+            .collect();
+        self.walk(id, |_, node| {
+            if node.kind != NodeKind::Dir {
+                let total = &mut totals[node.file_type.index()];
+                total.size += node.size;
+                total.file_count += 1;
+            }
+        });
+        totals
+    }
+
+    /// Takes a node out of the tree (after it was moved to the Trash) and
+    /// updates the totals of every folder above it.
+    pub fn remove(&mut self, id: NodeId) {
+        let Some(parent) = self.node(id).parent else {
+            return; // the root cannot be removed
+        };
+        let (size, file_count) = (self.node(id).size, self.node(id).file_count);
+        self.nodes[parent as usize].children.retain(|&c| c != id);
+        self.nodes[id as usize].parent = None;
+        self.add_to_ancestors(parent, -(size as i128), -(file_count as i128));
+    }
+
+    /// Replaces a folder's contents with a fresh scan of that folder.
+    /// The folder keeps its id, so the UI's selection stays valid.
+    pub fn replace_contents(&mut self, id: NodeId, fresh: ScannedEntry) {
+        let old = self.node(id);
+        let (old_size, old_count) = (old.size, old.file_count);
+
+        // Cut the old children loose. They stay in the list but are unreachable.
+        for child in std::mem::take(&mut self.nodes[id as usize].children) {
+            self.nodes[child as usize].parent = None;
+        }
+
+        let ScannedEntry {
+            size,
+            file_count,
+            flags,
+            mut children,
+            ..
+        } = fresh;
+        children.sort_by_key(|c| Reverse(c.size));
+        let child_ids = children
+            .into_iter()
+            .map(|child| self.add_entry(child, Some(id)))
+            .collect();
+        let node = &mut self.nodes[id as usize];
+        node.children = child_ids;
+        node.size = size;
+        node.file_count = file_count;
+        node.flags = flags;
+
+        if let Some(parent) = self.node(id).parent {
+            let size_change = size as i128 - old_size as i128;
+            let count_change = file_count as i128 - old_count as i128;
+            self.add_to_ancestors(parent, size_change, count_change);
+        }
+    }
+
+    /// Adds (or subtracts) size and file count to `start` and all folders above it,
+    /// and keeps every affected children list sorted largest-first.
+    fn add_to_ancestors(&mut self, start: NodeId, size_change: i128, count_change: i128) {
+        let mut current = Some(start);
+        while let Some(id) = current {
+            let node = &mut self.nodes[id as usize];
+            node.size = (node.size as i128 + size_change).max(0) as u64;
+            node.file_count = (node.file_count as i128 + count_change).max(0) as u64;
+            self.sort_children_by_size(id);
+            current = self.node(id).parent;
+        }
+    }
+
+    fn sort_children_by_size(&mut self, id: NodeId) {
+        let mut children = std::mem::take(&mut self.nodes[id as usize].children);
+        children.sort_by_key(|&c| Reverse(self.node(c).size));
+        self.nodes[id as usize].children = children;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(name: &str, size: u64) -> ScannedEntry {
+        ScannedEntry {
+            name: name.into(),
+            kind: NodeKind::File,
+            size,
+            file_count: 1,
+            flags: Flags::default(),
+            children: Vec::new(),
+        }
+    }
+
+    fn dir(name: &str, children: Vec<ScannedEntry>) -> ScannedEntry {
+        ScannedEntry {
+            name: name.into(),
+            kind: NodeKind::Dir,
+            size: children.iter().map(|c| c.size).sum(),
+            file_count: children.iter().map(|c| c.file_count).sum(),
+            flags: Flags::default(),
+            children,
+        }
+    }
+
+    fn sample() -> Tree {
+        // root/
+        //   small.txt (10)
+        //   sub/ (big.mov 300, b.rs 50)
+        let root = dir(
+            "root",
+            vec![
+                file("small.txt", 10),
+                dir("sub", vec![file("b.rs", 50), file("big.mov", 300)]),
+            ],
+        );
+        Tree::from_scan(PathBuf::from("/data/root"), root)
+    }
+
+    fn find(tree: &Tree, name: &str) -> NodeId {
+        (0..tree.nodes.len() as NodeId)
+            .find(|&id| tree.name(id) == name)
+            .unwrap()
+    }
+
+    #[test]
+    fn children_are_sorted_largest_first() {
+        let tree = sample();
+        let names: Vec<String> = tree
+            .node(Tree::ROOT)
+            .children
+            .iter()
+            .map(|&c| tree.name(c))
+            .collect();
+        assert_eq!(names, ["sub", "small.txt"]);
+        let by_name: Vec<String> = tree
+            .sorted_children(Tree::ROOT, SortBy::Name)
+            .iter()
+            .map(|&c| tree.name(c))
+            .collect();
+        assert_eq!(by_name, ["small.txt", "sub"]);
+    }
+
+    #[test]
+    fn paths_are_built_from_the_root() {
+        let tree = sample();
+        assert_eq!(
+            tree.path(find(&tree, "big.mov")),
+            PathBuf::from("/data/root/sub/big.mov")
+        );
+        assert_eq!(tree.path(Tree::ROOT), PathBuf::from("/data/root"));
+    }
+
+    #[test]
+    fn removing_updates_all_ancestors() {
+        let mut tree = sample();
+        let big = find(&tree, "big.mov");
+        tree.remove(big);
+        assert!(!tree.contains(big));
+        assert_eq!(tree.node(find(&tree, "sub")).size, 50);
+        assert_eq!(tree.node(Tree::ROOT).size, 60);
+        assert_eq!(tree.node(Tree::ROOT).file_count, 2);
+        // "sub" (50) is still bigger than "small.txt" (10)
+        assert_eq!(tree.name(tree.node(Tree::ROOT).children[0]), "sub");
+    }
+
+    #[test]
+    fn replacing_contents_keeps_the_folder_id() {
+        let mut tree = sample();
+        let sub = find(&tree, "sub");
+        let old_child = find(&tree, "b.rs");
+        tree.replace_contents(sub, dir("sub", vec![file("new.txt", 5)]));
+        assert!(!tree.contains(old_child));
+        assert_eq!(tree.node(sub).size, 5);
+        assert_eq!(tree.node(Tree::ROOT).size, 15);
+        // small.txt (10) is now bigger than sub (5)
+        assert_eq!(tree.name(tree.node(Tree::ROOT).children[0]), "small.txt");
+    }
+
+    #[test]
+    fn type_totals_add_up() {
+        let tree = sample();
+        let totals = tree.type_totals(Tree::ROOT);
+        assert_eq!(totals[FileType::Video.index()].size, 300);
+        assert_eq!(totals[FileType::Code.index()].size, 50);
+        assert_eq!(totals[FileType::Document.index()].size, 10);
+        let sum: u64 = totals.iter().map(|t| t.size).sum();
+        assert_eq!(sum, 360);
+    }
+}

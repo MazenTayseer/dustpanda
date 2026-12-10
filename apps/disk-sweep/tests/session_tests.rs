@@ -1,0 +1,132 @@
+//! The scan session: scans run in the background and the UI polls for the result.
+
+use disksweep::scan::session::Session;
+use disksweep::scan::tree::Tree;
+use std::fs;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+fn write(path: &Path, bytes: usize) {
+    fs::write(path, vec![7u8; bytes]).unwrap();
+}
+
+/// Polls until the running scan is done (like the UI does every frame).
+fn wait(session: &mut Session) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while session.is_scanning() {
+        session.poll();
+        assert!(Instant::now() < deadline, "scan did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_new_scan_runs_in_the_background_and_its_result_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("photos")).unwrap();
+    write(&dir.path().join("photos/a.jpg"), 50_000);
+    write(&dir.path().join("notes.txt"), 10);
+
+    let mut session = Session::default();
+    session.start_scan(dir.path().to_path_buf()).unwrap();
+    assert!(session.is_scanning());
+    assert!(session.status().unwrap().is_new_scan);
+    wait(&mut session);
+
+    let tree = session.tree().expect("the result is kept");
+    assert_eq!(tree.node(Tree::ROOT).file_count, 2);
+    assert_eq!(session.scan_count(), 1);
+    assert!(session.last_duration().is_some());
+    assert!(session.error().is_none());
+}
+
+#[test]
+fn only_one_scan_runs_at_a_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut session = Session::default();
+    session.start_scan(dir.path().to_path_buf()).unwrap();
+    assert!(session.start_scan(dir.path().to_path_buf()).is_err());
+    wait(&mut session);
+}
+
+#[test]
+fn scanning_a_missing_folder_reports_an_error() {
+    let mut session = Session::default();
+    session
+        .start_scan("/this/folder/does/not/exist".into())
+        .unwrap();
+    wait(&mut session);
+    assert!(session.tree().is_none());
+    assert!(session.error().is_some());
+}
+
+#[test]
+fn rescanning_a_folder_updates_it_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("downloads")).unwrap();
+    write(&dir.path().join("downloads/one.zip"), 20_000);
+
+    let mut session = Session::default();
+    session.start_scan(dir.path().to_path_buf()).unwrap();
+    wait(&mut session);
+    let downloads = session.tree().unwrap().node(Tree::ROOT).children[0];
+    let version = session.version();
+
+    write(&dir.path().join("downloads/two.zip"), 20_000);
+    session.rescan(downloads).unwrap();
+    assert!(!session.status().unwrap().is_new_scan);
+    wait(&mut session);
+
+    let tree = session.tree().unwrap();
+    assert_eq!(tree.node(downloads).file_count, 2, "same id, new contents");
+    assert_eq!(tree.node(Tree::ROOT).file_count, 2);
+    assert!(session.version() > version);
+    assert_eq!(session.scan_count(), 1, "a rescan is not a new scan");
+}
+
+#[test]
+fn the_summary_counts_files_and_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("a/b")).unwrap();
+    write(&dir.path().join("a/b/c.txt"), 100);
+    write(&dir.path().join("a/d.txt"), 100);
+
+    let mut session = Session::default();
+    session.start_scan(dir.path().to_path_buf()).unwrap();
+    wait(&mut session);
+
+    let summary = session.summary().unwrap();
+    assert_eq!(summary.file_count, 2);
+    assert_eq!(summary.dir_count, 3, "the root, a and a/b");
+    assert_eq!(summary.unreadable_count, 0);
+    assert_eq!(summary.root_path, dir.path());
+}
+
+#[test]
+fn cancelling_stops_at_once_and_keeps_the_previous_result() {
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("a.txt"), 10);
+    let mut session = Session::default();
+    session.start_scan(dir.path().to_path_buf()).unwrap();
+    wait(&mut session);
+    assert_eq!(session.scan_count(), 1);
+
+    // Cancel right after starting: the scan may well finish on its own before it
+    // sees the request, and its result must still be thrown away.
+    session.start_scan(dir.path().to_path_buf()).unwrap();
+    session.cancel();
+    assert!(
+        !session.is_scanning(),
+        "cancelling takes effect straight away"
+    );
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!session.poll());
+    assert_eq!(session.scan_count(), 1);
+    assert!(session.tree().is_some());
+    assert!(session.error().is_none());
+
+    // A new scan can start right after.
+    session.start_scan(dir.path().to_path_buf()).unwrap();
+    wait(&mut session);
+    assert_eq!(session.scan_count(), 2);
+}

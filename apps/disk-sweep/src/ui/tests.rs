@@ -1,0 +1,346 @@
+//! Tests that run the real app headless (egui_kittest).
+//!
+//! Set `DISKSWEEP_SCREENSHOTS=<folder>` to also save a picture of each screen there.
+
+use super::views::MapView;
+use super::{Action, App, theme};
+use crate::scan::tree::{NodeId, Tree};
+use eframe::egui::{self, Theme};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
+use std::fs;
+use std::time::{Duration, Instant};
+
+fn harness(theme_kind: Theme) -> Harness<'static, App> {
+    Harness::builder()
+        .with_size(egui::vec2(1200.0, 780.0))
+        .with_theme(theme_kind)
+        .wgpu()
+        .build_eframe(move |cc| {
+            theme::install(&cc.egui_ctx);
+            let id = match theme_kind {
+                Theme::Light => theme::ThemeId::Light,
+                Theme::Dark => theme::ThemeId::Dark,
+            };
+            theme::apply(&cc.egui_ctx, id);
+            let mut app = App::default();
+            app.theme = id;
+            app
+        })
+}
+
+/// Saves a picture of the window when screenshots were asked for.
+fn screenshot(harness: &mut Harness<'_, App>, name: &str) {
+    let Some(dir) = std::env::var_os("DISKSWEEP_SCREENSHOTS") else {
+        return;
+    };
+    let image = harness.render().expect("render the window");
+    image
+        .save(std::path::Path::new(&dir).join(format!("{name}.png")))
+        .expect("save the screenshot");
+}
+
+/// A small folder with files of different types in a few folders.
+fn sample_folder() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let files: &[(&str, usize)] = &[
+        ("Movies/trip.mov", 900_000),
+        ("Movies/wedding.mov", 600_000),
+        ("Movies/Raw/A001.braw", 500_000),
+        ("Movies/Raw/A002.braw", 420_000),
+        ("Downloads/backup.zip", 380_000),
+        ("Downloads/Xcode.xip", 300_000),
+        ("Downloads/setup.dmg", 160_000),
+        ("Developer/app/main.rs", 40_000),
+        ("Developer/app/target/build.o", 350_000),
+        ("Pictures/IMG_1.heic", 120_000),
+        ("Pictures/IMG_2.heic", 110_000),
+        ("Music/song.mp3", 90_000),
+        ("notes.txt", 9_000),
+    ];
+    for (path, size) in files {
+        let path = dir.path().join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, vec![1u8; *size]).unwrap();
+    }
+    dir
+}
+
+fn scanned(theme_kind: Theme) -> (tempfile::TempDir, Harness<'static, App>) {
+    let folder = sample_folder();
+    let mut harness = harness(theme_kind);
+    harness.state_mut().start_scan(folder.path().to_path_buf());
+    harness.step();
+    finish_scan(&mut harness);
+    (folder, harness)
+}
+
+fn id_of(harness: &Harness<'_, App>, name: &str) -> NodeId {
+    let tree = harness.state().session.tree().unwrap();
+    (0..tree.nodes.len() as NodeId)
+        .find(|&id| tree.contains(id) && tree.name(id) == name)
+        .unwrap()
+}
+
+fn act(harness: &mut Harness<'_, App>, action: Action) {
+    let ctx = harness.ctx.clone();
+    harness.state_mut().apply(&ctx, action);
+    harness.run_steps(3);
+}
+
+/// Steps the app until the running scan has finished.
+fn finish_scan(harness: &mut Harness<'_, App>) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while harness.state().session.is_scanning() {
+        harness.step();
+        assert!(Instant::now() < deadline, "scan did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run_steps(3);
+}
+
+#[test]
+fn the_welcome_screen_offers_a_folder_picker_and_the_home_folder() {
+    let mut harness = harness(Theme::Light);
+    harness.run_steps(2);
+    harness.get_by_label("Choose a Folder…");
+    harness.get_by_label_contains("Scan Home");
+    screenshot(&mut harness, "welcome");
+}
+
+#[test]
+fn a_finished_scan_replaces_the_welcome_screen_and_is_remembered() {
+    let folder = sample_folder();
+    let mut harness = harness(Theme::Light);
+    harness.state_mut().start_scan(folder.path().to_path_buf());
+    harness.step();
+    finish_scan(&mut harness);
+
+    assert!(harness.query_by_label("Choose a Folder…").is_none());
+    let recent = &harness.state().recent;
+    assert_eq!(recent.len(), 1);
+    assert_eq!(recent[0].path, folder.path());
+}
+
+#[test]
+fn the_results_show_navigation_the_map_switch_and_the_cleanup_bar() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    harness.get_by_label("Scan Folder…");
+    harness.get_by_label("Treemap");
+    harness.get_by_label("Sunburst");
+    harness.get_by_label("Review & Move to Trash…");
+    let id = id_of(&harness, "Raw");
+    act(&mut harness, Action::Select(id));
+    let id = id_of(&harness, "Movies");
+    act(&mut harness, Action::ShowInMap(id));
+    assert_eq!(harness.state().view.zoom, id_of(&harness, "Movies"));
+    act(&mut harness, Action::Back);
+    assert_eq!(harness.state().view.zoom, Tree::ROOT);
+    screenshot(&mut harness, "results-light");
+}
+
+#[test]
+fn collected_items_show_in_the_bar_and_in_the_review() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    for name in ["backup.zip", "Xcode.xip", "target"] {
+        let id = id_of(&harness, name);
+        act(&mut harness, Action::ToggleCleanup(id));
+    }
+    harness.get_by_label("Remove backup.zip from Cleanup");
+    harness.get_by_label("Remove target from Cleanup");
+
+    // Collecting the folder they are in replaces them.
+    let id = id_of(&harness, "Downloads");
+    act(&mut harness, Action::ToggleCleanup(id));
+    assert!(
+        harness
+            .query_by_label("Remove backup.zip from Cleanup")
+            .is_none()
+    );
+    harness.get_by_label("Remove Downloads from Cleanup");
+
+    let items = harness.state().collector.items().to_vec();
+    act(&mut harness, Action::AskToRemove(items));
+    harness.get_by_label("in 2 items");
+    assert!(
+        !harness
+            .get_by_label("Move to Trash")
+            .accesskit_node()
+            .is_disabled()
+    );
+    harness.get_by_label("Delete Permanently…");
+    screenshot(&mut harness, "review");
+}
+
+#[test]
+fn the_scanned_folder_itself_is_refused_in_the_review() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    act(&mut harness, Action::AskToRemove(vec![Tree::ROOT]));
+    harness.get_by_label_contains("Protected: This is the scanned folder itself.");
+    assert!(
+        harness
+            .get_by_label("Move to Trash")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert!(
+        harness
+            .get_by_label("Delete Permanently…")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+#[test]
+fn the_sunburst_works_in_dark_mode_and_in_a_small_window() {
+    let (_folder, mut harness) = scanned(Theme::Dark);
+    act(&mut harness, Action::SetMap(MapView::Sunburst));
+    let id = id_of(&harness, "Raw");
+    act(&mut harness, Action::Select(id));
+    let id = id_of(&harness, "backup.zip");
+    act(&mut harness, Action::ToggleCleanup(id));
+    screenshot(&mut harness, "sunburst-dark");
+
+    harness.set_size(egui::vec2(900.0, 560.0));
+    act(&mut harness, Action::SetMap(MapView::Treemap));
+    screenshot(&mut harness, "narrow");
+}
+
+#[test]
+fn deleting_permanently_asks_once_more_and_cancel_goes_back() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let id = id_of(&harness, "backup.zip");
+    act(&mut harness, Action::AskToRemove(vec![id]));
+    harness.get_by_label("Delete Permanently…").click();
+    harness.run_steps(3);
+    harness.get_by_label("Delete “backup.zip” permanently?");
+    screenshot(&mut harness, "confirm-delete");
+
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(3);
+    assert!(
+        harness
+            .query_by_label("Delete “backup.zip” permanently?")
+            .is_none()
+    );
+    harness.get_by_label("Remove “backup.zip”?");
+    assert!(
+        harness.state().session.tree().unwrap().contains(id),
+        "nothing was deleted"
+    );
+}
+
+#[test]
+fn delete_permanently_removes_the_file() {
+    let (folder, mut harness) = scanned(Theme::Light);
+    let id = id_of(&harness, "setup.dmg");
+    act(&mut harness, Action::AskToDelete(vec![id]));
+    harness.get_by_label("Delete Permanently").click();
+    harness.run_steps(3);
+    assert!(!folder.path().join("Downloads/setup.dmg").exists());
+    assert!(!harness.state().session.tree().unwrap().contains(id));
+}
+
+#[test]
+fn an_item_that_cannot_go_to_the_trash_is_only_deleted_after_asking() {
+    let (folder, mut harness) = scanned(Theme::Light);
+    let id = id_of(&harness, "setup.dmg");
+    // What a failed move to the Trash leads to (a drive with no Trash, say).
+    let review = super::cleanup::Review::after_trash_failed(
+        harness.state().session.tree().unwrap(),
+        &[id],
+        "Could not move setup.dmg to the Trash: no Trash on this volume".into(),
+    );
+    harness.state_mut().review = Some(review);
+    harness.run_steps(3);
+    harness.get_by_label("“setup.dmg” can't go to the Trash");
+    screenshot(&mut harness, "trash-failed");
+    assert!(folder.path().join("Downloads/setup.dmg").exists());
+
+    harness.get_by_label("Delete Permanently").click();
+    harness.run_steps(3);
+    assert!(!folder.path().join("Downloads/setup.dmg").exists());
+    assert!(!harness.state().session.tree().unwrap().contains(id));
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn how_to_allow_access_is_one_click_from_the_first_screen() {
+    let mut harness = harness(Theme::Dark);
+    harness.run_steps(2);
+    harness
+        .get_by_label("How to let Disk Sweep scan protected folders (Full Disk Access)")
+        .click();
+    harness.run_steps(3);
+    assert!(harness.state().dialog == Some(super::app::Dialog::FullDiskAccess));
+}
+
+#[test]
+fn light_and_dark_can_be_chosen_in_settings() {
+    let (_folder, mut harness) = scanned(Theme::Dark);
+    act(&mut harness, Action::ShowSettings);
+    for id in super::theme::ThemeId::ALL {
+        harness.get_by_label(id.name());
+    }
+    harness.run_steps(20);
+    screenshot(&mut harness, "settings");
+    assert!(
+        harness.query_by_label("Map colors").is_none(),
+        "map colors are switched in the results header, not here"
+    );
+    harness.get_by_label("Light").click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().theme, super::theme::ThemeId::Light);
+    act(&mut harness, Action::CloseDialog);
+    act(&mut harness, Action::SetMap(MapView::Sunburst));
+    screenshot(&mut harness, "light-sunburst");
+}
+
+#[test]
+fn the_scan_menu_lists_places_and_recent_scans() {
+    let (_folder, mut harness) = scanned(Theme::Dark);
+    harness.get_by_label("Scan another place").click();
+    harness.run_steps(3);
+    harness.get_by_label("Locations");
+    harness.get_by_label("Home");
+    screenshot(&mut harness, "scan-menu");
+    harness.get_by_label("Clear Recent").click();
+    harness.run_steps(3);
+    assert!(harness.state().recent.is_empty());
+    assert!(
+        harness.query_by_label("Locations").is_none(),
+        "the menu closes"
+    );
+}
+
+#[test]
+fn command_comma_opens_settings_from_any_screen() {
+    let mut harness = harness(Theme::Light);
+    harness.run_steps(2);
+    harness.get_by_label("Settings (⌘,)");
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
+    harness.run_steps(3);
+    assert!(harness.state().dialog == Some(super::app::Dialog::Settings));
+}
+
+#[cfg(unix)]
+#[test]
+fn unreadable_folders_link_from_the_summary_line() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = sample_folder();
+    let locked = folder.path().join("Locked");
+    fs::create_dir(&locked).unwrap();
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+    let mut harness = harness(Theme::Dark);
+    harness.state_mut().start_scan(folder.path().to_path_buf());
+    harness.step();
+    finish_scan(&mut harness);
+    harness.run_steps(3);
+    screenshot(&mut harness, "unreadable-header");
+    harness.get_by_label("1 unreadable folder").click();
+    harness.run_steps(3);
+    let opened = harness.state().dialog == Some(super::app::Dialog::Unreadable);
+    // Unlock it again so the temporary folder can be cleaned up.
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(opened, "the link opens the list of unreadable folders");
+}

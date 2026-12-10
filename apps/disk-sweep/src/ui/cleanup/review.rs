@@ -1,0 +1,264 @@
+//! The review before anything is removed: the items, with warnings for delicate ones and
+//! protected ones refused, then a choice between the Trash and deleting permanently.
+//! Deleting permanently always asks once more, and so does an item that couldn't go to the Trash.
+
+use crate::scan::{NodeId, NodeKind, Tree};
+use crate::system::protection::{self, Protection};
+use crate::system::removal::Removal;
+use crate::ui::widgets::icons::{self, Icon};
+use crate::ui::widgets::{self, Kind};
+use crate::ui::{Action, format, theme};
+use eframe::egui::{self, Frame, Margin, RichText, Stroke, Vec2};
+use std::collections::HashSet;
+
+/// Items waiting for the user to choose how to remove them.
+pub struct Review {
+    rows: Vec<(NodeId, Protection)>,
+    unchecked: HashSet<NodeId>,
+    /// True when the items come from the collector (they can be taken out of it here).
+    from_collector: bool,
+    /// Set while asking "Delete permanently?": the items about to be deleted.
+    confirm_delete: Option<Vec<NodeId>>,
+    /// True when the user asked to delete straight away (the list is skipped).
+    delete_only: bool,
+    /// Set when these items couldn't go to the Trash: why, to show while offering to
+    /// delete them permanently instead.
+    trash_failed: Option<String>,
+}
+
+impl Review {
+    /// `delete` opens straight at the "Delete permanently?" question.
+    pub fn new(tree: &Tree, ids: &[NodeId], from_collector: bool, delete: bool) -> Self {
+        let rows: Vec<(NodeId, Protection)> = ids
+            .iter()
+            .filter(|&&id| tree.contains(id))
+            .map(|&id| {
+                let protection = if id == Tree::ROOT {
+                    Protection::Blocked("This is the scanned folder itself.".into())
+                } else {
+                    protection::check_here(&tree.path(id))
+                };
+                (id, protection)
+            })
+            .collect();
+        let mut review = Review {
+            rows,
+            unchecked: HashSet::new(),
+            from_collector,
+            confirm_delete: None,
+            delete_only: false,
+            trash_failed: None,
+        };
+        if delete && !review.chosen().is_empty() {
+            review.confirm_delete = Some(review.chosen());
+            review.delete_only = true;
+        }
+        review
+    }
+
+    /// Asks whether to delete permanently the items that couldn't go to the Trash.
+    pub fn after_trash_failed(tree: &Tree, ids: &[NodeId], reason: String) -> Self {
+        let mut review = Review::new(tree, ids, false, true);
+        review.trash_failed = Some(reason);
+        review
+    }
+
+    fn chosen(&self) -> Vec<NodeId> {
+        self.rows
+            .iter()
+            .filter(|(id, protection)| {
+                !matches!(protection, Protection::Blocked(_)) && !self.unchecked.contains(id)
+            })
+            .map(|(id, _)| *id)
+            .collect()
+    }
+}
+
+/// The review dialog, or the "Delete permanently?" question when it is being asked.
+pub fn review(ctx: &egui::Context, tree: &Tree, review: &mut Review, actions: &mut Vec<Action>) {
+    if let Some(ids) = review.confirm_delete.clone() {
+        if let Some(confirmed) = confirm_delete(ctx, tree, &ids, review.trash_failed.as_deref()) {
+            if confirmed {
+                actions.push(Action::Remove(ids, Removal::Delete));
+            } else if review.delete_only {
+                actions.push(Action::CancelRemoval);
+            } else {
+                review.confirm_delete = None;
+            }
+        }
+        return;
+    }
+
+    let p = theme::palette(ctx);
+    let frame = Frame::new()
+        .fill(p.bg)
+        .corner_radius(16)
+        .inner_margin(0)
+        .shadow(ctx.global_style().visuals.window_shadow);
+    let modal = egui::Modal::new(egui::Id::unique("review")).frame(frame).backdrop_color(theme::backdrop(p)).show(ctx, |ui| {
+        ui.set_width(620.0);
+        let title = match review.rows.as_slice() {
+            [(id, _)] => format!("Remove “{}”?", tree.name(*id)),
+            rows => format!("Clean up {}?", format::plural(rows.len() as u64, "item")),
+        };
+        Frame::new().inner_margin(Margin { left: 24, right: 24, top: 24, bottom: 12 }).show(ui, |ui| {
+            ui.label(RichText::new(title).font(theme::semibold(18.0)));
+            ui.add_space(2.0);
+            ui.label(
+                RichText::new("Move them to the Trash to keep a way back, or delete them permanently to free the space right away.")
+                    .color(p.text_muted),
+            );
+        });
+
+        egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+            let mut remove = None;
+            for (id, protection) in &review.rows {
+                let id = *id;
+                ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0, p.border));
+                Frame::new().inner_margin(Margin::symmetric(24, 10)).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let blocked = matches!(protection, Protection::Blocked(_));
+                        let mut checked = !blocked && !review.unchecked.contains(&id);
+                        let name = tree.name(id);
+                        if ui.add_enabled(!blocked, egui::Checkbox::without_text(&mut checked)).on_hover_text(format!("Include {name}")).changed() {
+                            if checked {
+                                review.unchecked.remove(&id);
+                            } else {
+                                review.unchecked.insert(id);
+                            }
+                        }
+                        let node = tree.node(id);
+                        let ink = if blocked { p.text_faint } else { p.text };
+                        ui.vertical(|ui| {
+                            ui.set_width(ui.available_width() - 120.0);
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.horizontal(|ui| {
+                                let color = if node.kind == NodeKind::Dir { p.text_faint } else { p.type_color(node.file_type) };
+                                widgets::swatch(ui, color);
+                                ui.add(egui::Label::new(RichText::new(&name).font(theme::medium(13.0)).color(ink)).truncate());
+                            });
+                            let path = tree.path(id).display().to_string();
+                            ui.add(egui::Label::new(RichText::new(path).font(theme::mono(11.0)).color(p.text_faint)).truncate());
+                            let note = match protection {
+                                Protection::Blocked(why) => format!("Protected: {why}"),
+                                Protection::Caution(why) => format!("Careful: {why}"),
+                                Protection::Allowed => return,
+                            };
+                            ui.label(RichText::new(note).font(theme::regular(12.0)).color(p.caution));
+                        });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let label = format!("Remove {name} from Cleanup");
+                            if review.from_collector && widgets::icon_button(ui, Icon::Close, &label, false, true).clicked() {
+                                remove = Some(id);
+                            }
+                            ui.label(RichText::new(format::bytes(node.size)).font(theme::mono(12.0)).color(ink));
+                        });
+                    });
+                });
+            }
+            if let Some(id) = remove {
+                review.rows.retain(|(other, _)| *other != id);
+                actions.push(Action::RemoveFromCleanup(id));
+            }
+        });
+
+        let chosen = review.chosen();
+        let freed: u64 = chosen.iter().map(|&id| tree.node(id).size).sum();
+        let footer = egui::CornerRadius { nw: 0, ne: 0, sw: 16, se: 16 };
+        Frame::new().fill(p.sidebar).inner_margin(Margin::symmetric(24, 18)).corner_radius(footer).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.label(RichText::new(format::bytes(freed)).font(theme::medium(22.0)));
+                    ui.label(RichText::new(format!("in {}", format::plural(chosen.len() as u64, "item"))).font(theme::regular(12.0)).color(p.text_muted));
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    let enabled = !chosen.is_empty();
+                    if widgets::button_sized(ui, "Move to Trash", Kind::Primary, enabled, 34.0).clicked() {
+                        actions.push(Action::Remove(chosen.clone(), Removal::Trash));
+                    }
+                    if widgets::button_sized(ui, "Delete Permanently…", Kind::DangerOutline, enabled, 34.0).clicked() {
+                        review.confirm_delete = Some(chosen.clone());
+                    }
+                    if widgets::button_sized(ui, "Cancel", Kind::Normal, true, 34.0).clicked() {
+                        actions.push(Action::CancelRemoval);
+                    }
+                });
+            });
+        });
+    });
+    if modal.should_close() || review.rows.is_empty() {
+        actions.push(Action::CancelRemoval);
+    }
+}
+
+/// "Delete permanently?" Returns Some(true) to delete, Some(false) to go back, None while it is open.
+/// `trash_failed` is why the items couldn't go to the Trash, when that is why we ask.
+fn confirm_delete(
+    ctx: &egui::Context,
+    tree: &Tree,
+    ids: &[NodeId],
+    trash_failed: Option<&str>,
+) -> Option<bool> {
+    let p = theme::palette(ctx);
+    let mut answer = None;
+    let frame = Frame::new()
+        .fill(p.bg)
+        .corner_radius(16)
+        .inner_margin(24)
+        .shadow(ctx.global_style().visuals.window_shadow);
+    let modal = egui::Modal::new(egui::Id::unique("confirm-delete")).frame(frame).backdrop_color(theme::backdrop(p)).show(ctx, |ui| {
+        ui.set_width(440.0);
+        ui.spacing_mut().item_spacing.y = 12.0;
+        let (badge, _) = ui.allocate_exact_size(Vec2::splat(40.0), egui::Sense::hover());
+        ui.painter().rect_filled(badge, 10, p.danger.gamma_multiply(0.16));
+        icons::paint(ui.painter(), badge.shrink(10.0), Icon::Trash, p.danger);
+        let title = match (ids, trash_failed) {
+            ([id], Some(_)) => format!("“{}” can't go to the Trash", tree.name(*id)),
+            (_, Some(_)) => format!("{} can't go to the Trash", format::plural(ids.len() as u64, "item")),
+            ([id], None) => format!("Delete “{}” permanently?", tree.name(*id)),
+            _ => format!("Delete {} permanently?", format::plural(ids.len() as u64, "item")),
+        };
+        ui.label(RichText::new(title).font(theme::semibold(18.0)));
+        let freed: u64 = ids.iter().map(|&id| tree.node(id).size).sum();
+        let body = match trash_failed {
+            Some(_) => {
+                let (it, it_is) = if ids.len() == 1 { ("it", "it's") } else { ("them", "they're") };
+                let they = if ids.len() == 1 { "it" } else { "they" };
+                format!("The drive {it_is} on may not have a Trash. Nothing was removed yet. You can delete {it} permanently instead, but then {they} can't be recovered. {} will be freed right away.", format::bytes(freed))
+            }
+            None => format!("They won't go to the Trash and can't be recovered. {} will be freed right away.", format::bytes(freed)),
+        };
+        ui.label(RichText::new(body).color(p.text_muted));
+        if let Some(reason) = trash_failed {
+            ui.add(egui::Label::new(RichText::new(reason).font(theme::regular(12.0)).color(p.text_faint)).wrap());
+        }
+        Frame::new().fill(p.sunk).corner_radius(10).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 4.0;
+            for &id in ids.iter().take(6) {
+                let path = tree.path(id).display().to_string();
+                ui.add(egui::Label::new(RichText::new(path).font(theme::mono(12.0)).color(p.text_muted)).truncate());
+            }
+            if ids.len() > 6 {
+                ui.label(RichText::new(format!("and {} more", format::count(ids.len() as u64 - 6))).color(p.text_muted));
+            }
+        });
+        ui.add_space(4.0);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            if widgets::button_sized(ui, "Delete Permanently", Kind::Danger, true, 34.0).clicked() {
+                answer = Some(true);
+            }
+            if widgets::button_sized(ui, "Cancel", Kind::Normal, true, 34.0).clicked() {
+                answer = Some(false);
+            }
+        });
+    });
+    // Escape or a click outside is "Cancel", never "Delete".
+    if modal.should_close() && answer.is_none() {
+        answer = Some(false);
+    }
+    answer
+}
