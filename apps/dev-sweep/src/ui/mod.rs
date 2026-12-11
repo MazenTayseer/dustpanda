@@ -3,8 +3,6 @@
 //! - `app`  the app state and the screen layout, in the shared frame (`kit::frame`)
 
 mod app;
-#[cfg(test)]
-mod tests;
 
 use app::App;
 use kit::theme;

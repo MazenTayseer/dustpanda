@@ -778,9 +778,7 @@ dependencies = [
  "cleaning-kits-ui",
  "disksweep",
  "eframe",
- "egui_kittest",
  "serde",
- "tempfile",
 ]
 
 [[package]]
