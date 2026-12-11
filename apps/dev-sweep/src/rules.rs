@@ -6,7 +6,7 @@
 //! inside it is looked at again, so nested `node_modules` are counted once, as part of
 //! the outermost. Symlinks are never folders here (the scanner does not follow them).
 
-use disksweep::scan::{NodeId, NodeKind, Tree};
+use sweep::scan::{NodeId, NodeKind, Tree};
 
 /// The kind of tool a junk folder belongs to. Its position is its bin: 01 Node, 02 Rust…
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

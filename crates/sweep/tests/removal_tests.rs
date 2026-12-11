@@ -1,12 +1,12 @@
 //! Deleting permanently: only in temporary folders, so these tests are safe to run.
 //! (Moving to the Trash is tested in scanner_tests, behind --ignored.)
 
-use disksweep::scan::scanner::{Progress, ScanOptions, scan};
-use disksweep::scan::{NodeId, Tree};
-use disksweep::system::removal::delete_node;
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
+use sweep::scan::scanner::{Progress, ScanOptions, scan};
+use sweep::scan::{NodeId, Tree};
+use sweep::system::removal::delete_node;
 
 fn scan_tree(root: &Path) -> Tree {
     let scanned = scan(

@@ -1,13 +1,13 @@
 //! Tests for the scanner. Each test builds a small folder inside a fresh
 //! temporary directory (deleted automatically afterwards) and scans it.
 
-use disksweep::scan::scanner::{Progress, ScanError, ScanOptions, scan};
-use disksweep::scan::tree::{NodeId, NodeKind, Tree};
 use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
+use sweep::scan::scanner::{Progress, ScanError, ScanOptions, scan};
+use sweep::scan::tree::{NodeId, NodeKind, Tree};
 
 fn scan_tree(path: &Path) -> Tree {
     let progress = Progress::default();
@@ -289,7 +289,7 @@ fn other_volumes_are_not_entered() {
 #[test]
 #[ignore]
 fn trashing_moves_the_file_and_updates_totals() {
-    use disksweep::system::removal::trash_node;
+    use sweep::system::removal::trash_node;
     let dir = tempfile::tempdir().unwrap();
     let doomed = dir.path().join("disksweep-test-file-to-trash.bin");
     write_file(&doomed, 300_000);

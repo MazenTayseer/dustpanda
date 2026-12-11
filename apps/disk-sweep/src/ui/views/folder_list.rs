@@ -2,12 +2,12 @@
 
 use super::colors::ColorBy;
 use super::outline::Row;
-use crate::scan::{NodeId, NodeKind, SortBy, Tree};
 use crate::ui::views::View;
 use crate::ui::widgets;
 use crate::ui::widgets::icons::{self, Icon};
 use crate::ui::{Action, Scan, format, theme};
 use eframe::egui::{self, Align2, Color32, Key, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use sweep::scan::{NodeId, NodeKind, SortBy, Tree};
 
 const ROW_HEIGHT: f32 = 32.0;
 

@@ -1,0 +1,17 @@
+[package]
+name = "cleaning-kits-sweep"
+version = "0.1.0"
+description = "What every Cleaning Kits app scans with: the parallel disk scanner, the scan result, removal (Trash or delete), protected places, mounted disks and treemap layout"
+authors = ["The Tidybara contributors"]
+edition.workspace = true
+
+[lib]
+name = "sweep"
+
+[dependencies]
+rayon = "1.12.0"
+sysinfo = { version = "0.40.1", default-features = false, features = ["disk"] }
+trash = "5.2.9"
+
+[dev-dependencies]
+tempfile = "3.27.0"

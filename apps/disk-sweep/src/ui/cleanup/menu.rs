@@ -1,8 +1,8 @@
 //! The right-click menu for an item, in the list or the map.
 
-use crate::scan::{NodeId, NodeKind, Tree};
 use crate::ui::{Action, REVEAL_LABEL, Scan, theme};
 use eframe::egui::{self, RichText, Ui};
+use sweep::scan::{NodeId, NodeKind, Tree};
 
 /// The right-click menu for an item, in the list or the map.
 pub fn context_menu(response: &egui::Response, scan: Scan, id: NodeId, actions: &mut Vec<Action>) {

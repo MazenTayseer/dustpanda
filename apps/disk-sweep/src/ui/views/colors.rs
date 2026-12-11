@@ -1,11 +1,11 @@
 //! How the maps and the list color items: by the folder they are in, or by file type.
 
-use crate::scan::{FileType, NodeId, NodeKind, Tree};
 use crate::ui::theme::TypeColor as _;
 use crate::ui::theme::{Palette, mix};
 use eframe::egui::Color32;
 use std::collections::HashMap;
 use std::sync::Arc;
+use sweep::scan::{FileType, NodeId, NodeKind, Tree};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum ColorBy {
@@ -135,10 +135,10 @@ impl<'a> Coloring<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scan::Flags;
-    use crate::scan::scanner::ScannedEntry;
     use crate::ui::theme::ThemeId;
     use std::path::PathBuf;
+    use sweep::scan::Flags;
+    use sweep::scan::scanner::ScannedEntry;
 
     fn entry(name: &str, kind: NodeKind, size: u64, children: Vec<ScannedEntry>) -> ScannedEntry {
         ScannedEntry {

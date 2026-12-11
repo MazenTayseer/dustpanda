@@ -1,10 +1,10 @@
 //! The scan session: scans run in the background and the UI polls for the result.
 
-use disksweep::scan::session::Session;
-use disksweep::scan::tree::Tree;
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
+use sweep::scan::session::Session;
+use sweep::scan::tree::Tree;
 
 fn write(path: &Path, bytes: usize) {
     fs::write(path, vec![7u8; bytes]).unwrap();

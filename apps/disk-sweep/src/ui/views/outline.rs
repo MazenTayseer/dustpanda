@@ -1,8 +1,8 @@
 //! Which rows the folder list shows: the open folders flattened into one list.
 //! Big folders show their children a page at a time, with a "Show more" row.
 
-use crate::scan::tree::{NodeId, SortBy, Tree};
 use std::collections::{HashMap, HashSet};
+use sweep::scan::tree::{NodeId, SortBy, Tree};
 
 /// How many children of a folder are shown before "Show more".
 pub const PAGE_SIZE: usize = 500;
@@ -119,9 +119,9 @@ impl Outline {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scan::scanner::ScannedEntry;
-    use crate::scan::tree::{Flags, NodeKind};
     use std::path::PathBuf;
+    use sweep::scan::scanner::ScannedEntry;
+    use sweep::scan::tree::{Flags, NodeKind};
 
     fn file(name: &str, size: u64) -> ScannedEntry {
         ScannedEntry {

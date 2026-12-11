@@ -1,8 +1,8 @@
 //! Shown while a new scan runs: the size found so far and live counters.
 
-use crate::scan::session::ScanStatus;
 use crate::ui::{format, theme};
 use eframe::egui::{self, Align2, Rect, RichText, Ui, pos2, vec2};
+use sweep::scan::session::ScanStatus;
 
 pub fn show(ui: &mut Ui, status: &ScanStatus) {
     let p = theme::palette(ui.ctx());

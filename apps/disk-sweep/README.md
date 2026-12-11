@@ -36,10 +36,10 @@ On Windows and Linux, `cargo build --release` makes `../../target/release/disksw
 ## Tests
 
 ```sh
-cargo test                       # scanner, tree, layouts, protection, removal, session and UI tests
+cargo test                       # UI tests (the scanner, layouts, removal and session are tested in crates/sweep)
 cargo test -- --ignored          # also the Move to Trash test (puts one test file in your Trash)
 DISKSWEEP_SCREENSHOTS=/tmp/shots cargo test ui::tests   # also save a picture of each screen
-cargo run --release --example scan -- ~/Downloads       # scan from the command line: totals, speed, memory
+cargo run --release -p cleaning-kits-sweep --example scan -- ~/Downloads   # scan from the command line: totals, speed, memory
 ```
 
 The scanner tests build small folders with known contents in a temporary
@@ -109,19 +109,6 @@ every app, and no setting can open them. They are still listed under
 ```
 src/
   main.rs              starts the app
-  scan/                what is on disk
-    scanner.rs         parallel folder walk, size rules, cancel
-    tree.rs            compact in-memory scan result, sorting, removing, rescanning
-    session.rs         the current result and the scan running in the background
-    file_types.rs      file extension -> type (image, video, code, ...)
-  layout/              pictures of a folder as plain geometry
-    treemap.rs         squarified treemap layout (Bruls et al.)
-    sunburst.rs        rings of arcs
-  system/              the computer around the scan
-    platform.rs        the few OS-specific bits (sizes, Trash, Finder, macOS volumes)
-    volumes.rs         mounted disks for the start screen and Scan menu
-    protection.rs      places that must never be removed
-    removal.rs         move to the Trash, or delete permanently
   ui/                  the egui interface
     app.rs             app state, screen layout, and what each action does
     screens/           welcome, scanning, results (summary header, selection bar)
@@ -132,10 +119,13 @@ src/
     theme.rs           the shared theme, plus which color and name each file type gets
     mark.rs            the app's mark (the icon, drawn in code)
     tests.rs           UI tests
-tests/                 scanner and session tests
-examples/              command-line scanner for speed checks
 assets/                app icons (icon.svg is the source; the PNG, ICNS and ICO are rendered from it)
 ```
+
+Scanning, the scan result, removal, protected places, disks and the treemap and
+sunburst layouts are shared by every Cleaning Kits app and live in
+`crates/sweep` (with their tests and the command-line scanner example); the
+look comes from the shared UI kit in `crates/ui`.
 
 The scan stays in one compact list in memory and every item is referred to by
 a number (its id). The views draw only what is on screen: the list draws the

@@ -2,15 +2,15 @@
 //! protected ones refused, then a choice between the Trash and deleting permanently.
 //! Deleting permanently always asks once more, and so does an item that couldn't go to the Trash.
 
-use crate::scan::{NodeId, NodeKind, Tree};
-use crate::system::protection::{self, Protection};
-use crate::system::removal::Removal;
 use crate::ui::views::colors::Coloring;
 use crate::ui::widgets::icons::{self, Icon};
 use crate::ui::widgets::{self, Kind};
 use crate::ui::{Action, format, theme};
 use eframe::egui::{self, Frame, Margin, RichText, Stroke, Vec2};
 use std::collections::HashSet;
+use sweep::scan::{NodeId, NodeKind, Tree};
+use sweep::system::protection::{self, Protection};
+use sweep::system::removal::Removal;
 
 /// Items waiting for the user to choose how to remove them.
 pub struct Review {

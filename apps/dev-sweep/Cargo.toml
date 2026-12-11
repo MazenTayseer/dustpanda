@@ -7,7 +7,7 @@ edition.workspace = true
 
 [dependencies]
 kit.workspace = true
-disksweep = { path = "../disk-sweep" }
+sweep.workspace = true
 eframe.workspace = true
 serde.workspace = true
 

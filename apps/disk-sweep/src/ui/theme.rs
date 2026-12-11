@@ -3,8 +3,8 @@
 
 pub use kit::theme::*;
 
-use crate::scan::FileType;
 use eframe::egui::Color32;
+use sweep::scan::FileType;
 
 /// The order of the chart colors: file type `i` takes `Palette::data[i]`.
 const TYPE_ORDER: [FileType; 8] = [

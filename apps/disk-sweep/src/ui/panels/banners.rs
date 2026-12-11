@@ -1,9 +1,9 @@
 //! Notices under the toolbar: an error, folders macOS kept from the scan, a folder being rescanned.
 
-use crate::scan::Session;
 use crate::ui::widgets::{self, Kind};
 use crate::ui::{Action, format, theme};
 use eframe::egui::{self, Align, Frame, Layout, Margin, RichText, Stroke, Ui};
+use sweep::scan::Session;
 
 /// Problems and notices: an error, folders macOS kept from the scan, a folder being rescanned.
 pub fn banners(

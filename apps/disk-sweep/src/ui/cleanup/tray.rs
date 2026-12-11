@@ -1,12 +1,12 @@
 //! The bar at the bottom where items are gathered before removing them together.
 
 use super::Collector;
-use crate::scan::{NodeId, NodeKind, Tree};
 use crate::ui::views::colors::Coloring;
 use crate::ui::widgets::icons::{self, Icon};
 use crate::ui::widgets::{self, Kind};
 use crate::ui::{Action, format, theme};
 use eframe::egui::{self, Rect, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use sweep::scan::{NodeId, NodeKind, Tree};
 
 /// The bar at the bottom where items are gathered before moving them to the Trash
 /// together. It sits on the shell; what is gathered goes in the blue Trash bin.

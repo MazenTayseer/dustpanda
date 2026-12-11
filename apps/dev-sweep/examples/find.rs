@@ -4,12 +4,12 @@
 //!     cargo run --release -p devsweep --example find -- ~/projects
 
 use devsweep::rules::{Ecosystem, find_junk};
-use disksweep::scan::scanner::{Progress, ScanOptions, scan};
-use disksweep::scan::tree::Tree;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
+use sweep::scan::scanner::{Progress, ScanOptions, scan};
+use sweep::scan::tree::Tree;
 
 fn main() {
     let path = PathBuf::from(std::env::args().nth(1).expect("usage: find <folder>"));

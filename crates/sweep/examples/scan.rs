@@ -1,14 +1,14 @@
 //! Scans a folder from the command line and prints totals, time and memory.
 //! Handy for checking speed and comparing with `du`, without starting the app.
 //!
-//!     cargo run --release --example scan -- ~/Documents
+//!     cargo run --release -p cleaning-kits-sweep --example scan -- ~/Documents
 
-use disksweep::layout::treemap;
-use disksweep::scan::scanner::{Progress, ScanOptions, scan};
-use disksweep::scan::tree::Tree;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
+use sweep::layout::treemap;
+use sweep::scan::scanner::{Progress, ScanOptions, scan};
+use sweep::scan::tree::Tree;
 
 fn main() {
     let path = PathBuf::from(std::env::args().nth(1).expect("usage: scan <folder>"));

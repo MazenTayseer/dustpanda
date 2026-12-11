@@ -1,9 +1,6 @@
 //! The sunburst: the shown folder in the middle, each ring one level deeper.
 
 use super::{Hit, MapCache, interact, key};
-use crate::layout::sunburst;
-use crate::layout::sunburst::{Arc, ArcKind};
-use crate::scan::{NodeKind, Tree};
 use crate::ui::theme::TypeColor as _;
 use crate::ui::views::View;
 use crate::ui::views::colors::ColorBy;
@@ -11,6 +8,9 @@ use crate::ui::{Action, Scan, format, theme};
 use eframe::egui::{self, Color32, Mesh, Pos2, Sense, Shape, Stroke, Ui, pos2};
 use std::f32::consts::TAU;
 use std::sync::Arc as Shared;
+use sweep::layout::sunburst;
+use sweep::layout::sunburst::{Arc, ArcKind};
+use sweep::scan::{NodeKind, Tree};
 
 /// How many rings the sunburst shows around the center.
 const RINGS: u16 = 4;
@@ -271,7 +271,7 @@ mod tests {
         Arc {
             id: 1,
             kind: ArcKind::File,
-            file_type: crate::scan::file_types::FileType::Other,
+            file_type: sweep::scan::file_types::FileType::Other,
             depth,
             start,
             end,

@@ -11,7 +11,7 @@ use colors::{Branches, ColorBy, Coloring};
 use outline::{Outline, Row};
 use std::sync::Arc;
 
-use crate::scan::{NodeId, SortBy, Tree, TypeTotal};
+use sweep::scan::{NodeId, SortBy, Tree, TypeTotal};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum MapView {

@@ -1,15 +1,15 @@
 //! The treemap: nested rectangles sized by disk usage.
 
 use super::{Hit, MapCache, TreemapLayout, interact, key};
-use crate::layout::treemap;
-use crate::layout::treemap::{Tile, TileKind};
-use crate::scan::{NodeKind, Tree};
 use crate::ui::theme::TypeColor as _;
 use crate::ui::views::View;
 use crate::ui::views::colors::{ColorBy, Coloring};
 use crate::ui::{Action, Scan, format, theme};
 use eframe::egui::{self, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
 use std::sync::Arc as Shared;
+use sweep::layout::treemap;
+use sweep::layout::treemap::{Tile, TileKind};
+use sweep::scan::{NodeKind, Tree};
 
 pub fn treemap(
     ui: &mut Ui,
@@ -314,7 +314,7 @@ mod tests {
         let tile = |x: f32, w: f32, depth: u16| Tile {
             id: depth as u32,
             kind: TileKind::File,
-            file_type: crate::scan::file_types::FileType::Other,
+            file_type: sweep::scan::file_types::FileType::Other,
             x,
             y: 0.0,
             w,

@@ -1,7 +1,5 @@
 //! The results screen around the list and the map: the summary header and the selection bar.
 
-use crate::scan::{NodeKind, Summary, Tree};
-use crate::system::volumes::Volume;
 use crate::ui::theme::Palette;
 use crate::ui::theme::TypeColor as _;
 use crate::ui::views::View;
@@ -10,6 +8,8 @@ use crate::ui::widgets::{self, Kind};
 use crate::ui::{Action, Scan, format, theme};
 use eframe::egui::{self, Align2, Color32, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
 use std::time::Duration;
+use sweep::scan::{NodeKind, Summary, Tree};
+use sweep::system::volumes::Volume;
 
 #[allow(clippy::too_many_arguments)]
 pub fn header(
@@ -472,7 +472,7 @@ pub fn selection_bar(ui: &mut Ui, scan: Scan, view: &View, actions: &mut Vec<Act
 }
 
 /// Reveal and Copy Path, left to right.
-fn buttons_left(ui: &mut Ui, id: crate::scan::NodeId, actions: &mut Vec<Action>) {
+fn buttons_left(ui: &mut Ui, id: sweep::scan::NodeId, actions: &mut Vec<Action>) {
     let reveal = if ui.available_width() < 380.0 {
         "Reveal"
     } else {
@@ -490,7 +490,7 @@ fn buttons_left(ui: &mut Ui, id: crate::scan::NodeId, actions: &mut Vec<Action>)
 }
 
 /// Reveal and Copy Path in a right-to-left layout (so Reveal still comes first).
-fn buttons_left_reversed(ui: &mut Ui, id: crate::scan::NodeId, actions: &mut Vec<Action>) {
+fn buttons_left_reversed(ui: &mut Ui, id: sweep::scan::NodeId, actions: &mut Vec<Action>) {
     if widgets::button_sized(ui, "Copy Path", Kind::Normal, true, 28.0).clicked() {
         actions.push(Action::CopyPath(id));
     }

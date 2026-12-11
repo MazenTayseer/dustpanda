@@ -7,12 +7,10 @@ edition.workspace = true
 
 [dependencies]
 kit.workspace = true
+sweep.workspace = true
 eframe.workspace = true
-rayon = "1.12.0"
-sysinfo = { version = "0.40.1", default-features = false, features = ["disk"] }
 rfd = "0.17"
 serde.workspace = true
-trash = "5.2.9"
 
 [dev-dependencies]
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }

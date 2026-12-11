@@ -1,9 +1,5 @@
 //! The app state, the screen layout, and what each action does.
 
-use crate::scan::{NodeId, Session, Tree};
-use crate::system::platform;
-use crate::system::removal::Removal;
-use crate::system::volumes::{self, Volume};
 use crate::ui::cleanup::{self, Collector, Review};
 use crate::ui::dialogs;
 use crate::ui::panels::{banners, toolbar};
@@ -20,6 +16,10 @@ use eframe::egui::{self, Align, Frame, Layout, Margin, RichText, Ui};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use sweep::scan::{NodeId, Session, Tree};
+use sweep::system::platform;
+use sweep::system::removal::Removal;
+use sweep::system::volumes::{self, Volume};
 
 /// macOS draws the window buttons over the top-left corner of the page.
 pub(crate) use kit::frame::MAC;

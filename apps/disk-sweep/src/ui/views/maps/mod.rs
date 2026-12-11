@@ -1,6 +1,6 @@
 //! The two pictures of the shown folder: the treemap and the sunburst.
 //!
-//! Layouts come from `crate::layout` and are kept until the folder, the data or
+//! Layouts come from `sweep::layout` and are kept until the folder, the data or
 //! the size changes. The many small shapes go into one mesh once, so hovering
 //! stays fast even with tens of thousands of tiles.
 
@@ -10,15 +10,15 @@ mod treemap;
 pub use sunburst::sunburst;
 pub use treemap::treemap;
 
-use crate::layout::sunburst::Arc;
-use crate::layout::treemap::Tile;
-use crate::scan::{NodeId, NodeKind};
 use crate::ui::theme::ThemeId;
 use crate::ui::views::View;
 use crate::ui::views::colors::ColorBy;
 use crate::ui::{Action, Scan, format, theme};
 use eframe::egui::{self, Color32, Mesh, Rect, Response, Ui};
 use std::sync::Arc as Shared;
+use sweep::layout::sunburst::Arc;
+use sweep::layout::treemap::Tile;
+use sweep::scan::{NodeId, NodeKind};
 
 /// Layouts and meshes kept between frames.
 #[derive(Default)]

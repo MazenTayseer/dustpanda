@@ -4,12 +4,12 @@
 
 use super::views::MapView;
 use super::{Action, App, theme};
-use crate::scan::tree::{NodeId, Tree};
 use eframe::egui::{self, Theme};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use std::fs;
 use std::time::{Duration, Instant};
+use sweep::scan::tree::{NodeId, Tree};
 
 fn harness(theme_kind: Theme) -> Harness<'static, App> {
     Harness::builder()

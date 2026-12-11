@@ -9,8 +9,8 @@ pub use menu::context_menu;
 pub use review::{Review, review};
 pub use tray::tray;
 
-use crate::scan::{NodeId, Tree};
 use std::collections::HashSet;
+use sweep::scan::{NodeId, Tree};
 
 /// The gathered items, in the order they were added.
 #[derive(Default)]
@@ -68,9 +68,9 @@ impl Collector {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scan::scanner::ScannedEntry;
-    use crate::scan::tree::{Flags, NodeKind};
     use std::path::PathBuf;
+    use sweep::scan::scanner::ScannedEntry;
+    use sweep::scan::tree::{Flags, NodeKind};
 
     fn file(name: &str, size: u64) -> ScannedEntry {
         ScannedEntry {

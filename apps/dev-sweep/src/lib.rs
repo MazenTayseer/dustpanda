@@ -5,7 +5,7 @@
 //!   and how the folder comes back
 //! - `ui`    the egui interface, built on the shared Cleaning Kits kit (`kit`)
 //!
-//! Scanning uses Disk Sweep's scanner (`disksweep::scan`) until it moves to a shared crate.
+//! Scanning and removal come from the shared `sweep` crate (crates/sweep).
 
 pub mod rules;
 pub mod ui;

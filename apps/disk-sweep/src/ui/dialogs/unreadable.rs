@@ -1,10 +1,10 @@
 //! Lists every folder the scan could not read.
 
 use super::dialog;
-use crate::scan::Tree;
 use crate::ui::widgets::{self, Kind};
 use crate::ui::{Action, theme};
 use eframe::egui::{self, Margin, RichText, Stroke};
+use sweep::scan::Tree;
 
 /// Lists every folder the scan could not read.
 pub fn unreadable(ctx: &egui::Context, tree: Option<&Tree>, actions: &mut Vec<Action>) {

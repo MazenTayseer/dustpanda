@@ -1,13 +1,13 @@
 //! The bar above the results: back and up, where you are, the map style, rescan, scan
 //! (with a menu of other places) and settings.
 
-use crate::scan::{NodeId, Tree};
 use crate::ui::panels::places_menu;
 use crate::ui::views::{MapView, View};
 use crate::ui::widgets;
 use crate::ui::widgets::icons::Icon;
 use crate::ui::{Action, Places, RecentScan, file_name, theme};
 use eframe::egui::{self, Align, Layout, RectAlign, RichText, Sense, Ui};
+use sweep::scan::{NodeId, Tree};
 
 /// The bar above the results.
 pub fn show(

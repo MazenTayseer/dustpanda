@@ -13,8 +13,8 @@ network or collect telemetry.
 
 ```
 apps/      one crate per app
-crates/ui  the shared UI kit (`kit`): theme, fonts, window frame, controls, formatting
-           (the scanner, safety rules and platform code move to crates/ once two apps use them)
+crates/ui     the shared UI kit (`kit`): theme, fonts, window frame, controls, formatting
+crates/sweep  scanning, the scan result, removal, protected places, disks, treemap layout
 website/   the project website
 DESIGN.md  the shared look: colors, type, components, rules
 ```
