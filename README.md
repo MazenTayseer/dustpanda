@@ -15,6 +15,8 @@ network or collect telemetry.
 apps/      one crate per app
 crates/ui     the shared UI kit (`kit`): theme, fonts, window frame, controls, formatting
 crates/sweep  scanning, the scan result, removal, protected places, disks, treemap layout
+crates/flows  shared between finding and removing: the Trash bin bar, the review,
+              Settings and Full Disk Access dialogs, the toast
 website/   the project website
 DESIGN.md  the shared look: colors, type, components, rules
 ```

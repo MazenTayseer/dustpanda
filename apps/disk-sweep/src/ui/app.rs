@@ -1,6 +1,5 @@
 //! The app state, the screen layout, and what each action does.
 
-use crate::ui::cleanup::{self, Collector, Review};
 use crate::ui::dialogs;
 use crate::ui::panels::{banners, toolbar};
 use crate::ui::screens::{results, scanning, welcome};
@@ -13,6 +12,7 @@ use crate::ui::widgets::{self, Kind};
 use crate::ui::window_buttons::WindowButtons;
 use crate::ui::{format, theme};
 use eframe::egui::{self, Align, Frame, Layout, Margin, RichText, Ui};
+use flows::{Collector, Review};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -119,6 +119,24 @@ pub enum Action {
     HideAccessBanner,
 }
 
+/// What the shared parts (`flows`) report, as Disk Sweep actions.
+impl From<flows::Event> for Action {
+    fn from(event: flows::Event) -> Self {
+        use flows::Event;
+        match event {
+            Event::Review(ids) => Action::AskToRemove(ids),
+            Event::Select(id) => Action::Select(id),
+            Event::RemoveFromCleanup(id) => Action::RemoveFromCleanup(id),
+            Event::Remove(ids, how) => Action::Remove(ids, how),
+            Event::CancelRemoval => Action::CancelRemoval,
+            Event::SetTheme(id) => Action::SetTheme(id),
+            Event::ShowFullDiskAccess => Action::ShowFullDiskAccess,
+            Event::OpenFullDiskAccessSettings => Action::OpenFullDiskAccessSettings,
+            Event::CloseDialog => Action::CloseDialog,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Dialog {
     Settings,
@@ -213,7 +231,9 @@ impl eframe::App for App {
         if let (Some(tree), None) = (self.session.tree(), &new_scan) {
             frame::cleanup_bar(ui, |ui| {
                 let coloring = self.view.coloring(tree, self.session.version(), p);
-                cleanup::tray(ui, tree, &coloring, &self.collector, scanning, &mut actions)
+                let mut events = Vec::new();
+                flows::bar(ui, tree, &coloring, &self.collector, scanning, &mut events);
+                actions.extend(events.into_iter().map(Action::from));
             });
         }
 
@@ -298,18 +318,33 @@ impl eframe::App for App {
 
         if let (Some(review), Some(tree)) = (&mut self.review, self.session.tree()) {
             let coloring = self.view.coloring(tree, self.session.version(), p);
-            cleanup::review(&ctx, tree, &coloring, review, &mut actions);
+            let mut events = Vec::new();
+            flows::review(&ctx, tree, &coloring, review, &mut events);
+            actions.extend(events.into_iter().map(Action::from));
         }
         if let Some(dialog) = self.dialog {
+            let mut events = Vec::new();
             match dialog {
-                Dialog::Settings => {
-                    dialogs::settings(&ctx, self.theme, self.places.full_disk_access, &mut actions)
-                }
+                Dialog::Settings => flows::dialogs::settings(
+                    &ctx,
+                    "Disk Sweep",
+                    "Colors for the whole app, including the treemap and sunburst.",
+                    self.theme,
+                    self.places.full_disk_access,
+                    &mut events,
+                ),
                 Dialog::Unreadable => dialogs::unreadable(&ctx, self.session.tree(), &mut actions),
-                Dialog::FullDiskAccess => dialogs::full_disk_access(&ctx, &mut actions),
+                Dialog::FullDiskAccess => {
+                    flows::dialogs::full_disk_access(&ctx, "Disk Sweep", &mut events)
+                }
             }
+            actions.extend(events.into_iter().map(Action::from));
         }
-        self.show_toast(&ctx);
+        if let Some((message, since)) = &self.toast
+            && !flows::toast(&ctx, message, *since)
+        {
+            self.toast = None;
+        }
         for action in actions {
             self.apply(&ctx, action);
         }
@@ -563,30 +598,6 @@ impl App {
 
     fn show_message(&mut self, message: &str) {
         self.toast = Some((message.to_string(), Instant::now()));
-    }
-
-    fn show_toast(&mut self, ctx: &egui::Context) {
-        let Some((message, since)) = &self.toast else {
-            return;
-        };
-        if since.elapsed() > Duration::from_secs(3) {
-            self.toast = None;
-            return;
-        }
-        ctx.request_repaint_after(Duration::from_millis(200));
-        let p = theme::palette(ctx);
-        egui::Area::new(egui::Id::unique("toast"))
-            .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -88.0])
-            .order(egui::Order::Tooltip)
-            .show(ctx, |ui| {
-                Frame::new()
-                    .fill(p.text)
-                    .corner_radius(theme::RADIUS_CONTROL)
-                    .inner_margin(Margin::symmetric(16, 8))
-                    .show(ui, |ui| {
-                        ui.label(RichText::new(message).font(theme::medium(12.0)).color(p.bg));
-                    });
-            });
     }
 }
 

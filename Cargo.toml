@@ -16,6 +16,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow", "NSControl", "NSButton"] }
 kit = { package = "cleaning-kits-ui", path = "crates/ui" }
 sweep = { package = "cleaning-kits-sweep", path = "crates/sweep" }
+flows = { package = "cleaning-kits-flows", path = "crates/flows" }
 
 # Profiles only work in the workspace root, so Disk Sweep's release settings live here.
 [profile.release]

@@ -1,0 +1,31 @@
+//! A short message that floats above the cleanup bar for a few seconds.
+
+use egui::{Frame, Margin, RichText};
+use kit::theme;
+use std::time::{Duration, Instant};
+
+/// Shows `message` (set at `since`) above the cleanup bar. Returns false once it has
+/// been up for 3 seconds, when the app should forget it.
+pub fn toast(ctx: &egui::Context, message: &str, since: Instant) -> bool {
+    if since.elapsed() > Duration::from_secs(3) {
+        return false;
+    }
+    ctx.request_repaint_after(Duration::from_millis(200));
+    let p = theme::palette(ctx);
+    egui::Area::new(egui::Id::unique("toast"))
+        .anchor(
+            egui::Align2::CENTER_BOTTOM,
+            [0.0, -(kit::frame::CLEANUP_BAR_HEIGHT + 24.0)],
+        )
+        .order(egui::Order::Tooltip)
+        .show(ctx, |ui| {
+            Frame::new()
+                .fill(p.text)
+                .corner_radius(theme::RADIUS_CONTROL)
+                .inner_margin(Margin::symmetric(16, 8))
+                .show(ui, |ui| {
+                    ui.label(RichText::new(message).font(theme::medium(12.0)).color(p.bg));
+                });
+        });
+    true
+}

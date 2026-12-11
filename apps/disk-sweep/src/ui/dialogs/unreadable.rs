@@ -1,9 +1,9 @@
 //! Lists every folder the scan could not read.
 
-use super::dialog;
 use crate::ui::widgets::{self, Kind};
 use crate::ui::{Action, theme};
 use eframe::egui::{self, Margin, RichText, Stroke};
+use flows::dialogs::dialog;
 use sweep::scan::Tree;
 
 /// Lists every folder the scan could not read.

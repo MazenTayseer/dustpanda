@@ -1,0 +1,14 @@
+[package]
+name = "cleaning-kits-flows"
+version = "0.1.0"
+description = "What every Cleaning Kits app shares between finding and removing: the Trash bin bar, the review, settings and help dialogs"
+authors = ["The Tidybara contributors"]
+edition.workspace = true
+
+[lib]
+name = "flows"
+
+[dependencies]
+kit.workspace = true
+sweep.workspace = true
+egui.workspace = true

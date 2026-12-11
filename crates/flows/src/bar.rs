@@ -1,22 +1,22 @@
-//! The bar at the bottom where items are gathered before removing them together.
+//! The cleanup bar's contents: the blue Trash bin with the gathered items, the total,
+//! and the button that opens the review. Shown inside `kit::frame::cleanup_bar`.
 
-use super::Collector;
-use crate::ui::views::colors::Coloring;
-use crate::ui::widgets::icons::{self, Icon};
-use crate::ui::widgets::{self, Kind};
-use crate::ui::{Action, format, theme};
-use eframe::egui::{self, Rect, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use crate::{Collector, Event, Marks};
+use egui::{self, Rect, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use kit::widgets::icons::{self, Icon};
+use kit::widgets::{self, Kind};
+use kit::{format, theme};
 use sweep::scan::{NodeId, NodeKind, Tree};
 
 /// The bar at the bottom where items are gathered before moving them to the Trash
 /// together. It sits on the shell; what is gathered goes in the blue Trash bin.
-pub fn tray(
+pub fn bar(
     ui: &mut Ui,
     tree: &Tree,
-    coloring: &Coloring,
+    marks: &dyn Marks,
     collector: &Collector,
     scanning: bool,
-    actions: &mut Vec<Action>,
+    events: &mut Vec<Event>,
 ) {
     let p = theme::palette_in(ui);
     ui.horizontal_centered(|ui| {
@@ -41,7 +41,7 @@ pub fn tray(
                 ui.add(egui::Label::new(RichText::new(hint).color(p.text_muted)).truncate());
             });
         } else {
-            trash_bin(ui, tree, coloring, items, bin_width, actions);
+            trash_bin(ui, tree, marks, items, bin_width, events);
         }
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -54,7 +54,7 @@ pub fn tray(
                 40.0,
             );
             if review.clicked() {
-                actions.push(Action::AskToRemove(items.to_vec()));
+                events.push(Event::Review(items.to_vec()));
             }
             if !items.is_empty() {
                 ui.add_space(8.0);
@@ -73,10 +73,10 @@ pub fn tray(
 fn trash_bin(
     ui: &mut Ui,
     tree: &Tree,
-    coloring: &Coloring,
+    marks: &dyn Marks,
     items: &[NodeId],
     width: f32,
-    actions: &mut Vec<Action>,
+    events: &mut Vec<Event>,
 ) {
     // The bin is the work area's accent fill: blue means "toward cleanup" everywhere.
     let blue = theme::palette(ui.ctx());
@@ -115,7 +115,7 @@ fn trash_bin(
     chips.set_clip_rect(row.intersect(ui.clip_rect()));
     chips.spacing_mut().item_spacing.x = 6.0;
     for &id in items {
-        chip(&mut chips, tree, coloring, id, ink, actions);
+        chip(&mut chips, tree, marks, id, ink, events);
     }
 }
 
@@ -124,10 +124,10 @@ fn trash_bin(
 fn chip(
     ui: &mut Ui,
     tree: &Tree,
-    coloring: &Coloring,
+    marks: &dyn Marks,
     id: NodeId,
     ink: egui::Color32,
-    actions: &mut Vec<Action>,
+    events: &mut Vec<Event>,
 ) {
     let p = theme::palette(ui.ctx());
     let node = tree.node(id);
@@ -147,9 +147,9 @@ fn chip(
     );
     let mut x = rect.left() + 3.0;
     let plate = Rect::from_min_size(pos2(x, rect.center().y - 7.0), Vec2::splat(14.0));
-    match coloring.bin(id) {
-        Some(bin) => {
-            widgets::paint_plate(painter, plate, bin, coloring.item(id, None), p);
+    match marks.plate(id) {
+        Some((bin, fill)) => {
+            widgets::paint_plate(painter, plate, bin, fill, p);
             // An outline keeps a blue plate apart from the blue bin.
             painter.rect_stroke(
                 plate,
@@ -182,11 +182,11 @@ fn chip(
     let label = format!("Remove {} from Cleanup", tree.name(id));
     remove.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
     if remove.on_hover_text(label.clone()).clicked() {
-        actions.push(Action::RemoveFromCleanup(id));
+        events.push(Event::RemoveFromCleanup(id));
     } else if response
         .on_hover_text(format!("Select {}", tree.name(id)))
         .clicked()
     {
-        actions.push(Action::Select(id));
+        events.push(Event::Select(id));
     }
 }

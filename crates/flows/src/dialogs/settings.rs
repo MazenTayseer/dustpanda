@@ -1,21 +1,25 @@
 //! Settings: the theme, each shown as a small preview of the app, and on macOS how to
 //! allow access to protected folders.
 
-use crate::ui::Action;
-use crate::ui::theme::{self, Palette, ThemeId};
-use crate::ui::widgets::icons::Icon;
-use crate::ui::widgets::{self, Kind};
-use eframe::egui::{
+use crate::Event;
+use egui::{
     self, Color32, Frame, Margin, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
+use kit::theme::{self, Palette, ThemeId};
+use kit::widgets::icons::Icon;
+use kit::widgets::{self, Kind};
 
 const WIDTH: f32 = 480.0;
 
+/// The Settings dialog for app `app` (its name). `appearance` says what the theme colors
+/// ("Colors for the whole app, including the treemap…").
 pub fn settings(
     ctx: &egui::Context,
+    app: &str,
+    appearance: &str,
     current: ThemeId,
     full_disk_access: Option<bool>,
-    actions: &mut Vec<Action>,
+    events: &mut Vec<Event>,
 ) {
     let p = theme::palette(ctx);
     let frame = Frame::new()
@@ -42,7 +46,7 @@ pub fn settings(
                             if widgets::icon_button(ui, Icon::Close, "Close settings", false, true)
                                 .clicked()
                             {
-                                actions.push(Action::CloseDialog);
+                                events.push(Event::CloseDialog);
                             }
                         });
                     });
@@ -59,10 +63,7 @@ pub fn settings(
                     ui.spacing_mut().item_spacing.y = 4.0;
                     ui.label(RichText::new("Appearance").font(theme::semibold(13.0)));
                     ui.label(
-                        RichText::new(
-                            "Colors for the whole app, including the treemap and sunburst.",
-                        )
-                        .color(p.text_muted),
+                        RichText::new(appearance).color(p.text_muted),
                     );
                     ui.add_space(14.0);
                     let gap = 16.0;
@@ -72,24 +73,24 @@ pub fn settings(
                         ui.spacing_mut().item_spacing.x = gap;
                         for id in ThemeId::ALL {
                             if card(ui, id, id == current, card_width).clicked() && id != current {
-                                actions.push(Action::SetTheme(id));
+                                events.push(Event::SetTheme(id));
                             }
                         }
                     });
-                    if crate::ui::MAC {
+                    if kit::frame::MAC {
                         ui.add_space(24.0);
                         ui.label(RichText::new("Protected folders").font(theme::semibold(13.0)));
                         if full_disk_access == Some(true) {
                             ui.label(
                                 RichText::new(
-                                    "Disk Sweep has Full Disk Access. The few folders it still can't read are locked by macOS for every app.",
+                                    format!("{app} has Full Disk Access. The few folders it still can't read are locked by macOS for every app."),
                                 )
                                 .color(p.text_muted),
                             );
                         } else {
                             ui.label(
                                 RichText::new(
-                                    "macOS keeps some folders (Mail, Messages, other apps' data) out of scans until Disk Sweep has Full Disk Access.",
+                                    format!("macOS keeps some folders (Mail, Messages, other apps' data) out of scans until {app} has Full Disk Access."),
                                 )
                                 .color(p.text_muted),
                             );
@@ -97,14 +98,14 @@ pub fn settings(
                             if widgets::button_sized(ui, "How to Allow Access", Kind::Normal, true, 32.0)
                                 .clicked()
                             {
-                                actions.push(Action::ShowFullDiskAccess);
+                                events.push(Event::ShowFullDiskAccess);
                             }
                         }
                     }
                 });
         });
     if modal.should_close() {
-        actions.push(Action::CloseDialog);
+        events.push(Event::CloseDialog);
     }
 }
 

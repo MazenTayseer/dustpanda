@@ -246,7 +246,7 @@ fn an_item_that_cannot_go_to_the_trash_is_only_deleted_after_asking() {
     let (folder, mut harness) = scanned(Theme::Light);
     let id = id_of(&harness, "setup.dmg");
     // What a failed move to the Trash leads to (a drive with no Trash, say).
-    let review = super::cleanup::Review::after_trash_failed(
+    let review = flows::Review::after_trash_failed(
         harness.state().session.tree().unwrap(),
         &[id],
         "Could not move setup.dmg to the Trash: no Trash on this volume".into(),

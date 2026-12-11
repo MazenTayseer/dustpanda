@@ -8,6 +8,7 @@ edition.workspace = true
 [dependencies]
 kit.workspace = true
 sweep.workspace = true
+flows.workspace = true
 eframe.workspace = true
 rfd = "0.17"
 serde.workspace = true

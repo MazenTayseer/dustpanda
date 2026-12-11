@@ -616,6 +616,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cleaning-kits-flows"
+version = "0.1.0"
+dependencies = [
+ "cleaning-kits-sweep",
+ "cleaning-kits-ui",
+ "egui",
+]
+
+[[package]]
 name = "cleaning-kits-sweep"
 version = "0.1.0"
 dependencies = [
@@ -808,6 +817,7 @@ dependencies = [
 name = "disksweep"
 version = "0.1.0"
 dependencies = [
+ "cleaning-kits-flows",
  "cleaning-kits-sweep",
  "cleaning-kits-ui",
  "eframe",

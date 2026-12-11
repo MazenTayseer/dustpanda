@@ -114,8 +114,8 @@ src/
     screens/           welcome, scanning, results (summary header, selection bar)
     views/             what is shown (zoom, selection, colors); folder list; maps/ (treemap, sunburst)
     panels/            toolbar (with its Scan menu), banners
-    cleanup/           cleanup collector, its bar, the review, the right-click menu
-    dialogs/           settings and help dialogs
+    cleanup/           the right-click menu
+    dialogs/           the unreadable-folders list
     theme.rs           the shared theme, plus which color and name each file type gets
     mark.rs            the app's mark (the icon, drawn in code)
     tests.rs           UI tests
@@ -125,7 +125,9 @@ assets/                app icons (icon.svg is the source; the PNG, ICNS and ICO 
 Scanning, the scan result, removal, protected places, disks and the treemap and
 sunburst layouts are shared by every Cleaning Kits app and live in
 `crates/sweep` (with their tests and the command-line scanner example); the
-look comes from the shared UI kit in `crates/ui`.
+look comes from the shared UI kit in `crates/ui`, and the cleanup flow (the
+Trash bin bar, the review, Settings and the Full Disk Access help) from
+`crates/flows`.
 
 The scan stays in one compact list in memory and every item is referred to by
 a number (its id). The views draw only what is on screen: the list draws the

@@ -1,18 +1,19 @@
 //! Explains how to give the app Full Disk Access on macOS.
 
 use super::dialog;
-use crate::ui::widgets::{self, Kind};
-use crate::ui::{Action, theme};
-use eframe::egui::{self, RichText};
+use crate::Event;
+use egui::{self, RichText};
+use kit::theme;
+use kit::widgets::{self, Kind};
 
-/// Explains how to give the app Full Disk Access on macOS.
-pub fn full_disk_access(ctx: &egui::Context, actions: &mut Vec<Action>) {
+/// Explains how to give the app (`app`, its name) Full Disk Access on macOS.
+pub fn full_disk_access(ctx: &egui::Context, app: &str, events: &mut Vec<Event>) {
     let p = theme::palette(ctx);
     // A development build runs from a terminal, so macOS asks about that app instead.
     let app = if cfg!(debug_assertions) {
         "Terminal"
     } else {
-        "Disk Sweep"
+        app
     };
     let (mut close, mut open) = (false, false);
     let dismissed = dialog(
@@ -46,9 +47,9 @@ pub fn full_disk_access(ctx: &egui::Context, actions: &mut Vec<Action>) {
         },
     );
     if open {
-        actions.push(Action::OpenFullDiskAccessSettings);
+        events.push(Event::OpenFullDiskAccessSettings);
     }
     if close || dismissed {
-        actions.push(Action::CloseDialog);
+        events.push(Event::CloseDialog);
     }
 }

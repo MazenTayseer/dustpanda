@@ -4,8 +4,8 @@
 //! - `screens`  welcome, scanning, and the results around the list and map
 //! - `views`    what is shown (zoom, selection) and its views: folder list, treemap, sunburst
 //! - `panels`   toolbar (and its menu of places), banners
-//! - `cleanup`  the cleanup collector, its bar, the review, the right-click menu
-//! - `dialogs`  settings and help dialogs
+//! - `cleanup`  the right-click menu (the collector, Trash bin bar and review come from `flows`)
+//! - `dialogs`  the unreadable-folders list (Settings and help come from `flows`)
 //! - `mark`     the app's mark (the icon, drawn in code)
 //! - `theme`    the shared theme plus file-type colors; `widgets`, `format` and
 //!   `window_buttons` come from the shared UI kit (crates/ui)

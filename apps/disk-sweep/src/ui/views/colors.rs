@@ -132,6 +132,13 @@ impl<'a> Coloring<'a> {
     }
 }
 
+/// How the shared Trash bin and review show an item: with its bin plate, in its color.
+impl flows::Marks for Coloring<'_> {
+    fn plate(&self, id: NodeId) -> Option<(usize, Color32)> {
+        self.bin(id).map(|bin| (bin, self.item(id, None)))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -2,11 +2,11 @@
 //! protected ones refused, then a choice between the Trash and deleting permanently.
 //! Deleting permanently always asks once more, and so does an item that couldn't go to the Trash.
 
-use crate::ui::views::colors::Coloring;
-use crate::ui::widgets::icons::{self, Icon};
-use crate::ui::widgets::{self, Kind};
-use crate::ui::{Action, format, theme};
-use eframe::egui::{self, Frame, Margin, RichText, Stroke, Vec2};
+use crate::{Event, Marks};
+use egui::{self, Frame, Margin, RichText, Stroke, Vec2};
+use kit::widgets::icons::{self, Icon};
+use kit::widgets::{self, Kind};
+use kit::{format, theme};
 use std::collections::HashSet;
 use sweep::scan::{NodeId, NodeKind, Tree};
 use sweep::system::protection::{self, Protection};
@@ -79,16 +79,16 @@ impl Review {
 pub fn review(
     ctx: &egui::Context,
     tree: &Tree,
-    coloring: &Coloring,
+    marks: &dyn Marks,
     review: &mut Review,
-    actions: &mut Vec<Action>,
+    events: &mut Vec<Event>,
 ) {
     if let Some(ids) = review.confirm_delete.clone() {
         if let Some(confirmed) = confirm_delete(ctx, tree, &ids, review.trash_failed.as_deref()) {
             if confirmed {
-                actions.push(Action::Remove(ids, Removal::Delete));
+                events.push(Event::Remove(ids, Removal::Delete));
             } else if review.delete_only {
-                actions.push(Action::CancelRemoval);
+                events.push(Event::CancelRemoval);
             } else {
                 review.confirm_delete = None;
             }
@@ -142,8 +142,8 @@ pub fn review(
                             ui.horizontal(|ui| {
                                 // The item's bin plate, as in the list, the map and the Trash bin.
                                 let (plate, _) = ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::hover());
-                                match coloring.bin(id) {
-                                    Some(bin) => widgets::paint_plate(ui.painter(), plate, bin, coloring.item(id, None), p),
+                                match marks.plate(id) {
+                                    Some((bin, fill)) => widgets::paint_plate(ui.painter(), plate, bin, fill, p),
                                     None if node.kind == NodeKind::Dir => icons::paint(ui.painter(), plate.shrink(1.0), Icon::Folder, p.text_muted),
                                     None => {
                                         ui.painter().rect_filled(plate.shrink(5.0), 2, p.text_faint);
@@ -153,6 +153,10 @@ pub fn review(
                             });
                             let path = tree.path(id).display().to_string();
                             ui.add(egui::Label::new(RichText::new(path).font(theme::mono(11.0)).color(p.text_faint)).truncate());
+                            // What the app has to say about it (Dev Sweep: how it comes back).
+                            if let Some(note) = marks.note(id) {
+                                ui.label(RichText::new(note).font(theme::regular(12.0)).color(p.text_muted));
+                            }
                             let note = match protection {
                                 Protection::Blocked(why) => format!("Protected: {why}"),
                                 Protection::Caution(why) => format!("Careful: {why}"),
@@ -172,7 +176,7 @@ pub fn review(
             }
             if let Some(id) = remove {
                 review.rows.retain(|(other, _)| *other != id);
-                actions.push(Action::RemoveFromCleanup(id));
+                events.push(Event::RemoveFromCleanup(id));
             }
         });
 
@@ -190,20 +194,20 @@ pub fn review(
                     ui.spacing_mut().item_spacing.x = 10.0;
                     let enabled = !chosen.is_empty();
                     if widgets::button_sized(ui, "Move to Trash", Kind::Primary, enabled, 34.0).clicked() {
-                        actions.push(Action::Remove(chosen.clone(), Removal::Trash));
+                        events.push(Event::Remove(chosen.clone(), Removal::Trash));
                     }
                     if widgets::button_sized(ui, "Delete Permanently…", Kind::DangerOutline, enabled, 34.0).clicked() {
                         review.confirm_delete = Some(chosen.clone());
                     }
                     if widgets::button_sized(ui, "Cancel", Kind::Normal, true, 34.0).clicked() {
-                        actions.push(Action::CancelRemoval);
+                        events.push(Event::CancelRemoval);
                     }
                 });
             });
         });
     });
     if modal.should_close() || review.rows.is_empty() {
-        actions.push(Action::CancelRemoval);
+        events.push(Event::CancelRemoval);
     }
 }
 
