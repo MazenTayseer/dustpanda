@@ -4,3 +4,8 @@
 .vscode/
 *.log
 sandbox/
+
+# Design working files (mockups, screenshots); the surface briefs stay tracked
+.impeccable/mocks/
+.impeccable/review/
+.impeccable/build/
