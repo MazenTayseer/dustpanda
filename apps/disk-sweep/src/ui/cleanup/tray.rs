@@ -2,6 +2,7 @@
 
 use super::Collector;
 use crate::scan::{NodeId, NodeKind, Tree};
+use crate::ui::theme::TypeColor as _;
 use crate::ui::widgets::icons::{self, Icon};
 use crate::ui::widgets::{self, Kind};
 use crate::ui::{Action, format, theme};

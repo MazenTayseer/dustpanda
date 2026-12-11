@@ -4,6 +4,7 @@ use super::{Hit, MapCache, interact, key};
 use crate::layout::sunburst;
 use crate::layout::sunburst::{Arc, ArcKind};
 use crate::scan::{NodeKind, Tree};
+use crate::ui::theme::TypeColor as _;
 use crate::ui::views::View;
 use crate::ui::views::colors::ColorBy;
 use crate::ui::{Action, Scan, format, theme};

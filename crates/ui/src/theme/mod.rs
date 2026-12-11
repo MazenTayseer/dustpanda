@@ -1,7 +1,8 @@
-//! Colors, fonts and sizes. A theme is a palette: the colors of the app and of the maps.
+//! Colors, fonts and sizes shared by every Cleaning Kits app. A theme is a palette: the
+//! colors of the app and of its charts.
 //!
-//! - `themes` Disk Sweep Light and Dark
-//! - `fonts`  the Geist fonts and the sizes used
+//! - `themes` Light and Dark
+//! - `fonts`  the bundled fonts and the sizes used
 
 mod fonts;
 mod themes;
@@ -9,8 +10,7 @@ mod themes;
 pub use fonts::{medium, mono, regular, semibold};
 pub use themes::ThemeId;
 
-use crate::scan::FileType;
-use eframe::egui::{self, Color32, Theme};
+use egui::{self, Color32, Theme};
 
 /// The colors of one theme.
 #[derive(Clone, Copy)]
@@ -48,32 +48,10 @@ pub struct Palette {
 }
 
 impl Palette {
-    pub fn type_color(&self, t: FileType) -> Color32 {
-        match t {
-            FileType::Video => self.data[0],
-            FileType::Code => self.data[1],
-            FileType::Archive => self.data[2],
-            FileType::App => self.data[3],
-            FileType::Image => self.data[4],
-            FileType::Audio => self.data[5],
-            FileType::Document => self.data[6],
-            FileType::Data => self.data[7],
-            FileType::Other => self.other,
-        }
-    }
-}
-
-pub fn type_label(t: FileType) -> &'static str {
-    match t {
-        FileType::Image => "Images",
-        FileType::Video => "Video",
-        FileType::Audio => "Audio",
-        FileType::Document => "Documents",
-        FileType::Archive => "Archives",
-        FileType::Code => "Code",
-        FileType::App => "Apps",
-        FileType::Data => "Data",
-        FileType::Other => "Other",
+    /// The chart color for category `index` (file type, top folder, ...): one of `data`,
+    /// or `other` past the end.
+    pub fn data_color(&self, index: usize) -> Color32 {
+        self.data.get(index).copied().unwrap_or(self.other)
     }
 }
 
@@ -102,7 +80,7 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 }
 
 fn active_key() -> egui::Id {
-    egui::Id::unique("disksweep-theme")
+    egui::Id::unique("cleaning-kits-theme")
 }
 
 /// The theme the user chose.

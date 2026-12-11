@@ -1,6 +1,6 @@
 //! Small line icons, drawn in a 16 x 16 grid and scaled to the given square.
 
-use eframe::egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2};
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, pos2};
 use std::f32::consts::PI;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,8 +23,8 @@ pub enum Icon {
 pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
     let size = rect.width().min(rect.height());
     let scale = size / 16.0;
-    let origin = rect.center() - eframe::egui::vec2(8.0, 8.0) * scale;
-    let p = |x: f32, y: f32| origin + eframe::egui::vec2(x, y) * scale;
+    let origin = rect.center() - egui::vec2(8.0, 8.0) * scale;
+    let p = |x: f32, y: f32| origin + egui::vec2(x, y) * scale;
     let stroke = Stroke::new(1.4 * scale.max(0.9), color);
     let line = |points: &[Pos2]| {
         painter.add(Shape::line(points.to_vec(), stroke));
@@ -48,7 +48,7 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 Rect::from_min_max(p(1.75, 4.0), p(14.25, 12.0)),
                 2.0 * scale,
                 stroke,
-                eframe::egui::StrokeKind::Middle,
+                egui::StrokeKind::Middle,
             );
             line(&[p(4.5, 8.0), p(7.5, 8.0)]);
             painter.circle_filled(p(11.0, 8.0), 0.8 * scale, color);

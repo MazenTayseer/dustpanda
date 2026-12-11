@@ -1,7 +1,7 @@
 //! The two themes: Disk Sweep Light and Disk Sweep Dark (the default).
 
 use super::{Palette, alpha, hex};
-use eframe::egui::Color32;
+use egui::Color32;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum ThemeId {

@@ -1,6 +1,7 @@
 //! How the maps and the list color items: by the folder they are in, or by file type.
 
 use crate::scan::{FileType, NodeId, NodeKind, Tree};
+use crate::ui::theme::TypeColor as _;
 use crate::ui::theme::{Palette, mix};
 use eframe::egui::Color32;
 use std::collections::HashMap;

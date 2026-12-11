@@ -3,22 +3,16 @@ name = "disksweep"
 version = "0.1.0"
 description = "A disk usage analyzer"
 authors = ["The Tidybara contributors"]
-edition = "2024"
+edition.workspace = true
 
 [dependencies]
-eframe = { version = "0.37", features = ["persistence"] }
+kit.workspace = true
+eframe.workspace = true
 rayon = "1.12.0"
 sysinfo = { version = "0.40.1", default-features = false, features = ["disk"] }
 rfd = "0.17"
-serde = { version = "1", features = ["derive"] }
+serde.workspace = true
 trash = "5.2.9"
-raw-window-handle = "0.6"
-
-# To move the window buttons into the top bar (versions match the ones winit already uses).
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow", "NSControl", "NSButton"] }
 
 [dev-dependencies]
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }

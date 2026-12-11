@@ -5,6 +5,7 @@
 use crate::scan::{NodeId, NodeKind, Tree};
 use crate::system::protection::{self, Protection};
 use crate::system::removal::Removal;
+use crate::ui::theme::TypeColor as _;
 use crate::ui::widgets::icons::{self, Icon};
 use crate::ui::widgets::{self, Kind};
 use crate::ui::{Action, format, theme};

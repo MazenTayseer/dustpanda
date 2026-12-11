@@ -1,11 +1,20 @@
 [workspace]
 resolver = "3"
-members = ["apps/*"]
-# Shared crates go in crates/ once a second app shows what is really shared
-# (see tasks/dev-junk-plan.md). Add "crates/*" to members then.
+members = ["apps/*", "crates/*"]
 
 [workspace.package]
 edition = "2024"
+
+# Versions shared by every app and crate, so they all use the same egui.
+[workspace.dependencies]
+eframe = { version = "0.37", features = ["persistence"] }
+egui = "0.37"
+serde = { version = "1", features = ["derive"] }
+raw-window-handle = "0.6"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow", "NSControl", "NSButton"] }
+kit = { package = "cleaning-kits-ui", path = "crates/ui" }
 
 # Profiles only work in the workspace root, so Disk Sweep's release settings live here.
 [profile.release]

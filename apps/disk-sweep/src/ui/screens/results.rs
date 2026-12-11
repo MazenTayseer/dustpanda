@@ -3,6 +3,7 @@
 use crate::scan::{NodeKind, Summary, Tree};
 use crate::system::volumes::Volume;
 use crate::ui::theme::Palette;
+use crate::ui::theme::TypeColor as _;
 use crate::ui::views::View;
 use crate::ui::views::colors::{ColorBy, Coloring};
 use crate::ui::widgets::{self, Kind};

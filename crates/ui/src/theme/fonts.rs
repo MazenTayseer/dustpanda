@@ -1,6 +1,6 @@
 //! The fonts: Geist (bundled with the app), with egui's own fonts as a fallback for other symbols.
 
-use eframe::egui::{FontData, FontDefinitions, FontFamily, FontId};
+use egui::{FontData, FontDefinitions, FontFamily, FontId};
 use std::sync::Arc;
 
 const MEDIUM: &str = "medium";
@@ -33,22 +33,22 @@ pub(super) fn definitions() -> FontDefinitions {
     add(
         &mut fonts,
         "geist",
-        include_bytes!("../../../assets/fonts/Geist-Regular.ttf"),
+        include_bytes!("../../assets/fonts/Geist-Regular.ttf"),
     );
     add(
         &mut fonts,
         "geist-medium",
-        include_bytes!("../../../assets/fonts/Geist-Medium.ttf"),
+        include_bytes!("../../assets/fonts/Geist-Medium.ttf"),
     );
     add(
         &mut fonts,
         "geist-semibold",
-        include_bytes!("../../../assets/fonts/Geist-SemiBold.ttf"),
+        include_bytes!("../../assets/fonts/Geist-SemiBold.ttf"),
     );
     add(
         &mut fonts,
         "geist-mono",
-        include_bytes!("../../../assets/fonts/GeistMono-Regular.ttf"),
+        include_bytes!("../../assets/fonts/GeistMono-Regular.ttf"),
     );
 
     let fallback = fonts.families[&FontFamily::Proportional].clone();

@@ -2,8 +2,8 @@
 
 pub mod icons;
 
-use crate::ui::theme::{self, Palette};
-use eframe::egui::{
+use crate::theme::{self, Palette};
+use egui::{
     self, Align2, Color32, CornerRadius, Rect, Response, Role, Sense, Stroke, StrokeKind, Ui, Vec2,
     WidgetInfo, vec2,
 };

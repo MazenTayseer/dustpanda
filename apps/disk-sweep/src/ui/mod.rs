@@ -6,20 +6,20 @@
 //! - `panels`   toolbar (and its menu of places), banners
 //! - `cleanup`  the cleanup collector, its bar, the review, the right-click menu
 //! - `dialogs`  settings and help dialogs
-//! - `theme`, `widgets`, `format`: the look, small controls and icons, friendly numbers
+//! - `theme`    the shared theme plus file-type colors; `widgets`, `format` and
+//!   `window_buttons` come from the shared UI kit (crates/ui)
 
 mod app;
 mod cleanup;
 mod dialogs;
-mod format;
 mod panels;
 mod screens;
 #[cfg(test)]
 mod tests;
 mod theme;
 mod views;
-mod widgets;
-mod window_buttons;
+
+pub(crate) use kit::{format, widgets, window_buttons};
 
 use app::App;
 pub(crate) use app::{Action, MAC, Places, REVEAL_LABEL, RecentScan, Scan, file_name};

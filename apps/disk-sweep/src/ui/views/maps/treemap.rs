@@ -4,6 +4,7 @@ use super::{Hit, MapCache, TreemapLayout, interact, key};
 use crate::layout::treemap;
 use crate::layout::treemap::{Tile, TileKind};
 use crate::scan::{NodeKind, Tree};
+use crate::ui::theme::TypeColor as _;
 use crate::ui::views::View;
 use crate::ui::views::colors::{ColorBy, Coloring};
 use crate::ui::{Action, Scan, format, theme};
