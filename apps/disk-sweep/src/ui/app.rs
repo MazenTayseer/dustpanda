@@ -8,7 +8,7 @@ use crate::ui::cleanup::{self, Collector, Review};
 use crate::ui::dialogs;
 use crate::ui::panels::{banners, toolbar};
 use crate::ui::screens::{results, scanning, welcome};
-use crate::ui::theme::{Palette, ThemeId};
+use crate::ui::theme::ThemeId;
 use crate::ui::views::colors::{ColorBy, Coloring};
 use crate::ui::views::folder_list;
 use crate::ui::views::maps::{self, MapCache};
@@ -16,22 +16,14 @@ use crate::ui::views::{MapView, View};
 use crate::ui::widgets::{self, Kind};
 use crate::ui::window_buttons::WindowButtons;
 use crate::ui::{format, theme};
-use eframe::egui::{
-    self, Align, Frame, Layout, Margin, RichText, Sense, Stroke, Ui, ViewportCommand,
-};
+use eframe::egui::{self, Align, Frame, Layout, Margin, RichText, Ui};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// Height of the bar at the top of the window.
-const TOOLBAR_HEIGHT: f32 = 56.0;
-/// The list and the map sit in rounded panels on the window background:
-/// this much space around and between them.
-const PANEL_GAP: i8 = 8;
-/// macOS: how far in the first window button sits, once moved down into the top bar.
-const WINDOW_BUTTONS_LEFT: f64 = 17.0;
 /// macOS draws the window buttons over the top-left corner of the page.
-pub(crate) const MAC: bool = cfg!(target_os = "macos");
+pub(crate) use kit::frame::MAC;
+use kit::frame::{self, PANEL_GAP};
 
 pub const REVEAL_LABEL: &str = if MAC {
     "Reveal in Finder"
@@ -179,53 +171,36 @@ impl eframe::App for App {
         let results_shown = has_result && new_scan.is_none();
         let backdrop = if results_shown { p.sidebar } else { p.bg };
 
-        // The window buttons sit in the bar, centered on it; macOS hides them in full screen.
-        let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-        if let Some(buttons) = self.window_buttons.as_ref().filter(|_| !fullscreen) {
-            buttons.place(TOOLBAR_HEIGHT as f64, WINDOW_BUTTONS_LEFT);
-        }
-
         // The top bar and the cleanup bar are the shell: dark slate in both themes.
-        egui::Panel::top("toolbar")
-            .exact_size(TOOLBAR_HEIGHT)
-            .show_separator_line(false)
-            .frame(Frame::new().fill(p.shell))
-            .show(ui, |ui| {
-                theme::shell(ui);
-                window_drag_area(ui);
-                let left = if MAC && !fullscreen { 84.0 } else { 12.0 };
-                ui.horizontal_centered(|ui| {
-                    ui.add_space(left);
-                    if let Some(status) = &new_scan {
-                        let shell = theme::palette_in(ui);
-                        ui.label(RichText::new("Scanning").color(shell.text_muted));
-                        ui.label(
-                            RichText::new(file_name(&status.path)).font(theme::semibold(15.0)),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.add_space(16.0);
-                            if widgets::button(ui, "Cancel", Kind::Normal, true).clicked() {
-                                actions.push(Action::CancelScan);
-                            }
-                        });
-                    } else if let Some(tree) = self.session.tree() {
-                        toolbar::show(
-                            ui,
-                            tree,
-                            &self.view,
-                            scanning,
-                            &self.places,
-                            &self.recent,
-                            &mut actions,
-                        );
-                    } else {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            ui.add_space(12.0);
-                            toolbar::settings_button(ui, &mut actions);
-                        });
+        frame::top_bar(ui, self.window_buttons.as_ref(), |ui, inset| {
+            ui.add_space(inset);
+            if let Some(status) = &new_scan {
+                let shell = theme::palette_in(ui);
+                ui.label(RichText::new("Scanning").color(shell.text_muted));
+                ui.label(RichText::new(file_name(&status.path)).font(theme::semibold(15.0)));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(16.0);
+                    if widgets::button(ui, "Cancel", Kind::Normal, true).clicked() {
+                        actions.push(Action::CancelScan);
                     }
                 });
-            });
+            } else if let Some(tree) = self.session.tree() {
+                toolbar::show(
+                    ui,
+                    tree,
+                    &self.view,
+                    scanning,
+                    &self.places,
+                    &self.recent,
+                    &mut actions,
+                );
+            } else {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(12.0);
+                    toolbar::settings_button(ui, &mut actions);
+                });
+            }
+        });
 
         banners::banners(
             ui,
@@ -236,15 +211,10 @@ impl eframe::App for App {
         );
 
         if let (Some(tree), None) = (self.session.tree(), &new_scan) {
-            egui::Panel::bottom("cleanup")
-                .exact_size(64.0)
-                .show_separator_line(false)
-                .frame(Frame::new().fill(p.shell))
-                .show(ui, |ui| {
-                    theme::shell(ui);
-                    let coloring = self.view.coloring(tree, self.session.version(), p);
-                    cleanup::tray(ui, tree, &coloring, &self.collector, scanning, &mut actions)
-                });
+            frame::cleanup_bar(ui, |ui| {
+                let coloring = self.view.coloring(tree, self.session.version(), p);
+                cleanup::tray(ui, tree, &coloring, &self.collector, scanning, &mut actions)
+            });
         }
 
         egui::CentralPanel::default()
@@ -287,7 +257,7 @@ impl eframe::App for App {
                             bottom: PANEL_GAP,
                         }))
                         .show(ui, |ui| {
-                            rounded_panel(ui, p, Margin::symmetric(2, 4), |ui| {
+                            frame::rounded_panel(ui, Margin::symmetric(2, 4), |ui| {
                                 egui::Panel::bottom("selection")
                                     .frame(Frame::new())
                                     .show(ui, |ui| {
@@ -304,7 +274,7 @@ impl eframe::App for App {
                             bottom: PANEL_GAP,
                         }))
                         .show(ui, |ui| {
-                            rounded_panel(ui, p, Margin::same(14), |ui| match self.view.map {
+                            frame::rounded_panel(ui, Margin::same(14), |ui| match self.view.map {
                                 MapView::Treemap => maps::treemap(
                                     ui,
                                     scan,
@@ -618,51 +588,6 @@ impl App {
                     });
             });
     }
-}
-
-/// Dragging the empty parts of the top bar moves the window (the title bar is hidden on macOS).
-///
-/// The buttons in the bar sit on top of this area. egui gives a press on a button
-/// to the button for clicks but to this area for drags, so a press that moved a
-/// few points (or was held a moment) used to start a window drag, and the window
-/// drag swallowed the release: the button, Cancel included, never got its click.
-/// So a drag only moves the window when the press began on an empty part of the bar.
-fn window_drag_area(ui: &mut Ui) {
-    let id = ui.scope_id().with("drag");
-    let response = ui.interact(ui.max_rect(), id, Sense::click_and_drag());
-    let ctx = ui.ctx().clone();
-    if ctx.input(|i| i.pointer.any_pressed()) {
-        let hovered = ctx.interaction_snapshot(|s| s.hovered.clone());
-        let on_button = hovered.into_iter().any(|other| {
-            other != id
-                && ctx
-                    .read_response(other)
-                    .is_some_and(|r| r.sense.senses_click())
-        });
-        ctx.data_mut(|d| d.insert_temp(id, on_button));
-    }
-    let pressed_on_button = ctx.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
-    if response.drag_started() && !pressed_on_button {
-        ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
-    }
-    if response.double_clicked() {
-        let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
-        ui.ctx()
-            .send_viewport_cmd(ViewportCommand::Maximized(!maximized));
-    }
-}
-
-/// A rounded, outlined panel filling the space it is given (the list, the map).
-fn rounded_panel(ui: &mut Ui, p: &Palette, margin: Margin, add_contents: impl FnOnce(&mut Ui)) {
-    Frame::new()
-        .fill(p.bg)
-        .stroke(Stroke::new(1.0, p.border))
-        .corner_radius(theme::RADIUS_PANEL)
-        .inner_margin(margin)
-        .show(ui, |ui| {
-            ui.set_min_size(ui.available_size());
-            add_contents(ui);
-        });
 }
 
 /// "/Users/me/Documents" -> "Documents" (and "/" stays "/").

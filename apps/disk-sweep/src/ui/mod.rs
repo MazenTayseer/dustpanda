@@ -25,25 +25,14 @@ pub(crate) use kit::{format, widgets, window_buttons};
 
 use app::App;
 pub(crate) use app::{Action, MAC, Places, REVEAL_LABEL, RecentScan, Scan, file_name};
-use eframe::egui;
 
 /// Opens the main window and runs until it is closed.
 pub fn run() -> eframe::Result {
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_title("Disk Sweep")
-        .with_inner_size([1200.0, 780.0])
-        .with_min_inner_size([900.0, 560.0])
-        .with_drag_and_drop(true);
+    let mut viewport = kit::frame::viewport("Disk Sweep", [1200.0, 780.0], [900.0, 560.0]);
     if let Ok(icon) =
         eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icons/icon.png"))
     {
         viewport = viewport.with_icon(icon);
-    }
-    if MAC {
-        viewport = viewport
-            .with_fullsize_content_view(true)
-            .with_titlebar_shown(false)
-            .with_title_shown(false);
     }
     let options = eframe::NativeOptions {
         viewport,
