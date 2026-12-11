@@ -355,7 +355,7 @@ fn folder_row(ui: &mut Ui, scan: &Scan, index: usize, actions: &mut Vec<Action>)
         p.text_muted,
     );
     let kind_x = size_x - SIZE_WIDTH - 16.0;
-    painter.text(
+    let kind = painter.text(
         pos2(kind_x, y),
         Align2::RIGHT_CENTER,
         finding.rule.ecosystem.label(),
@@ -368,7 +368,7 @@ fn folder_row(ui: &mut Ui, scan: &Scan, index: usize, actions: &mut Vec<Action>)
         &name,
         theme::mono(12.0),
         p.text,
-        kind_x - AGE_WIDTH - text_left,
+        kind.left() - 16.0 - text_left,
     );
     painter.galley(pos2(text_left, y - name.size().y / 2.0), name, p.text);
     if response.clicked() {
