@@ -7,7 +7,7 @@ network or collect telemetry.
 | App | What it does | Status |
 |---|---|---|
 | [Disk Sweep](apps/disk-sweep) | See what uses space on a disk or folder, as a tree, treemap and sunburst | working |
-| [Dev Sweep](apps/dev-sweep) | Find `node_modules`, `target/`, `.venv` and other rebuildable folders | in progress: [tasks/dev-junk-plan.md](tasks/dev-junk-plan.md) |
+| [Dev Sweep](apps/dev-sweep) | Find `node_modules`, `target/`, `.venv` and other rebuildable folders | ready |
 
 ## Layout
 
@@ -25,7 +25,7 @@ DESIGN.md  the shared look: colors, type, components, rules
 
 ```sh
 cargo run --release -p disksweep    # run Disk Sweep
-cargo run --release -p devsweep     # run Dev Sweep (early: the window only)
+cargo run --release -p devsweep     # run Dev Sweep
 cargo test                          # test every app and crate
 ```
 

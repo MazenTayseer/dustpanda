@@ -25,8 +25,11 @@ pub fn show(
         ui.add_space(40.0);
         ui.horizontal(|ui| {
             indent(ui);
+            let (mark, _) = ui.allocate_exact_size(egui::Vec2::splat(44.0), egui::Sense::hover());
+            super::mark::paint_mark(ui.painter(), mark);
+            ui.add_space(8.0);
             ui.vertical(|ui| {
-                ui.set_max_width(width);
+                ui.set_max_width(width - 52.0);
                 ui.spacing_mut().item_spacing.y = 2.0;
                 ui.label(RichText::new("Clear what your build tools rebuild").font(theme::bold(30.0)));
                 ui.label(

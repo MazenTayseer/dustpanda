@@ -14,3 +14,16 @@ serde.workspace = true
 rfd = "0.17"
 
 # The release profile is in the workspace Cargo.toml (profiles only work there).
+
+# For `cargo bundle --release` (https://github.com/burtonageo/cargo-bundle): makes Dev Sweep.app.
+[package.metadata.bundle]
+name = "Dev Sweep"
+identifier = "com.devsweep.app"
+icon = ["assets/icons/32x32.png", "assets/icons/128x128.png", "assets/icons/128x128@2x.png", "assets/icons/icon.icns", "assets/icons/icon.ico"]
+category = "DeveloperTool"
+short_description = "Clear the build folders your tools rebuild"
+long_description = "Dev Sweep finds dependency and build folders (node_modules, target, .venv, DerivedData and more), groups them by project with when each was last touched, and moves the ones you choose to the Trash."
+copyright = "© 2026 The Tidybara contributors"
+
+[package.metadata.bundle.osx]
+minimum_system_version = "11.0"

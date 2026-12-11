@@ -6,10 +6,12 @@
 //! - `list`         the projects and their junk folders, and the selection strip under them
 //! - `map`          the treemap: projects, and the junk folders inside each
 //! - `places_menu`  the menu under the arrow of "Scan Folder…"
+//! - `mark`         the app's mark (the icon, drawn in code)
 
 mod app;
 mod list;
 mod map;
+mod mark;
 mod places_menu;
 mod results;
 mod welcome;
@@ -22,8 +24,14 @@ use std::path::{Path, PathBuf};
 /// (`devsweep ~/Projects`) is scanned right away.
 pub fn run() -> eframe::Result {
     let folder = std::env::args_os().nth(1).map(PathBuf::from);
+    let mut viewport = kit::frame::viewport("Dev Sweep", [1100.0, 720.0], [900.0, 560.0]);
+    if let Ok(icon) =
+        eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icons/icon.png"))
+    {
+        viewport = viewport.with_icon(icon);
+    }
     let options = eframe::NativeOptions {
-        viewport: kit::frame::viewport("Dev Sweep", [1100.0, 720.0], [900.0, 560.0]),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
