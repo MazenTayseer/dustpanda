@@ -1,6 +1,7 @@
 //! Buttons and small controls drawn in the app's style.
 
 pub mod icons;
+pub mod places;
 
 use crate::theme::{self, Palette};
 use egui::{

@@ -5,6 +5,7 @@
 //! - `bar`         the cleanup bar's contents: the blue Trash bin, the total, Review
 //! - `review`      the review before removing, and the "Delete permanently?" question
 //! - `dialogs`     Settings (the theme), the Full Disk Access help, the plain dialog frame
+//! - `scanning`    the screen shown while a new scan runs
 //! - `toast`       a short message above the cleanup bar
 //!
 //! They don't change the app's state: they report what the person did as `Event`s,
@@ -14,11 +15,13 @@ mod bar;
 mod collector;
 pub mod dialogs;
 mod review;
+mod scanning;
 mod toast;
 
 pub use bar::bar;
 pub use collector::Collector;
 pub use review::{Review, review};
+pub use scanning::scanning;
 pub use toast::toast;
 
 use egui::Color32;

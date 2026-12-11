@@ -2,7 +2,7 @@
 
 use crate::ui::dialogs;
 use crate::ui::panels::{banners, toolbar};
-use crate::ui::screens::{results, scanning, welcome};
+use crate::ui::screens::{results, welcome};
 use crate::ui::theme::ThemeId;
 use crate::ui::views::colors::{ColorBy, Coloring};
 use crate::ui::views::folder_list;
@@ -241,7 +241,7 @@ impl eframe::App for App {
             .frame(Frame::new().fill(backdrop))
             .show(ui, |ui| {
                 if let Some(status) = &new_scan {
-                    scanning::show(ui, status);
+                    flows::scanning(ui, status);
                 } else if let (Some(tree), Some(summary)) =
                     (self.session.tree(), self.session.summary())
                 {

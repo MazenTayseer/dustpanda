@@ -1,10 +1,11 @@
 //! Shown while a new scan runs: the size found so far and live counters.
 
-use crate::ui::{format, theme};
-use eframe::egui::{self, Align2, Rect, RichText, Ui, pos2, vec2};
+use egui::{self, Align2, Rect, RichText, Ui, pos2, vec2};
+use kit::{format, theme};
 use sweep::scan::session::ScanStatus;
 
-pub fn show(ui: &mut Ui, status: &ScanStatus) {
+/// The scanning screen for `status`: fills the space it is given.
+pub fn scanning(ui: &mut Ui, status: &ScanStatus) {
     let p = theme::palette(ui.ctx());
     let area = ui.max_rect();
 
