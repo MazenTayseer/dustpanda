@@ -3,6 +3,7 @@
 //!
 //!     cargo run --release -p devsweep --example find -- ~/projects
 
+use devsweep::report::Report;
 use devsweep::rules::{Ecosystem, find_junk};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -69,6 +70,25 @@ fn main() {
             kind.label(),
             count,
             gb(size)
+        );
+    }
+    let started = Instant::now();
+    let report = Report::new(&tree);
+    println!(
+        "report time:  {:.2?} ({} projects)",
+        started.elapsed(),
+        report.projects.len()
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    for p in report.projects.iter().take(10) {
+        println!(
+            "  {:>8.2} GB  {:>3} folders  {:>5} days  {}",
+            gb(p.size),
+            p.findings.len(),
+            now.saturating_sub(p.last_touched) / 86_400,
+            tree.path(p.id).display()
         );
     }
     println!("biggest:");

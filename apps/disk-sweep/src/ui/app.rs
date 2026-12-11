@@ -25,13 +25,7 @@ use sweep::system::volumes::{self, Volume};
 pub(crate) use kit::frame::MAC;
 use kit::frame::{self, PANEL_GAP};
 
-pub const REVEAL_LABEL: &str = if MAC {
-    "Reveal in Finder"
-} else if cfg!(windows) {
-    "Show in Explorer"
-} else {
-    "Show in File Manager"
-};
+pub use kit::frame::REVEAL_LABEL;
 
 /// A folder scanned before, shown in the Scan Folder menu and on the welcome screen.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -232,7 +226,15 @@ impl eframe::App for App {
             frame::cleanup_bar(ui, |ui| {
                 let coloring = self.view.coloring(tree, self.session.version(), p);
                 let mut events = Vec::new();
-                flows::bar(ui, tree, &coloring, &self.collector, scanning, &mut events);
+                flows::bar(
+                    ui,
+                    "Add files and folders you no longer need, then move them to the Trash together.",
+                    tree,
+                    &coloring,
+                    &self.collector,
+                    scanning,
+                    &mut events,
+                );
                 actions.extend(events.into_iter().map(Action::from));
             });
         }

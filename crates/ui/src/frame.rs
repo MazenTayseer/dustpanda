@@ -15,6 +15,14 @@ use egui::{Frame, Margin, Sense, Stroke, Ui, ViewportCommand};
 
 /// Whether this is macOS, where the window buttons sit in the top bar.
 pub const MAC: bool = cfg!(target_os = "macos");
+/// What "show this in the file manager" is called on this system.
+pub const REVEAL_LABEL: &str = if MAC {
+    "Reveal in Finder"
+} else if cfg!(windows) {
+    "Show in Explorer"
+} else {
+    "Show in File Manager"
+};
 /// Height of the slate bar at the top of the window.
 pub const TOP_BAR_HEIGHT: f32 = 56.0;
 /// Height of the slate cleanup bar at the bottom.

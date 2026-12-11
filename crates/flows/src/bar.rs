@@ -9,9 +9,12 @@ use kit::{format, theme};
 use sweep::scan::{NodeId, NodeKind, Tree};
 
 /// The bar at the bottom where items are gathered before moving them to the Trash
-/// together. It sits on the shell; what is gathered goes in the blue Trash bin.
+/// together. It sits on the shell; what is gathered goes in the blue Trash bin. `hint`
+/// says what to gather while it is empty.
+#[allow(clippy::too_many_arguments)]
 pub fn bar(
     ui: &mut Ui,
+    hint: &str,
     tree: &Tree,
     marks: &dyn Marks,
     collector: &Collector,
@@ -34,8 +37,6 @@ pub fn bar(
         let summary_width = if items.is_empty() { 230.0 } else { 360.0 };
         let bin_width = (ui.available_width() - summary_width).max(0.0);
         if items.is_empty() {
-            let hint =
-                "Add files and folders you no longer need, then move them to the Trash together.";
             ui.scope(|ui| {
                 ui.set_max_width(bin_width);
                 ui.add(egui::Label::new(RichText::new(hint).color(p.text_muted)).truncate());
