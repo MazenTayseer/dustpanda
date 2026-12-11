@@ -74,8 +74,9 @@ nothing is removed: Disk Sweep asks first whether to delete it permanently inste
 
 ## Themes and colors
 
-Disk Sweep starts dark. Settings (the gear at the top right, or ⌘,) switches
-between Light and Dark. The treemap and sunburst can color each top folder in
+Disk Sweep starts in Light. Settings (the gear at the top right, or ⌘,) switches
+between Light and Dark. The look, fonts (Barlow and Overpass Mono, SIL Open Font
+License) and controls come from the shared Cleaning Kits UI kit in `crates/ui`. The treemap and sunburst can color each top folder in
 its own hue, or color files by type: the "Color by" switch above the map.
 
 ## Keyboard
@@ -128,13 +129,11 @@ src/
     panels/            toolbar (with its Scan menu), banners
     cleanup/           cleanup collector, its bar, the review, the right-click menu
     dialogs/           settings and help dialogs
-    theme/             palettes, the themes to choose from, Geist fonts
-    widgets/           buttons, switches, line icons
-    format.rs          friendly numbers and dates
+    theme.rs           the shared theme, plus which color and name each file type gets
     tests.rs           UI tests
 tests/                 scanner and session tests
 examples/              command-line scanner for speed checks
-assets/                app icons, Geist fonts (SIL Open Font License)
+assets/                app icons
 ```
 
 The scan stays in one compact list in memory and every item is referred to by

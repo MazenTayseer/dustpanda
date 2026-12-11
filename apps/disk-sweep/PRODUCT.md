@@ -26,7 +26,7 @@ Fast native scanning (a parallel Rust walker) with sizes that match `du` exactly
 - Scans can take from a second to a few minutes; live counters show progress and can be cancelled.
 - After a scan the user browses: drills into folders, compares sizes, reveals items in Finder, copies paths, rescans a folder after changing it, and moves items to the Trash.
 - macOS Full Disk Access gates some folders; the app explains how to grant it.
-- Light and dark appearance both matter (dark by default, switchable in Settings).
+- Light and dark appearance both matter (Light by default, switchable in Settings).
 
 ## Capabilities and Constraints
 

@@ -7,16 +7,32 @@
 mod fonts;
 mod themes;
 
-pub use fonts::{medium, mono, regular, semibold};
+pub use fonts::{bold, condensed, medium, mono, regular, semibold};
 pub use themes::ThemeId;
 
 use egui::{self, Color32, Theme};
+
+/// Corner radii, from small to large: buttons and inputs, panels and menus, dialogs.
+pub const RADIUS_CONTROL: u8 = 4;
+pub const RADIUS_PANEL: u8 = 6;
+pub const RADIUS_DIALOG: u8 = 8;
+/// The height of buttons and other controls.
+pub const CONTROL_HEIGHT: f32 = 36.0;
 
 /// The colors of one theme.
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub dark: bool,
+    /// The shell: the top bar and the cleanup bar, darker than the work area in both themes.
+    pub shell: Color32,
+    /// Controls sitting on the shell (the view switch), and their borders.
+    pub shell_raised: Color32,
+    pub shell_border: Color32,
+    pub shell_text: Color32,
+    pub shell_muted: Color32,
+    /// Panels, dialogs and lists.
     pub bg: Color32,
+    /// The ground the panels sit on.
     pub sidebar: Color32,
     pub sunk: Color32,
     pub border: Color32,
@@ -38,10 +54,10 @@ pub struct Palette {
     /// Treemap and sunburst: "small items" tiles, and their stripes.
     pub tm_group: Color32,
     pub tm_stripe: Color32,
-    /// Text on the colored tiles.
+    /// Dark text, for labels on light tiles (see `ink_on`).
     pub tm_ink: Color32,
     pub tm_hover: Color32,
-    /// Colors for the maps, one per file type (see `type_color`) or per top folder.
+    /// The eight bin colors, for charts: one per category (file type, top folder, ...).
     pub data: [Color32; 8],
     /// Files of no particular type.
     pub other: Color32,
@@ -53,6 +69,33 @@ impl Palette {
     pub fn data_color(&self, index: usize) -> Color32 {
         self.data.get(index).copied().unwrap_or(self.other)
     }
+
+    /// The text color for labels on `fill`: white on dark bins, dark ink on light ones,
+    /// whichever reads better.
+    pub fn ink_on(&self, fill: Color32) -> Color32 {
+        if contrast(Color32::WHITE, fill) >= contrast(self.tm_ink, fill) {
+            Color32::WHITE
+        } else {
+            self.tm_ink
+        }
+    }
+}
+
+/// WCAG contrast ratio between two opaque colors.
+pub fn contrast(a: Color32, b: Color32) -> f32 {
+    let lum = |c: Color32| {
+        let ch = |v: u8| {
+            let v = v as f32 / 255.0;
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+    };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
 }
 
 const fn hex(rgb: u32) -> Color32 {
@@ -93,7 +136,7 @@ pub fn palette(ctx: &egui::Context) -> &'static Palette {
     active(ctx).palette()
 }
 
-/// Installs the fonts and the default theme (dark).
+/// Installs the fonts and the default theme (Light).
 pub fn install(ctx: &egui::Context) {
     ctx.set_fonts(fonts::definitions());
     apply(ctx, ThemeId::default());
@@ -112,16 +155,16 @@ fn style(ctx: &egui::Context, theme: Theme, p: &Palette) {
     ctx.style_mut_of(theme, |style| {
         use egui::TextStyle::*;
         style.text_styles = [
-            (Small, regular(11.0)),
-            (Body, regular(13.0)),
-            (Button, medium(13.0)),
-            (Heading, semibold(20.0)),
+            (Small, regular(12.0)),
+            (Body, regular(14.0)),
+            (Button, semibold(14.0)),
+            (Heading, bold(20.0)),
             (Monospace, mono(12.0)),
         ]
         .into();
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);
-        style.spacing.button_padding = egui::vec2(12.0, 6.0);
-        style.spacing.interact_size.y = 30.0;
+        style.spacing.button_padding = egui::vec2(16.0, 8.0);
+        style.spacing.interact_size.y = CONTROL_HEIGHT;
         style.interaction.selectable_labels = false;
 
         let v = &mut style.visuals;
@@ -135,8 +178,8 @@ fn style(ctx: &egui::Context, theme: Theme, p: &Palette) {
         v.selection.bg_fill = p.selection;
         v.selection.stroke = egui::Stroke::new(1.0, p.accent);
         v.window_stroke = egui::Stroke::NONE;
-        v.window_corner_radius = 16.into();
-        v.menu_corner_radius = 10.into();
+        v.window_corner_radius = RADIUS_DIALOG.into();
+        v.menu_corner_radius = RADIUS_PANEL.into();
         v.popup_shadow = egui::Shadow {
             offset: [0, 12],
             blur: 32,
@@ -155,7 +198,7 @@ fn style(ctx: &egui::Context, theme: Theme, p: &Palette) {
             &mut v.widgets.active,
             &mut v.widgets.open,
         ] {
-            w.corner_radius = 7.into();
+            w.corner_radius = RADIUS_CONTROL.into();
             w.fg_stroke.color = p.text;
         }
         v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, p.border);

@@ -65,8 +65,17 @@ pub fn treemap(
             TileKind::Group => paint_group(&painter, r.shrink(1.0), p),
         }
     }
-    for t in tiles.iter().filter(|t| t.depth > 0 && t.label.is_some()) {
-        paint_label(&painter, t, at(t), p);
+    for (t, &color) in tiles
+        .iter()
+        .zip(colors)
+        .filter(|(t, _)| t.depth > 0 && t.label.is_some())
+    {
+        let fill = if t.kind == TileKind::Group {
+            p.tm_group
+        } else {
+            color
+        };
+        paint_label(&painter, t, at(t), p.ink_on(fill));
     }
 
     // Outlines: collected items, the hovered tile, the selected tile.
@@ -190,7 +199,8 @@ fn paint_group(painter: &egui::Painter, r: Rect, p: &theme::Palette) {
     }
 }
 
-fn paint_label(painter: &egui::Painter, t: &Tile, r: Rect, p: &theme::Palette) {
+/// The tile's name and size, in `ink` (readable on the tile's color).
+fn paint_label(painter: &egui::Painter, t: &Tile, r: Rect, ink: Color32) {
     let Some(label) = &t.label else { return };
     let max = r.width() - 14.0;
     if max < 12.0 {
@@ -198,9 +208,9 @@ fn paint_label(painter: &egui::Painter, t: &Tile, r: Rect, p: &theme::Palette) {
     }
     let is_dir = t.kind == TileKind::Dir;
     let (font, color) = if is_dir {
-        (theme::semibold(11.0), p.text)
+        (theme::semibold(12.0), ink)
     } else {
-        (theme::medium(11.0), p.tm_ink)
+        (theme::medium(12.0), ink)
     };
     let name = crate::ui::widgets::text_line(painter, label, font, color, max);
     let name_width = name.size().x;
@@ -209,16 +219,13 @@ fn paint_label(painter: &egui::Painter, t: &Tile, r: Rect, p: &theme::Palette) {
     let size = format::bytes(t.size);
     if is_dir {
         // The size sits after the name in the header when it fits.
-        let galley = painter.layout_no_wrap(size, theme::mono(10.0), p.text_muted);
+        let muted = ink.gamma_multiply(0.75);
+        let galley = painter.layout_no_wrap(size, theme::mono(10.0), muted);
         if fits_whole && name_width + 8.0 + galley.size().x <= max {
-            painter.galley(
-                r.min + vec2(7.0 + name_width + 8.0, 6.0),
-                galley,
-                p.text_muted,
-            );
+            painter.galley(r.min + vec2(7.0 + name_width + 8.0, 6.0), galley, muted);
         }
     } else if r.height() >= 34.0 {
-        let ink = p.tm_ink.gamma_multiply(0.7);
+        let ink = ink.gamma_multiply(0.8);
         painter.galley(
             r.min + vec2(7.0, 19.0),
             crate::ui::widgets::text_line(painter, size, theme::mono(10.0), ink, max),
