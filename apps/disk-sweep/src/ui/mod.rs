@@ -6,12 +6,14 @@
 //! - `panels`   toolbar (and its menu of places), banners
 //! - `cleanup`  the cleanup collector, its bar, the review, the right-click menu
 //! - `dialogs`  settings and help dialogs
+//! - `mark`     the app's mark (the icon, drawn in code)
 //! - `theme`    the shared theme plus file-type colors; `widgets`, `format` and
 //!   `window_buttons` come from the shared UI kit (crates/ui)
 
 mod app;
 mod cleanup;
 mod dialogs;
+mod mark;
 mod panels;
 mod screens;
 #[cfg(test)]

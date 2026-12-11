@@ -5,7 +5,7 @@
 use crate::scan::{NodeId, NodeKind, Tree};
 use crate::system::protection::{self, Protection};
 use crate::system::removal::Removal;
-use crate::ui::theme::TypeColor as _;
+use crate::ui::views::colors::Coloring;
 use crate::ui::widgets::icons::{self, Icon};
 use crate::ui::widgets::{self, Kind};
 use crate::ui::{Action, format, theme};
@@ -76,7 +76,13 @@ impl Review {
 }
 
 /// The review dialog, or the "Delete permanently?" question when it is being asked.
-pub fn review(ctx: &egui::Context, tree: &Tree, review: &mut Review, actions: &mut Vec<Action>) {
+pub fn review(
+    ctx: &egui::Context,
+    tree: &Tree,
+    coloring: &Coloring,
+    review: &mut Review,
+    actions: &mut Vec<Action>,
+) {
     if let Some(ids) = review.confirm_delete.clone() {
         if let Some(confirmed) = confirm_delete(ctx, tree, &ids, review.trash_failed.as_deref()) {
             if confirmed {
@@ -134,8 +140,15 @@ pub fn review(ctx: &egui::Context, tree: &Tree, review: &mut Review, actions: &m
                             ui.set_width(ui.available_width() - 120.0);
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.horizontal(|ui| {
-                                let color = if node.kind == NodeKind::Dir { p.text_faint } else { p.type_color(node.file_type) };
-                                widgets::swatch(ui, color);
+                                // The item's bin plate, as in the list, the map and the Trash bin.
+                                let (plate, _) = ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::hover());
+                                match coloring.bin(id) {
+                                    Some(bin) => widgets::paint_plate(ui.painter(), plate, bin, coloring.item(id, None), p),
+                                    None if node.kind == NodeKind::Dir => icons::paint(ui.painter(), plate.shrink(1.0), Icon::Folder, p.text_muted),
+                                    None => {
+                                        ui.painter().rect_filled(plate.shrink(5.0), 2, p.text_faint);
+                                    }
+                                }
                                 ui.add(egui::Label::new(RichText::new(&name).font(theme::medium(13.0)).color(ink)).truncate());
                             });
                             let path = tree.path(id).display().to_string();

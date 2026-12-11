@@ -17,6 +17,10 @@ pub enum Icon {
     Chevron,
     ChevronOpen,
     Link,
+    /// A sort arrow pointing up (ascending).
+    SortUp,
+    /// A sort arrow pointing down (descending).
+    SortDown,
 }
 
 /// Paints `icon` centered in `rect`.
@@ -93,6 +97,14 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 })
                 .collect();
             painter.add(Shape::closed_line(outline, stroke));
+        }
+        Icon::SortUp => {
+            line(&[p(8.0, 13.0), p(8.0, 3.5)]);
+            line(&[p(4.5, 7.0), p(8.0, 3.5), p(11.5, 7.0)]);
+        }
+        Icon::SortDown => {
+            line(&[p(8.0, 3.0), p(8.0, 12.5)]);
+            line(&[p(4.5, 9.0), p(8.0, 12.5), p(11.5, 9.0)]);
         }
         Icon::Link => {
             line(&[p(6.5, 9.5), p(9.5, 6.5)]);

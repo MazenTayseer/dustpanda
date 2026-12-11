@@ -242,7 +242,8 @@ impl eframe::App for App {
                 .frame(Frame::new().fill(p.shell))
                 .show(ui, |ui| {
                     theme::shell(ui);
-                    cleanup::tray(ui, tree, &self.collector, scanning, &mut actions)
+                    let coloring = self.view.coloring(tree, self.session.version(), p);
+                    cleanup::tray(ui, tree, &coloring, &self.collector, scanning, &mut actions)
                 });
         }
 
@@ -326,7 +327,8 @@ impl eframe::App for App {
             });
 
         if let (Some(review), Some(tree)) = (&mut self.review, self.session.tree()) {
-            cleanup::review(&ctx, tree, review, &mut actions);
+            let coloring = self.view.coloring(tree, self.session.version(), p);
+            cleanup::review(&ctx, tree, &coloring, review, &mut actions);
         }
         if let Some(dialog) = self.dialog {
             match dialog {

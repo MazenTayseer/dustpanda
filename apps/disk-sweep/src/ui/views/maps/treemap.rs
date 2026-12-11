@@ -8,7 +8,7 @@ use crate::ui::theme::TypeColor as _;
 use crate::ui::views::View;
 use crate::ui::views::colors::{ColorBy, Coloring};
 use crate::ui::{Action, Scan, format, theme};
-use eframe::egui::{self, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
+use eframe::egui::{self, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
 use std::sync::Arc as Shared;
 
 pub fn treemap(
@@ -75,7 +75,10 @@ pub fn treemap(
         } else {
             color
         };
-        paint_label(&painter, t, at(t), p.ink_on(fill));
+        let bin = (t.kind != TileKind::Group)
+            .then(|| scan.coloring.bin(t.id))
+            .flatten();
+        paint_label(&painter, t, at(t), fill, bin, p);
     }
 
     // Outlines: collected items, the hovered tile, the selected tile.
@@ -199,22 +202,47 @@ fn paint_group(painter: &egui::Painter, r: Rect, p: &theme::Palette) {
     }
 }
 
-/// The tile's name, stenciled in condensed capitals like a bin sign, and its size, in
-/// `ink` (readable on the tile's color). Big file tiles set the name on a plate.
-fn paint_label(painter: &egui::Painter, t: &Tile, r: Rect, ink: Color32) {
+/// The tile's name, stenciled in condensed capitals like a bin sign, and its size, in ink
+/// readable on `fill`. Tiles directly inside the shown folder lead with their bin plate
+/// (in reverse: ink square, number in the tile's color); bin signs add the size in large
+/// figures; big file tiles set the name on a backing.
+fn paint_label(
+    painter: &egui::Painter,
+    t: &Tile,
+    r: Rect,
+    fill: Color32,
+    bin: Option<usize>,
+    p: &theme::Palette,
+) {
     let Some(label) = &t.label else { return };
-    let max = r.width() - 18.0;
+    let ink = p.ink_on(fill);
+    let is_dir = t.kind == TileKind::Dir;
+    let sign = t.is_sign();
+    let mut at = r.min + vec2(9.0, if sign { 7.0 } else { 5.0 });
+    if let Some(bin) = bin.filter(|_| t.depth == 1 && r.width() >= 64.0) {
+        let side = if sign { 18.0 } else { 14.0 };
+        let plate = Rect::from_min_size(pos2(r.left() + 6.0, at.y), Vec2::splat(side));
+        let plate = plate.translate(vec2(0.0, if sign { -1.0 } else { 0.5 }));
+        painter.rect_filled(plate, 3, ink);
+        painter.text(
+            plate.center() + vec2(0.0, 0.5),
+            egui::Align2::CENTER_CENTER,
+            format!("{:02}", bin + 1),
+            theme::condensed((side * 0.66).round()),
+            fill,
+        );
+        at.x = plate.right() + 5.0;
+    }
+    let max = r.right() - 9.0 - at.x;
     if max < 12.0 {
         return;
     }
-    let is_dir = t.kind == TileKind::Dir;
     let upper = label.to_uppercase();
-    let name =
-        crate::ui::widgets::text_line(painter, upper.as_str(), theme::condensed(13.0), ink, max);
+    let name_font = theme::condensed(if sign { 15.0 } else { 13.0 });
+    let name = crate::ui::widgets::text_line(painter, upper.as_str(), name_font, ink, max);
     let name_width = name.size().x;
     let fits_whole = name.text() == upper;
-    let at = r.min + vec2(9.0, 5.0);
-    if !is_dir && r.height() >= 26.0 {
+    if !is_dir && t.depth > 1 && r.height() >= 26.0 {
         let backing = if ink == Color32::WHITE {
             Color32::from_black_alpha(56)
         } else {
@@ -228,18 +256,28 @@ fn paint_label(painter: &egui::Painter, t: &Tile, r: Rect, ink: Color32) {
     }
     painter.galley(at, name, ink);
     let size = format::bytes(t.size);
-    if is_dir {
+    if sign {
+        // The sign: the bin's size in large figures under its name.
+        let galley =
+            crate::ui::widgets::text_line(painter, size, theme::bold(20.0), ink, r.width() - 18.0);
+        painter.galley(r.min + vec2(7.0, 22.0), galley, ink);
+    } else if is_dir {
         // The size sits after the name in the header when it fits.
         let muted = ink.gamma_multiply(0.75);
         let galley = painter.layout_no_wrap(size, theme::mono(10.0), muted);
         if fits_whole && name_width + 10.0 + galley.size().x <= max {
-            painter.galley(r.min + vec2(9.0 + name_width + 10.0, 7.0), galley, muted);
+            painter.galley(pos2(at.x + name_width + 10.0, r.top() + 7.0), galley, muted);
         }
     } else if r.height() >= 38.0 {
-        let ink = ink.gamma_multiply(0.85);
+        let big = t.depth == 1 && r.height() >= 64.0 && r.width() >= 96.0;
+        let (font, ink) = if big {
+            (theme::bold(20.0), ink)
+        } else {
+            (theme::mono(11.0), ink.gamma_multiply(0.85))
+        };
         painter.galley(
-            r.min + vec2(9.0, 23.0),
-            crate::ui::widgets::text_line(painter, size, theme::mono(11.0), ink, max),
+            r.min + vec2(9.0, if big { 22.0 } else { 23.0 }),
+            crate::ui::widgets::text_line(painter, size, font, ink, r.width() - 18.0),
             ink,
         );
     }

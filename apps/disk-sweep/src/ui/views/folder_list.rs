@@ -24,28 +24,45 @@ pub fn list(ui: &mut Ui, scan: Scan, view: &mut View, actions: &mut Vec<Action>)
     ] {
         let response = ui.interact(rect, ui.scope_id().with(label), Sense::click());
         let active = view.sort == sort;
-        let text = if active {
-            format!("{label} {}", if sort == SortBy::Name { "↑" } else { "↓" })
-        } else {
-            label.into()
-        };
         let color = if active || response.hovered() {
             p.text
         } else {
             p.text_faint
         };
-        let x = if align == Align2::LEFT_CENTER {
+        // The active column shows a drawn arrow beside its name: up for A to Z, down for
+        // largest first. The size column's arrow sits left of its right-aligned name.
+        let arrow = if active { 14.0 } else { 0.0 };
+        let galley =
+            ui.painter()
+                .layout_no_wrap(label.to_uppercase(), theme::condensed(12.0), color);
+        let text_x = if align == Align2::LEFT_CENTER {
             rect.left()
         } else {
-            rect.right()
+            rect.right() - galley.size().x
         };
-        ui.painter().text(
-            pos2(x, rect.center().y),
-            align,
-            text,
-            theme::medium(11.0),
-            color,
-        );
+        let icon_x = if align == Align2::LEFT_CENTER {
+            text_x + galley.size().x + 2.0
+        } else {
+            text_x - arrow
+        };
+        let text_y = rect.center().y - galley.size().y / 2.0;
+        ui.painter().galley(pos2(text_x, text_y), galley, color);
+        if active {
+            let icon = if sort == SortBy::Name {
+                Icon::SortUp
+            } else {
+                Icon::SortDown
+            };
+            icons::paint(
+                ui.painter(),
+                Rect::from_center_size(
+                    pos2(icon_x + arrow / 2.0, rect.center().y),
+                    Vec2::splat(11.0),
+                ),
+                icon,
+                color,
+            );
+        }
         if response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .clicked()
@@ -56,8 +73,8 @@ pub fn list(ui: &mut Ui, scan: Scan, view: &mut View, actions: &mut Vec<Action>)
     ui.painter().text(
         pos2(cols.share.right(), header.center().y),
         Align2::RIGHT_CENTER,
-        "Share",
-        theme::medium(11.0),
+        "SHARE",
+        theme::condensed(12.0),
         p.text_faint,
     );
     ui.painter().hline(

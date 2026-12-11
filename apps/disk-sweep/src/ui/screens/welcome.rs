@@ -3,23 +3,22 @@
 use crate::ui::widgets::icons::{self, Icon};
 use crate::ui::widgets::{self, Kind};
 use crate::ui::{Action, Places, RecentScan, file_name, format, theme};
-use eframe::egui::{
-    self, Align2, Color32, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
-};
+use eframe::egui::{self, Align2, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use std::path::PathBuf;
 
-const MAX_WIDTH: f32 = 900.0;
+const MAX_WIDTH: f32 = 760.0;
+const PLACE_HEIGHT: f32 = 76.0;
 
-/// A card for one place to scan.
-struct Card {
+/// One place to scan: a disk, or the home folder.
+struct Place {
     icon: Icon,
     name: String,
-    kind: &'static str,
-    figure: String,
-    figure_note: String,
-    /// How full the disk is, for disks.
-    fraction: Option<f32>,
-    foot: String,
+    /// What it is, in capitals under the name ("INTERNAL DISK").
+    kind: String,
+    /// How full the disk is, with the used and free figures, for disks.
+    gauge: Option<(f32, String, String)>,
+    /// For folders: what the right side says instead of a gauge.
+    note: String,
     path: PathBuf,
 }
 
@@ -32,56 +31,53 @@ pub fn show(
 ) {
     let p = theme::palette(ui.ctx());
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        let width = ui.available_width().min(MAX_WIDTH);
+        let width = (ui.available_width() - 48.0).min(MAX_WIDTH);
         let side = (ui.available_width() - width) / 2.0;
-        ui.add_space(28.0);
-        ui.vertical_centered(|ui| {
-            let (mark, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
-            widgets::paint_mark(ui.painter(), mark);
-            ui.add_space(12.0);
-            ui.label(RichText::new("See what's using your space").font(theme::semibold(32.0)));
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new("Pick a disk or folder. Disk Sweep only reads while it scans; nothing changes\nuntil you choose to move something to the Trash.")
-                    .font(theme::regular(14.0))
-                    .color(p.text_muted),
-            );
+        let indent = |ui: &mut Ui| ui.add_space(side);
+        ui.add_space(40.0);
+        ui.horizontal(|ui| {
+            indent(ui);
+            let (mark, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
+            crate::ui::mark::paint_mark(ui.painter(), mark);
+            ui.add_space(8.0);
+            ui.vertical(|ui| {
+                ui.set_max_width(width - 52.0);
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(RichText::new("See what's using your space").font(theme::bold(30.0)));
+                ui.label(
+                    RichText::new("Pick a disk or folder. Disk Sweep only reads while it scans; nothing changes until you choose to move something to the Trash.")
+                        .font(theme::regular(14.0))
+                        .color(p.text_muted),
+                );
+            });
         });
-        ui.add_space(36.0);
+        ui.add_space(32.0);
 
-        let cards = cards(places, recent);
-        let columns = ((width + 16.0) / 256.0).floor().clamp(1.0, 3.0) as usize;
-        let card_width = (width - 16.0 * (columns - 1) as f32) / columns as f32;
-        for row in cards.chunks(columns) {
-            let row_width = row.len() as f32 * card_width + (row.len() - 1) as f32 * 16.0;
+        section_label(ui, side, "PLACES TO SCAN");
+        for place in places_to_scan(places, recent) {
             ui.horizontal(|ui| {
-                ui.add_space(side + (width - row_width) / 2.0);
-                ui.spacing_mut().item_spacing.x = 16.0;
-                for card in row {
-                    if show_card(ui, card, card_width).clicked() {
-                        actions.push(Action::Scan(card.path.clone()));
-                    }
+                indent(ui);
+                if show_place(ui, &place, width).clicked() {
+                    actions.push(Action::Scan(place.path.clone()));
                 }
             });
-            ui.add_space(16.0);
+            ui.add_space(8.0);
         }
 
-        ui.add_space(20.0);
-        ui.vertical_centered(|ui| {
-            ui.horizontal(|ui| {
-                let note = "or drop a folder onto this window";
-                let note_width = ui.painter().layout_no_wrap(note.into(), theme::regular(13.0), Color32::PLACEHOLDER).size().x;
-                ui.add_space((ui.available_width() - note_width - 150.0) / 2.0);
-                if widgets::button_sized(ui, "Choose a Folder…", Kind::Primary, true, 36.0).clicked() {
-                    actions.push(Action::ChooseFolder);
-                }
-                ui.label(RichText::new(note).color(p.text_muted));
-            });
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            indent(ui);
+            if widgets::button(ui, "Choose a Folder…", Kind::Primary, true).clicked() {
+                actions.push(Action::ChooseFolder);
+            }
+            ui.add_space(4.0);
+            ui.label(RichText::new("or drop a folder onto this window").color(p.text_muted));
         });
         if crate::ui::MAC {
             // macOS hides some folders until the app is allowed in; say how up front.
             ui.add_space(14.0);
-            ui.vertical_centered(|ui| {
+            ui.horizontal(|ui| {
+                indent(ui);
                 if widgets::link(ui, "How to let Disk Sweep scan protected folders (Full Disk Access)", 13.0).clicked() {
                     actions.push(Action::ShowFullDiskAccess);
                 }
@@ -89,15 +85,11 @@ pub fn show(
         }
 
         if !recent.is_empty() {
-            ui.add_space(40.0);
-            ui.horizontal(|ui| {
-                ui.add_space(side + 10.0);
-                ui.label(RichText::new("Recent").font(theme::medium(11.0)).color(p.text_faint));
-            });
-            ui.add_space(4.0);
+            ui.add_space(36.0);
+            section_label(ui, side, "RECENT");
             for scan in recent {
                 ui.horizontal(|ui| {
-                    ui.add_space(side);
+                    indent(ui);
                     if recent_row(ui, scan, now, width).clicked() {
                         actions.push(Action::Scan(scan.path.clone()));
                     }
@@ -108,155 +100,167 @@ pub fn show(
     });
 }
 
-fn cards(places: &Places, recent: &[RecentScan]) -> Vec<Card> {
-    let mut cards: Vec<Card> = places
+/// A heading for a group, in condensed capitals like a sign.
+fn section_label(ui: &mut Ui, side: f32, text: &str) {
+    let p = theme::palette(ui.ctx());
+    ui.horizontal(|ui| {
+        ui.add_space(side);
+        ui.label(
+            RichText::new(text)
+                .font(theme::condensed(13.0))
+                .color(p.text_muted),
+        );
+    });
+    ui.add_space(4.0);
+}
+
+fn places_to_scan(places: &Places, recent: &[RecentScan]) -> Vec<Place> {
+    let mut list: Vec<Place> = places
         .volumes
         .iter()
         .map(|v| {
             let used = v.total_bytes.saturating_sub(v.available_bytes);
-            Card {
+            Place {
                 icon: Icon::Disk,
                 name: v.name.clone(),
                 kind: if v.removable {
-                    "External"
+                    "EXTERNAL DISK"
                 } else if v.mount_point == "/" {
-                    "Internal"
+                    "INTERNAL DISK"
                 } else {
-                    "Disk"
-                },
-                figure: format::bytes(v.available_bytes),
-                figure_note: format!("free of {}", format::bytes(v.total_bytes)),
-                fraction: Some(used as f32 / v.total_bytes.max(1) as f32),
-                foot: format!("{} used", format::bytes(used)),
+                    "DISK"
+                }
+                .into(),
+                gauge: Some((
+                    used as f32 / v.total_bytes.max(1) as f32,
+                    format!(
+                        "{} used of {}",
+                        format::bytes(used),
+                        format::bytes(v.total_bytes)
+                    ),
+                    format!("{} free", format::bytes(v.available_bytes)),
+                )),
+                note: String::new(),
                 path: v.mount_point.clone().into(),
             }
         })
         .collect();
     if let Some(home) = &places.home {
         let last = recent.iter().find(|r| &r.path == home);
-        cards.push(Card {
+        list.push(Place {
             icon: Icon::Home,
             name: "Home".into(),
-            kind: "Folder",
-            figure: last.map_or_else(|| file_name(home), |r| format::bytes(r.total_size)),
-            figure_note: if last.is_some() {
-                "at last scan".into()
-            } else {
-                "your files".into()
-            },
-            fraction: None,
-            foot: home.display().to_string(),
+            kind: format!("YOUR FILES · {}", file_name(home).to_uppercase()),
+            gauge: None,
+            note: last.map_or_else(
+                || "Not scanned yet".into(),
+                |r| format!("{} at last scan", format::bytes(r.total_size)),
+            ),
             path: home.clone(),
         });
     }
-    cards
+    list
 }
 
-fn show_card(ui: &mut Ui, card: &Card, width: f32) -> egui::Response {
+/// One place as a row: an ink plate with its icon, the name and kind, the disk's gauge
+/// (or a note), and a Scan button. The whole row scans.
+fn show_place(ui: &mut Ui, place: &Place, width: f32) -> egui::Response {
     let p = theme::palette(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 178.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, PLACE_HEIGHT), Sense::click());
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Scan {}", card.name))
+        egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Scan {}", place.name))
     });
+    let hovered = response.hovered();
     let painter = ui.painter();
-    let border = if response.hovered() {
-        p.border_strong
-    } else {
-        p.border
-    };
     painter.rect(
         rect,
         theme::RADIUS_PANEL,
         p.bg,
-        Stroke::new(1.0, border),
+        Stroke::new(1.0, if hovered { p.border_strong } else { p.border }),
         StrokeKind::Inside,
     );
-    let inner = rect.shrink(20.0);
+    let inner = rect.shrink2(vec2(18.0, 0.0));
 
-    icons::paint(
-        painter,
-        Rect::from_min_size(inner.min + vec2(0.0, 1.0), Vec2::splat(18.0)),
-        card.icon,
-        p.text_muted,
+    let plate = Rect::from_min_size(
+        pos2(inner.left(), rect.center().y - 20.0),
+        Vec2::splat(40.0),
     );
-    painter.text(
-        inner.min + vec2(28.0, 10.0),
-        Align2::LEFT_CENTER,
-        &card.name,
-        theme::medium(15.0),
-        p.text,
-    );
-    painter.text(
-        pos2(inner.right(), inner.top() + 10.0),
-        Align2::RIGHT_CENTER,
-        card.kind,
-        theme::regular(11.0),
-        p.text_muted,
-    );
+    painter.rect_filled(plate, theme::RADIUS_CONTROL, p.text);
+    icons::paint(painter, plate.shrink(11.0), place.icon, p.bg);
 
-    let figure = painter.layout_no_wrap(card.figure.clone(), theme::medium(28.0), p.text);
-    let baseline = inner.top() + 66.0;
-    let figure_width = figure.size().x;
-    painter.galley(
-        pos2(inner.left(), baseline - figure.size().y + 6.0),
-        figure,
-        p.text,
+    // The Scan button: drawn, since the whole row is the click target.
+    let label = painter.layout_no_wrap("Scan".into(), theme::semibold(14.0), p.text);
+    let button = Rect::from_min_size(
+        pos2(
+            inner.right() - label.size().x - 32.0,
+            rect.center().y - theme::CONTROL_HEIGHT / 2.0,
+        ),
+        vec2(label.size().x + 32.0, theme::CONTROL_HEIGHT),
     );
-    painter.text(
-        pos2(inner.left() + figure_width + 6.0, baseline),
-        Align2::LEFT_BOTTOM,
-        &card.figure_note,
-        theme::regular(13.0),
-        p.text_muted,
-    );
-
-    if let Some(fraction) = card.fraction {
-        let bar = Rect::from_min_size(
-            pos2(inner.left(), inner.top() + 86.0),
-            vec2(inner.width(), 6.0),
-        );
-        let fill = if card.kind == "Internal" {
-            p.accent
-        } else {
-            p.text_faint
-        };
-        widgets::paint_meter(painter, bar, fraction, p.track, fill);
-    }
-    let foot_y = inner.bottom() - 6.0;
-    let go = painter.text(
-        pos2(inner.right(), foot_y),
-        Align2::RIGHT_CENTER,
-        "Scan",
-        theme::medium(12.0),
-        p.accent,
-    );
-    if response.hovered() {
-        painter.line_segment(
-            [
-                go.left_bottom() + vec2(0.0, 1.0),
-                go.right_bottom() + vec2(0.0, 1.0),
-            ],
-            Stroke::new(1.0, p.accent),
-        );
-    }
-    let font = if card.fraction.is_some() {
-        theme::regular(12.0)
+    let (fill, ink) = if hovered {
+        (p.text, p.bg)
     } else {
-        theme::mono(11.0)
+        (p.bg, p.text)
     };
-    let foot = widgets::text_line(
-        painter,
-        &card.foot,
-        font,
-        p.text_muted,
-        inner.width() - go.width() - 12.0,
+    painter.rect(
+        button,
+        theme::RADIUS_CONTROL,
+        fill,
+        Stroke::new(2.0, p.text),
+        StrokeKind::Inside,
     );
-    painter.galley(
-        pos2(inner.left(), foot_y - foot.size().y / 2.0),
-        foot,
-        p.text_muted,
+    painter.text(
+        button.center(),
+        Align2::CENTER_CENTER,
+        "Scan",
+        theme::semibold(14.0),
+        ink,
     );
 
+    let text_left = plate.right() + 14.0;
+    let right = button.left() - 24.0;
+    let gauge_width = (right - text_left - 190.0).min(300.0);
+    let text_right = if place.gauge.is_some() && gauge_width >= 140.0 {
+        right - gauge_width - 24.0
+    } else {
+        right
+    };
+    let name = widgets::text_line(
+        painter,
+        &place.name,
+        theme::semibold(16.0),
+        p.text,
+        text_right - text_left,
+    );
+    painter.galley(pos2(text_left, rect.center().y - 20.0), name, p.text);
+    let kind = widgets::text_line(
+        painter,
+        &place.kind,
+        theme::condensed(12.0),
+        p.text_muted,
+        text_right - text_left,
+    );
+    painter.galley(pos2(text_left, rect.center().y + 4.0), kind, p.text_muted);
+
+    match &place.gauge {
+        Some((fraction, used, free)) if gauge_width >= 140.0 => {
+            let bar = Rect::from_min_size(
+                pos2(right - gauge_width, rect.center().y - 14.0),
+                vec2(gauge_width, 12.0),
+            );
+            widgets::paint_gauge(painter, bar, *fraction, used, free, p);
+        }
+        Some(..) => {}
+        None => {
+            painter.text(
+                pos2(right, rect.center().y),
+                Align2::RIGHT_CENTER,
+                &place.note,
+                theme::regular(13.0),
+                p.text_muted,
+            );
+        }
+    }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
@@ -279,7 +283,7 @@ fn recent_row(ui: &mut Ui, scan: &RecentScan, now: u64, width: f32) -> egui::Res
     let path = widgets::text_line(
         painter,
         scan.path.display().to_string(),
-        theme::regular(11.0),
+        theme::mono(11.0),
         p.text_muted,
         width - 260.0,
     );

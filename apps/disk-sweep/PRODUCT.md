@@ -31,7 +31,7 @@ Fast native scanning (a parallel Rust walker) with sizes that match `du` exactly
 ## Capabilities and Constraints
 
 - One Rust program: scanning, the tree, treemap and sunburst layouts, file operations and the egui interface. Scans can hold millions of nodes, so views must stay virtualized / summarized.
-- Actions: Reveal in Finder, Copy Path, Rescan folder, Move to Trash (never permanent delete).
+- Actions: Reveal in Finder, Copy Path, Rescan folder, Add to Cleanup, Move to Trash, Delete Permanently (a second, confirmed choice in the review).
 - Inspired by SquirrelDisk (no code copied): a sunburst view as an alternative to the treemap, a cleanup collector that gathers items and trashes them together with a running total, and protected locations that refuse to trash system folders, the home folder or whole disks.
 - No network access, no accounts, no telemetry.
 
@@ -47,7 +47,7 @@ No testimonials, benchmarks, or user counts exist; do not invent any.
 ## Product Principles
 
 1. Truthful numbers first: every size shown must be the size on disk, and missing data is labeled, never hidden.
-2. Safe by default: nothing is deleted without confirmation, and only to the Trash.
+2. Safe by default: nothing is removed without a review; the Trash is the default, and permanent delete is always a second, confirmed choice.
 3. Find the big thing fast: the biggest items should be obvious without reading.
 4. Feels like a Mac app: native shortcuts, Finder vocabulary, light and dark.
 

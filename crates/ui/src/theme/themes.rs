@@ -105,6 +105,8 @@ pub const LIGHT: Palette = Palette {
     text_faint: hex(0x67716d),
     accent: hex(0x2563d4),
     accent_text: hex(0xffffff),
+    accent_fill: hex(0x2563d4),
+    accent_fill_text: hex(0xffffff),
     selection: hex(0xdfe8f8),
     hover: alpha(INK, 0.05),
     danger: hex(0xc8431d),
@@ -138,6 +140,8 @@ pub const DARK: Palette = Palette {
     text_faint: hex(0x88958f),
     accent: hex(0x6f9cf0),
     accent_text: hex(0x0b100e),
+    accent_fill: hex(0x2a6fd8),
+    accent_fill_text: hex(0xffffff),
     selection: hex(0x1f2f4d),
     hover: alpha(0xffffff, 0.05),
     danger: hex(0xc8431d),
@@ -178,6 +182,10 @@ mod tests {
             assert!(
                 contrast(p.accent_text, p.accent) >= 4.5,
                 "{name}: accent button text"
+            );
+            assert!(
+                contrast(p.accent_fill_text, p.accent_fill) >= 4.5,
+                "{name}: text on accent fills"
             );
             assert!(
                 contrast(Color32::WHITE, p.danger) >= 4.5,

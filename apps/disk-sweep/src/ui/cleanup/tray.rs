@@ -2,7 +2,7 @@
 
 use super::Collector;
 use crate::scan::{NodeId, NodeKind, Tree};
-use crate::ui::theme::TypeColor as _;
+use crate::ui::views::colors::Coloring;
 use crate::ui::widgets::icons::{self, Icon};
 use crate::ui::widgets::{self, Kind};
 use crate::ui::{Action, format, theme};
@@ -13,6 +13,7 @@ use eframe::egui::{self, Rect, RichText, Sense, Stroke, Ui, Vec2, pos2, vec2};
 pub fn tray(
     ui: &mut Ui,
     tree: &Tree,
+    coloring: &Coloring,
     collector: &Collector,
     scanning: bool,
     actions: &mut Vec<Action>,
@@ -40,7 +41,7 @@ pub fn tray(
                 ui.add(egui::Label::new(RichText::new(hint).color(p.text_muted)).truncate());
             });
         } else {
-            trash_bin(ui, tree, items, bin_width, actions);
+            trash_bin(ui, tree, coloring, items, bin_width, actions);
         }
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -69,13 +70,20 @@ pub fn tray(
 }
 
 /// The blue bin: how many items, that the Trash keeps a way back, and the items as chips.
-fn trash_bin(ui: &mut Ui, tree: &Tree, items: &[NodeId], width: f32, actions: &mut Vec<Action>) {
-    // The bin keeps the work area's accent: blue means "toward cleanup" everywhere.
+fn trash_bin(
+    ui: &mut Ui,
+    tree: &Tree,
+    coloring: &Coloring,
+    items: &[NodeId],
+    width: f32,
+    actions: &mut Vec<Action>,
+) {
+    // The bin is the work area's accent fill: blue means "toward cleanup" everywhere.
     let blue = theme::palette(ui.ctx());
     let (rect, _) = ui.allocate_exact_size(vec2(width, 48.0), Sense::hover());
     ui.painter()
-        .rect_filled(rect, theme::RADIUS_PANEL, blue.accent);
-    let ink = blue.accent_text;
+        .rect_filled(rect, theme::RADIUS_PANEL, blue.accent_fill);
+    let ink = blue.accent_fill_text;
 
     let lid = Rect::from_min_size(pos2(rect.left() + 6.0, rect.top() + 6.0), vec2(32.0, 36.0));
     ui.painter().rect_filled(lid, 3, ink.gamma_multiply(0.18));
@@ -107,19 +115,27 @@ fn trash_bin(ui: &mut Ui, tree: &Tree, items: &[NodeId], width: f32, actions: &m
     chips.set_clip_rect(row.intersect(ui.clip_rect()));
     chips.spacing_mut().item_spacing.x = 6.0;
     for &id in items {
-        chip(&mut chips, tree, id, ink, actions);
+        chip(&mut chips, tree, coloring, id, ink, actions);
     }
 }
 
-/// One gathered item on the bin, in `ink` (the bin's text color).
-fn chip(ui: &mut Ui, tree: &Tree, id: NodeId, ink: egui::Color32, actions: &mut Vec<Action>) {
+/// One gathered item on the bin, in `ink` (the bin's text color), led by the same bin
+/// plate it has in the list and the map (a folder icon, or a plain mark, when it has none).
+fn chip(
+    ui: &mut Ui,
+    tree: &Tree,
+    coloring: &Coloring,
+    id: NodeId,
+    ink: egui::Color32,
+    actions: &mut Vec<Action>,
+) {
     let p = theme::palette(ui.ctx());
     let node = tree.node(id);
     let name = widgets::text_line(ui.painter(), tree.name(id), theme::medium(12.0), ink, 150.0);
     let size = ui
         .painter()
         .layout_no_wrap(format::bytes(node.size), theme::mono(11.0), ink);
-    let width = 6.0 + 8.0 + 6.0 + name.size().x + 6.0 + size.size().x + 4.0 + 16.0 + 4.0;
+    let width = 3.0 + 14.0 + 6.0 + name.size().x + 6.0 + size.size().x + 4.0 + 16.0 + 4.0;
     let (rect, response) = ui.allocate_exact_size(vec2(width, 20.0), Sense::click());
     let painter = ui.painter();
     painter.rect(
@@ -129,18 +145,27 @@ fn chip(ui: &mut Ui, tree: &Tree, id: NodeId, ink: egui::Color32, actions: &mut 
         Stroke::NONE,
         egui::StrokeKind::Inside,
     );
-    let mut x = rect.left() + 6.0;
-    let color = if node.kind == NodeKind::Dir {
-        p.text_faint
-    } else {
-        p.type_color(node.file_type)
-    };
-    painter.rect_filled(
-        Rect::from_min_size(pos2(x, rect.center().y - 4.0), Vec2::splat(8.0)),
-        2,
-        color,
-    );
-    x += 14.0;
+    let mut x = rect.left() + 3.0;
+    let plate = Rect::from_min_size(pos2(x, rect.center().y - 7.0), Vec2::splat(14.0));
+    match coloring.bin(id) {
+        Some(bin) => {
+            widgets::paint_plate(painter, plate, bin, coloring.item(id, None), p);
+            // An outline keeps a blue plate apart from the blue bin.
+            painter.rect_stroke(
+                plate,
+                3,
+                Stroke::new(1.0, ink.gamma_multiply(0.6)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        None if node.kind == NodeKind::Dir => {
+            icons::paint(painter, plate.shrink(1.0), Icon::Folder, ink)
+        }
+        None => {
+            painter.rect_filled(plate.shrink(4.0), 2, ink.gamma_multiply(0.7));
+        }
+    }
+    x += 20.0;
     let name_width = name.size().x;
     painter.galley(pos2(x, rect.center().y - name.size().y / 2.0), name, ink);
     x += name_width + 6.0;

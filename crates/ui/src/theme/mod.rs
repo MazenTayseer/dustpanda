@@ -40,8 +40,13 @@ pub struct Palette {
     pub text: Color32,
     pub text_muted: Color32,
     pub text_faint: Color32,
+    /// The accent as text, lines and outlines.
     pub accent: Color32,
     pub accent_text: Color32,
+    /// The accent as a filled shape (Accent buttons, the Trash bin): a saturated blue
+    /// under white text in both themes, where `accent` is lifted for Dark.
+    pub accent_fill: Color32,
+    pub accent_fill_text: Color32,
     pub selection: Color32,
     pub hover: Color32,
     pub danger: Color32,

@@ -8,7 +8,7 @@ use crate::ui::theme::TypeColor as _;
 use crate::ui::views::View;
 use crate::ui::views::colors::ColorBy;
 use crate::ui::{Action, Scan, format, theme};
-use eframe::egui::{Color32, Mesh, Pos2, Sense, Shape, Stroke, Ui, pos2};
+use eframe::egui::{self, Color32, Mesh, Pos2, Sense, Shape, Stroke, Ui, pos2};
 use std::f32::consts::TAU;
 use std::sync::Arc as Shared;
 
@@ -69,6 +69,42 @@ pub fn sunburst(
     };
     let painter = ui.painter_at(rect);
     painter.add(Shape::mesh(mesh.clone()));
+
+    // Bin plates on the first ring, where there is room, so a bin never depends on color.
+    for arc in arcs
+        .iter()
+        .filter(|a| a.depth == 1 && a.kind != ArcKind::Group)
+    {
+        let (r0, r1) = g.radii(1);
+        let mid = (r0 + r1) / 2.0;
+        if (arc.end - arc.start) * TAU * mid < 30.0 || r1 - r0 < 24.0 {
+            continue;
+        }
+        let coloring = scan.coloring;
+        let (bin, fill) = match coloring.by() {
+            ColorBy::Folder => match coloring.branch_of_child(arc.id) {
+                Some(b) => (b % p.data.len(), coloring.branch_color(b, 1)),
+                None => continue,
+            },
+            ColorBy::Type => match theme::type_bin(arc.file_type) {
+                Some(b) => (b, p.type_color(arc.file_type)),
+                None => continue,
+            },
+        };
+        let plate = egui::Rect::from_center_size(
+            g.point((arc.start + arc.end) / 2.0, mid),
+            egui::Vec2::splat(18.0),
+        );
+        // In reverse, as on the treemap: an ink square with the number in the bin's color.
+        painter.rect_filled(plate, 3, p.ink_on(fill));
+        painter.text(
+            plate.center() + egui::vec2(0.0, 0.5),
+            egui::Align2::CENTER_CENTER,
+            format!("{:02}", bin + 1),
+            theme::condensed(12.0),
+            fill,
+        );
+    }
 
     let hovered = response.hover_pos().and_then(|pos| arc_at(arcs, &g, pos));
     if let Some(i) = hovered {

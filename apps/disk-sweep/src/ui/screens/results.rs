@@ -177,10 +177,13 @@ pub fn header(
             (segment, label, size, width)
         })
         .collect();
+    // On a short window the legend keeps to one line; entries that don't fit are left
+    // out (the bar above still shows every part).
+    let one_line = compact(ui);
     let mut lines = 1;
     let mut x = left;
     for (.., width) in &items {
-        if x > left && x + width > legend_right {
+        if x > left && x + width > legend_right && !one_line {
             lines += 1;
             x = left;
         }
@@ -193,6 +196,9 @@ pub fn header(
     let (mut x, mut y) = (left, legend.top() + 4.0);
     for (i, (segment, label, size, width)) in items.into_iter().enumerate() {
         if x > left && x + width > legend_right {
+            if one_line {
+                break;
+            }
             x = left;
             y += 24.0;
         }
@@ -245,43 +251,20 @@ struct Segment {
     hover: String,
 }
 
-/// The parts of the shown folder: its biggest folders, or its file types.
 /// The disk as a gauge: used space filled, free space hatched, with both figures below.
 fn paint_gauge(painter: &egui::Painter, bar: Rect, volume: &Volume, p: &Palette) {
     let used = volume.total_bytes.saturating_sub(volume.available_bytes);
-    let fraction = used as f32 / volume.total_bytes as f32;
-    painter.rect_filled(bar, 3, p.sunk);
-    let free = Rect::from_x_y_ranges(
-        bar.left() + bar.width() * fraction..=bar.right(),
-        bar.y_range(),
-    );
-    let hatch = painter.with_clip_rect(free.intersect(painter.clip_rect()));
-    let mut x = free.left() - bar.height();
-    while x < free.right() {
-        hatch.line_segment(
-            [pos2(x, bar.bottom()), pos2(x + bar.height(), bar.top())],
-            egui::Stroke::new(1.0, p.tm_stripe),
-        );
-        x += 6.0;
-    }
-    let filled = Rect::from_x_y_ranges(bar.left()..=free.left(), bar.y_range());
-    painter.rect_filled(filled, 3, p.text);
-    painter.text(
-        pos2(bar.left(), bar.bottom() + 12.0),
-        Align2::LEFT_CENTER,
-        format!("{} · {} used", volume.name, format::bytes(used)),
-        theme::regular(12.0),
-        p.text_muted,
-    );
-    painter.text(
-        pos2(bar.right(), bar.bottom() + 12.0),
-        Align2::RIGHT_CENTER,
-        format!("{} free", format::bytes(volume.available_bytes)),
-        theme::semibold(12.0),
-        p.text,
+    widgets::paint_gauge(
+        painter,
+        bar,
+        used as f32 / volume.total_bytes.max(1) as f32,
+        &format!("{} · {} used", volume.name, format::bytes(used)),
+        &format!("{} free", format::bytes(volume.available_bytes)),
+        p,
     );
 }
 
+/// The parts of the shown folder: its biggest folders, or its file types.
 fn segments(tree: &Tree, view: &mut View, version: u64, p: &'static Palette) -> Vec<Segment> {
     // Both lists come largest first.
     let parts: Vec<Segment> = if view.color_by == ColorBy::Type {
@@ -365,70 +348,87 @@ fn merge_rest(mut parts: Vec<Segment>, named: usize, color: Color32) -> Vec<Segm
     parts
 }
 
+/// Below this window height the results screen packs tighter (a one-line legend, a
+/// one-line selection bar), so the folder list keeps room for several rows.
+const COMPACT_HEIGHT: f32 = 700.0;
+
+fn compact(ui: &Ui) -> bool {
+    ui.ctx().content_rect().height() < COMPACT_HEIGHT
+}
+
+/// The strip under the folder list: the selected item (name, size, kind and where it is)
+/// and what can be done with it. On a short window it is a single line.
 pub fn selection_bar(ui: &mut Ui, scan: Scan, view: &View, actions: &mut Vec<Action>) {
     let Scan {
         tree, collected, ..
     } = scan;
     let p = theme::palette(ui.ctx());
-    ui.add_space(12.0);
+    let compact = compact(ui);
+    ui.add_space(if compact { 8.0 } else { 12.0 });
     let Some(id) = view.selected.filter(|&id| tree.contains(id)) else {
-        ui.add_space(20.0);
         ui.horizontal(|ui| {
+            ui.set_min_height(if compact { 28.0 } else { 58.0 });
             ui.add_space(16.0);
             ui.label(
                 RichText::new("Select an item to act on it. Right-click for more.")
                     .color(p.text_muted),
             );
         });
-        ui.add_space(30.0);
+        ui.add_space(if compact { 8.0 } else { 12.0 });
         return;
     };
     let node = tree.node(id);
-    ui.horizontal(|ui| {
-        ui.add_space(16.0);
-        let kind = if node.kind == NodeKind::Dir {
-            "Folder"
-        } else {
-            theme::type_label(node.file_type)
-        };
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+    let kind_label = if node.kind == NodeKind::Dir {
+        "Folder"
+    } else {
+        theme::type_label(node.file_type)
+    };
+    if !compact {
+        // The name, size and kind, then where it is.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().interact_size.y = 18.0;
             ui.add_space(16.0);
-            ui.label(
-                RichText::new(kind)
-                    .font(theme::regular(11.0))
-                    .color(p.text_faint),
-            );
-            ui.add_space(8.0);
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.add(
-                    egui::Label::new(RichText::new(tree.name(id)).font(theme::medium(13.0)))
-                        .truncate(),
-                );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(16.0);
                 ui.label(
-                    RichText::new(format::bytes(node.size))
-                        .font(theme::mono(12.0))
-                        .color(p.text_muted),
+                    RichText::new(kind_label)
+                        .font(theme::regular(12.0))
+                        .color(p.text_faint),
                 );
+                ui.add_space(8.0);
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(
+                        egui::Label::new(RichText::new(tree.name(id)).font(theme::semibold(14.0)))
+                            .truncate(),
+                    );
+                    ui.label(
+                        RichText::new(format::bytes(node.size))
+                            .font(theme::mono(12.0))
+                            .color(p.text_muted),
+                    );
+                });
             });
         });
-    });
-    ui.add_space(6.0);
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(16, 0))
+            .show(ui, |ui| {
+                let path = tree.path(id).display().to_string();
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(path)
+                            .font(theme::mono(11.0))
+                            .color(p.text_faint),
+                    )
+                    .truncate(),
+                );
+            });
+        ui.add_space(8.0);
+    }
     ui.horizontal(|ui| {
         ui.add_space(16.0);
         ui.spacing_mut().item_spacing.x = 6.0;
-        let reveal = if ui.available_width() < 380.0 {
-            "Reveal"
-        } else {
-            crate::ui::REVEAL_LABEL
-        };
-        if widgets::button_sized(ui, reveal, Kind::Normal, true, 28.0)
-            .on_hover_text(crate::ui::REVEAL_LABEL)
-            .clicked()
-        {
-            actions.push(Action::Reveal(id));
-        }
-        if widgets::button_sized(ui, "Copy Path", Kind::Normal, true, 28.0).clicked() {
-            actions.push(Action::CopyPath(id));
+        if !compact {
+            buttons_left(ui, id, actions);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(16.0);
@@ -445,9 +445,61 @@ pub fn selection_bar(ui: &mut Ui, scan: Scan, view: &View, actions: &mut Vec<Act
             if id == Tree::ROOT {
                 response.on_hover_text("The scanned folder itself can't be cleaned up");
             }
+            if compact {
+                // One line: the item on the left, everything to do with it on the right.
+                ui.add_space(2.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    buttons_left_reversed(ui, id, actions);
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(tree.name(id)).font(theme::semibold(14.0)),
+                            )
+                            .truncate(),
+                        )
+                        .on_hover_text(format!(
+                            "{} · {} · {}",
+                            format::bytes(node.size),
+                            kind_label,
+                            tree.path(id).display()
+                        ));
+                    });
+                });
+            }
         });
     });
-    ui.add_space(12.0);
+    ui.add_space(if compact { 8.0 } else { 12.0 });
+}
+
+/// Reveal and Copy Path, left to right.
+fn buttons_left(ui: &mut Ui, id: crate::scan::NodeId, actions: &mut Vec<Action>) {
+    let reveal = if ui.available_width() < 380.0 {
+        "Reveal"
+    } else {
+        crate::ui::REVEAL_LABEL
+    };
+    if widgets::button_sized(ui, reveal, Kind::Normal, true, 28.0)
+        .on_hover_text(crate::ui::REVEAL_LABEL)
+        .clicked()
+    {
+        actions.push(Action::Reveal(id));
+    }
+    if widgets::button_sized(ui, "Copy Path", Kind::Normal, true, 28.0).clicked() {
+        actions.push(Action::CopyPath(id));
+    }
+}
+
+/// Reveal and Copy Path in a right-to-left layout (so Reveal still comes first).
+fn buttons_left_reversed(ui: &mut Ui, id: crate::scan::NodeId, actions: &mut Vec<Action>) {
+    if widgets::button_sized(ui, "Copy Path", Kind::Normal, true, 28.0).clicked() {
+        actions.push(Action::CopyPath(id));
+    }
+    if widgets::button_sized(ui, "Reveal", Kind::Normal, true, 28.0)
+        .on_hover_text(crate::ui::REVEAL_LABEL)
+        .clicked()
+    {
+        actions.push(Action::Reveal(id));
+    }
 }
 
 #[cfg(test)]
