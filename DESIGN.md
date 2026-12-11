@@ -174,7 +174,7 @@ components:
 
 # Design System: Cleaning Kits
 
-This file is the design system for every app in the Cleaning Kits family. It records what ships in the shared kit, `crates/ui` (package `cleaning-kits-ui`, imported by apps as `kit`), and in Disk Sweep, the first app built on it. Tokens are Rust constants; the hex values above mirror `crates/ui/src/theme/themes.rs` and the code wins if they ever disagree. There is no CSS anywhere in this project.
+This file is the design system for every app in the Cleaning Kits family. It records what ships in the shared kit, `crates/ui` (package `cleaning-kits-ui`, imported by apps as `kit`), in the shared cleanup flow, `crates/flows` (`flows`), and in the two apps built on them, Disk Sweep and Dev Sweep. Tokens are Rust constants; the hex values above mirror `crates/ui/src/theme/themes.rs` and the code wins if they ever disagree. There is no CSS anywhere in this project.
 
 ## Overview
 
@@ -280,7 +280,13 @@ Square-ish industrial corners in four steps: plates and inner segments 3px, cont
 
 ## Components
 
-All shared components live in `crates/ui/src/widgets/mod.rs` and take colors from `theme::palette_in(ui)`, so the same call renders correctly on the work area and on the shell.
+Shared components take colors from `theme::palette_in(ui)`, so the same call renders correctly on the work area and on the shell. Where they live:
+
+- `crates/ui/src/widgets/mod.rs`: buttons, segmented controls, plates, meters, gauges, links, `text_line`.
+- `crates/ui/src/widgets/places.rs`: the welcome screens' place rows and condensed section labels.
+- `crates/ui/src/widgets/menu.rs`: popup menu headings and icon rows.
+- `crates/ui/src/frame.rs`: the window frame (slate top bar, cleanup bar, rounded panels, `REVEAL_LABEL`).
+- `crates/flows`: the cleanup flow every app shares: the Trash bin bar, the review and "Delete permanently?" dialogs, Settings, the Full Disk Access help, the scanning screen and the toast. These report `flows::Event`s; each app marks items through `flows::Marks` (bin plate, and an optional note under the path in the review).
 
 ### Buttons
 Character: flat, outlined, decisive. `widgets::button(ui, text, Kind, enabled)` at `CONTROL_HEIGHT` 36px, or `button_sized` (34px in dialogs, 40px for the cleanup bar's main action; padding 16px at ≥34px, else 12px).
@@ -306,19 +312,28 @@ Character: flat, outlined, decisive. `widgets::button(ui, text, Kind, enabled)` 
 ### Panels and dialogs
 - **Panels:** `bg` fill, 1px `border`, 6px corners, no shadow.
 - **Dialogs:** `bg`, 8px corners, window shadow over the backdrop, 24px insets; the review dialog's footer sits on `sidebar` with the total on the left and actions right (Cancel, Delete Permanently…, Move to Trash). Paths in dialogs sit in a `sunk` 6px box in mono.
-- **Toasts:** reversed (`text` fill, `bg` text, Medium 12px), 4px corners, bottom-center.
+- **Toasts:** reversed (`text` fill, `bg` text, Medium 12px), 4px corners, bottom-center above the cleanup bar, always one line (`flows::toast`).
 
 ### Capacity gauge
 `paint_gauge`: ink fill for used, hatch for free, used caption (Small, muted) under the left end and free figure (SemiBold 12) under the right end.
 
 ### Cleanup bar and Trash bin (signature)
-The 64px slate cleanup bar: Trash icon and "CLEANUP" label, then either a muted hint or the blue Trash bin, then the total (Barlow Bold 26) with an item count and "Review & Move to Trash…" (Primary, 40px). The Trash bin is a 48px `accent_fill` slab with 6px corners: a count in a lid (18% ink), "TRASH BIN · CAN BE RESTORED" in condensed capitals, and a row of chips (plate, name, mono size, ×). No "free after" figure appears: moving to the Trash frees nothing until the Trash is emptied.
+The 64px slate cleanup bar (`flows::bar`): Trash icon and "CLEANUP" label, then either the app's muted hint (each app words its own: Disk Sweep "files and folders", Dev Sweep "build folders") or the blue Trash bin, then the total (Barlow Bold 26) with an item count and "Review & Move to Trash…" (Primary, 40px). The Trash bin is a 48px `accent_fill` slab with 6px corners: a count in a lid (18% ink), "TRASH BIN · CAN BE RESTORED" in condensed capitals, and a row of chips (plate, name, mono size, ×). No "free after" figure appears: moving to the Trash frees nothing until the Trash is emptied.
 
 ### Charts
-Treemap and sunburst both color by bin. Treemap top-level tiles lead with a reversed plate; big ones become a "sign" with the name in condensed 15px and the size in Barlow Bold 20px; folder frames use `tm_folder`, small-item groups `tm_group` with `tm_stripe` hatch; selection is outlined in ink. The sunburst's first ring carries plates; its hole shows the total. Sunburst is Disk Sweep's default first view (`MapView::default()`).
+Treemap and sunburst both color by bin. Treemap top-level tiles lead with a reversed plate; big ones become a "sign" with the name in condensed 15px and the size in Barlow Bold 20px; folder frames use `tm_folder`, small-item groups `tm_group` with `tm_stripe` hatch; selection is outlined in ink. The sunburst's first ring carries plates; its hole shows the total. Sunburst is Disk Sweep's default first view (`MapView::default()`). Dev Sweep's treemap draws projects as `tm_folder` blocks with a name strip and their junk folders inside as bin tiles.
+
+### Gathered stripes
+Anything already in Cleanup is struck with diagonal stripes in its own ink (`ink_on` of the fill, about 45% strength): treemap tiles in Dev Sweep, and the striped block on both app icons. Stripes mean "gathered", never "free space" (the gauge's hatch) or "small items" (`tm_stripe` groups).
+
+### Tick boxes
+Dev Sweep's list rows start with a 16px tick box (app-local, `apps/dev-sweep/src/ui/list.rs`): a 1.5px `border_strong` outline when empty; `accent_fill` with an `accent_fill_text` check when gathered; a dash when part of a project is gathered. Ticking adds to Cleanup directly; clicking the row selects. The blue follows The Blue Means Cleanup Rule.
 
 ### Navigation
-Shell top bar: back and up icon buttons, the current location (SemiBold 15), the view switch (segmented on `shell_raised`), rescan icon button, the Scan Folder split button, settings. All shell children are drawn after `theme::shell(ui)` so they pick the shell palette.
+Shell top bar (`kit::frame::top_bar`): back and up icon buttons, the current location (SemiBold 15), the view switch (segmented on `shell_raised`), rescan icon button, the Scan Folder split button, settings. An app shows only what it needs: Dev Sweep has no back, up or view switch. All shell children are drawn after `theme::shell(ui)` so they pick the shell palette.
+
+### App icons
+Every family icon sits on the same tile: a 824px slate (`#22302b`) square with 185px corners inside a 1024px canvas (100px margin), a 2px white hairline at 8%, and the subject in the Dark bins (01 `#2668c0`, 02 `#2a7f46`, 03 `#f2c12e`, 04 `#925f2d`/`#8a5a2b`, 05 `#7b5ea7`, 06 `#17808a`) with light ink `#e8edea`. Each shows its own app's idea, not a generic glyph: Disk Sweep a sunburst disk with a sweep hand; Dev Sweep git branches as sorting-yard tracks carrying build output, the top train striped. `apps/*/assets/icons/icon.svg` is the source; PNG, ICNS and ICO are rendered from it, and the same mark is drawn in code (`ui/mark.rs`) beside the welcome heading.
 
 ## Do's and Don'ts
 
