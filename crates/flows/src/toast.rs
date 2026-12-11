@@ -24,7 +24,13 @@ pub fn toast(ctx: &egui::Context, message: &str, since: Instant) -> bool {
                 .corner_radius(theme::RADIUS_CONTROL)
                 .inner_margin(Margin::symmetric(16, 8))
                 .show(ui, |ui| {
-                    ui.label(RichText::new(message).font(theme::medium(12.0)).color(p.bg));
+                    // One line: an anchored area shrinks to fit, so let the message set the width.
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(message).font(theme::medium(12.0)).color(p.bg),
+                        )
+                        .extend(),
+                    );
                 });
         });
     true
