@@ -70,7 +70,7 @@ impl Report {
                         None => by_kind.push((kind, findings[i].size)),
                     }
                 }
-                by_kind.sort_by(|a, b| b.1.cmp(&a.1));
+                by_kind.sort_by_key(|k| std::cmp::Reverse(k.1));
                 Project {
                     id,
                     findings: members,

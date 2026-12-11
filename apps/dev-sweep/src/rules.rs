@@ -160,7 +160,7 @@ pub fn find_junk(tree: &Tree) -> Vec<Finding> {
                 .filter(|&c| tree.node(c).kind == NodeKind::Dir),
         );
     }
-    found.sort_by(|a, b| b.size.cmp(&a.size));
+    found.sort_by_key(|f| std::cmp::Reverse(f.size));
     found
 }
 
