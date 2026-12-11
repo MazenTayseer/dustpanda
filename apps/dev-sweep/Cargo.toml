@@ -7,10 +7,12 @@ edition.workspace = true
 
 [dependencies]
 kit.workspace = true
+disksweep = { path = "../disk-sweep" }
 eframe.workspace = true
 serde.workspace = true
 
 [dev-dependencies]
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
+tempfile = "3.27.0"
 
 # The release profile is in the workspace Cargo.toml (profiles only work there).

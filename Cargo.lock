@@ -776,9 +776,11 @@ name = "devsweep"
 version = "0.1.0"
 dependencies = [
  "cleaning-kits-ui",
+ "disksweep",
  "eframe",
  "egui_kittest",
  "serde",
+ "tempfile",
 ]
 
 [[package]]
