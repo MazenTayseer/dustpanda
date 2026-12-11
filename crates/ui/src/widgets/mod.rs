@@ -18,7 +18,7 @@ pub enum Kind {
     /// Solid in the accent color.
     Accent,
     AccentOutline,
-    /// Solid red: moving things to the Trash.
+    /// Solid hazard orange: only for deleting permanently.
     Danger,
     /// Outlined in red: the second, riskier choice next to a safe one.
     DangerOutline,

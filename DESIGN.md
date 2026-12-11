@@ -1,296 +1,347 @@
 ---
 name: Cleaning Kits
-description: One quiet, exact look shared by a family of native cleaning apps, starting from Disk Sweep.
-status: proposal
-source: apps/disk-sweep/src/ui/theme (the values below are Disk Sweep's, unchanged unless marked "proposed")
+description: The shared look of a family of native desktop cleaning apps (Rust + egui), first shipped in Disk Sweep. Source of truth is crates/ui (`kit`).
 colors:
-  # Light
-  light-bg: "#ffffff"
-  light-sidebar: "#f7f7f8"
-  light-sunk: "#f2f2f4"
-  light-border: "#e7e7ea"
-  light-border-strong: "#d6d6db"
-  light-text: "#111113"
-  light-text-muted: "#5f5f68"
-  light-text-faint: "#74747d"
-  light-accent: "#3e5bff"
-  light-accent-text: "#ffffff"
-  light-selection: "#eef1ff"
-  light-danger: "#d4372a"
-  light-caution: "#a8480f"
-  light-warning-bg: "#fff5e3"
-  light-warning-border: "#f2d9a6"
-  light-track: "#ececef"
-  # Dark (the default)
-  dark-bg: "#0f0f11"
-  dark-sidebar: "#151518"
-  dark-sunk: "#1c1c20"
-  dark-border: "#26262b"
-  dark-border-strong: "#34343a"
-  dark-text: "#ededf0"
-  dark-text-muted: "#a3a3ad"
-  dark-text-faint: "#8a8a94"
-  dark-accent: "#7d90ff"
-  dark-accent-text: "#0f0f11"
-  dark-selection: "#1e2442"
-  dark-danger: "#d4372a"
+  # Light (the default): kit::theme::themes::LIGHT
+  light-shell: "#22302b"
+  light-shell-raised: "#33443d"
+  light-shell-border: "#4b5e56"
+  light-shell-text: "#ffffff"
+  light-shell-muted: "#9fb0a9"
+  light-bg: "#f8f8f5"
+  light-sidebar: "#ecebe6"
+  light-sunk: "#e3e2dc"
+  light-border: "#d5d4cd"
+  light-border-strong: "#bdbcb4"
+  light-text: "#1c2421"
+  light-text-muted: "#5d6763"
+  light-text-faint: "#67716d"
+  light-accent: "#2563d4"
+  light-accent-fill: "#2563d4"
+  light-selection: "#dfe8f8"
+  light-danger: "#c8431d"
+  light-caution: "#9a4a0c"
+  light-warning-bg: "#fdf1dc"
+  light-warning-border: "#eed3a4"
+  light-tm-group: "#d3d2ca"
+  light-other: "#b7b6ae"
+  # Dark: kit::theme::themes::DARK
+  dark-shell: "#0b100e"
+  dark-shell-raised: "#1d2623"
+  dark-shell-border: "#34413c"
+  dark-shell-text: "#e8edea"
+  dark-shell-muted: "#8f9d97"
+  dark-bg: "#19201e"
+  dark-sidebar: "#121816"
+  dark-sunk: "#212a27"
+  dark-border: "#2c3733"
+  dark-border-strong: "#3d4a45"
+  dark-text: "#e8edea"
+  dark-text-muted: "#a1ada8"
+  dark-text-faint: "#88958f"
+  dark-accent: "#6f9cf0"
+  dark-accent-fill: "#2a6fd8"
+  dark-selection: "#1f2f4d"
+  dark-danger: "#c8431d"
   dark-caution: "#f0a46b"
   dark-warning-bg: "#2c2414"
   dark-warning-border: "#4d3d1c"
-  dark-track: "#2a2a30"
-  # Data hues: the same in both themes. Order = file-type order.
-  data-coral: "#ff8a70"    # video
-  data-green: "#5ed39a"    # code
-  data-violet: "#b49cff"   # archives
-  data-teal: "#5ad1db"     # apps
-  data-amber: "#ffc24d"    # images
-  data-pink: "#f49ad0"     # audio
-  data-blue: "#7fa6ff"     # documents
-  data-olive: "#c8cc6e"    # data
-  data-ink: "#111113"      # text on any data hue
+  dark-tm-group: "#2e3935"
+  dark-other: "#8f9a96"
+  # Accent as seen on the slate shell (both themes): on_shell()
+  shell-accent: "#6f9cf0"
+  # The eight bins (Palette::data), BINS; Dark lifts 01 and 04 (DARK_BINS)
+  bin-01-navy: "#1d4f91"
+  bin-01-navy-dark: "#2668c0"
+  bin-02-green: "#2a7f46"
+  bin-03-yellow: "#f2c12e"
+  bin-04-brown: "#8a5a2b"
+  bin-04-brown-dark: "#925f2d"
+  bin-05-purple: "#7b5ea7"
+  bin-06-teal: "#17808a"
+  bin-07-magenta: "#b83b70"
+  bin-08-gray: "#66706e"
+  white: "#ffffff"
 typography:
-  caption:
-    fontFamily: "Geist"
-    fontSize: "11px"
-    fontWeight: 400
-  meta:
-    fontFamily: "Geist"
-    fontSize: "12px"
-    fontWeight: 400
-  body:
-    fontFamily: "Geist"
-    fontSize: "13px"
-    fontWeight: 400
-  label:
-    fontFamily: "Geist"
-    fontSize: "13px"
-    fontWeight: 500
+  display:
+    fontFamily: "Barlow Bold"
+    fontSize: "46px"
+    fontWeight: 700
+    lineHeight: 1
+  headline:
+    fontFamily: "Barlow Bold"
+    fontSize: "26px"
+    fontWeight: 700
+    lineHeight: 1.2
   title:
-    fontFamily: "Geist"
-    fontSize: "18px"
-    fontWeight: 600
-  heading:
-    fontFamily: "Geist"
+    fontFamily: "Barlow Bold"
     fontSize: "20px"
-    fontWeight: 600
-  hero:
-    fontFamily: "Geist"
-    fontSize: "32px"
-    fontWeight: 600
-  readout:
-    fontFamily: "Geist"
-    fontSize: "40px"
-    fontWeight: 500
-  number:
-    fontFamily: "Geist Mono"
+    fontWeight: 700
+    lineHeight: 1.25
+  body:
+    fontFamily: "Barlow"
+    fontSize: "14px"
+    fontWeight: 400
+    lineHeight: 1.35
+  body-small:
+    fontFamily: "Barlow"
     fontSize: "12px"
     fontWeight: 400
+    lineHeight: 1.35
+  button:
+    fontFamily: "Barlow SemiBold"
+    fontSize: "14px"
+    fontWeight: 600
+    lineHeight: 1
+  label:
+    fontFamily: "Barlow Condensed Bold"
+    fontSize: "12px"
+    fontWeight: 700
+    lineHeight: 1
+  figures:
+    fontFamily: "Overpass Mono"
+    fontSize: "12px"
+    fontWeight: 400
+    lineHeight: 1.3
 rounded:
-  control: "7px"
-  control-lg: "8px"
-  menu: "10px"
-  panel: "10px"
-  window: "16px"
-  pill: "999px"
+  plate: "3px"
+  control: "4px"
+  panel: "6px"
+  dialog: "8px"
 spacing:
   xs: "4px"
-  sm: "6px"
-  md: "8px"
-  lg: "12px"
-  xl: "16px"
-  xxl: "24px"
+  sm: "8px"
+  md: "16px"
+  lg: "24px"
 components:
   button-normal:
-    backgroundColor: "transparent"
+    backgroundColor: "{colors.light-bg}"
     textColor: "{colors.light-text}"
+    typography: "{typography.button}"
     rounded: "{rounded.control}"
-    padding: "6px 12px"
-    height: "30px"
+    padding: "0 16px"
+    height: "36px"
   button-primary:
     backgroundColor: "{colors.light-text}"
     textColor: "{colors.light-bg}"
+    typography: "{typography.button}"
     rounded: "{rounded.control}"
-    height: "30px"
+    padding: "0 16px"
+    height: "36px"
   button-accent:
-    backgroundColor: "{colors.light-accent}"
-    textColor: "{colors.light-accent-text}"
+    backgroundColor: "{colors.light-accent-fill}"
+    textColor: "{colors.white}"
+    typography: "{typography.button}"
     rounded: "{rounded.control}"
-    height: "30px"
+    padding: "0 16px"
+    height: "36px"
   button-danger:
     backgroundColor: "{colors.light-danger}"
-    textColor: "#ffffff"
-    rounded: "{rounded.control-lg}"
+    textColor: "{colors.white}"
+    typography: "{typography.button}"
+    rounded: "{rounded.control}"
+    padding: "0 12px"
     height: "34px"
-  dialog:
-    backgroundColor: "{colors.light-bg}"
-    rounded: "{rounded.window}"
-  cleanup-chip:
-    backgroundColor: "{colors.light-sunk}"
-    rounded: "{rounded.pill}"
-    typography: "{typography.meta}"
+  segmented-active:
+    backgroundColor: "{colors.light-text}"
+    textColor: "{colors.light-bg}"
+    typography: "{typography.button}"
+    rounded: "{rounded.plate}"
+    height: "30px"
+  list-row-selected:
+    backgroundColor: "{colors.light-selection}"
+    textColor: "{colors.light-text}"
+    typography: "{typography.body}"
+    rounded: "{rounded.control}"
+    height: "32px"
+  bin-plate:
+    backgroundColor: "{colors.bin-01-navy}"
+    textColor: "{colors.white}"
+    typography: "{typography.label}"
+    rounded: "{rounded.plate}"
+    size: "20px"
+  trash-bin:
+    backgroundColor: "{colors.light-accent-fill}"
+    textColor: "{colors.white}"
+    typography: "{typography.label}"
+    rounded: "{rounded.panel}"
+    height: "48px"
+  shell-bar:
+    backgroundColor: "{colors.light-shell}"
+    textColor: "{colors.light-shell-text}"
+    height: "56px"
 ---
 
-# Cleaning Kits design system
+# Design System: Cleaning Kits
 
-> **Status: proposal.** This takes what Disk Sweep already does, turns it into rules,
-> and adds the few extra rules that more than one app needs. Values marked
-> *proposed* are new. Everything else is already in
-> `apps/disk-sweep/src/ui/theme/`. Once a second app exists, the shared parts go
-> into `crates/kit-ui`.
+This file is the design system for every app in the Cleaning Kits family. It records what ships in the shared kit, `crates/ui` (package `cleaning-kits-ui`, imported by apps as `kit`), and in Disk Sweep, the first app built on it. Tokens are Rust constants; the hex values above mirror `crates/ui/src/theme/themes.rs` and the code wins if they ever disagree. There is no CSS anywhere in this project.
 
 ## Overview
 
-**Feel: a calm instrument.** These apps measure things and then delete them.
-Users are a little nervous when they open them. The interface should feel like
-a good measuring tool: quiet graphite or white chrome, exact numbers in a
-monospaced face, and color used only where it means something. There are no
-mascots, no confetti and no "your Mac is 87% junk!" scare tactics.
+**Creative North Star: "The Sorting Center"**
 
-Three rules carry the identity across every app:
+The disk is a sorting yard. Everything the app finds is sorted into a few labeled, numbered, color-coded bins, and the user decides what goes out. A dark slate shell frames a concrete-gray work ground; inside it, panels hold lists and charts in eight bin colors, each bin carrying a stenciled number plate (01 to 08) so no category depends on color alone. Things headed for cleanup gather in one blue Trash bin at the bottom of the window, and nothing moves until the user reviews it.
 
-1. **Color is data or intent, never decoration.** The chrome is neutral. Hue
-   appears in exactly three roles: data (charts, file types), the cleanup flow
-   (accent) and danger (red).
-2. **Numbers are the hero.** The biggest type on any screen is a size. Sizes,
-   counts, percents and paths are set in Geist Mono so columns line up and read
-   as measured.
-3. **Every destructive step is visible and reversible by default.** Items are
-   gathered, reviewed, then moved to the Trash. Permanent delete is always
-   second, always outlined and always asks again.
+The feel is industrial and exact rather than friendly-generic: condensed capitals like yard signage, monospaced figures that line up in columns, a reversed (ink-filled) state for whatever is chosen, square-ish corners (4 to 8px), and 2px button outlines. Density is that of a working tool: 32px list rows, 36px controls, 8px gaps between panels. Light is the default; Dark is the same yard at night, with the same bins.
 
-Disk Sweep is dark by default. Every app ships Light and Dark and nothing else.
-Extra themes multiply the contrast tests and add nothing to the job.
+The system refuses the category default of a neutral gray utility with one blue accent. Blue is present, but it means one thing ("toward cleanup"), and the chart colors are a deliberate set of eight recycling-bin hues, not a generic categorical palette.
+
+**Key Characteristics:**
+- Slate shell (top bar 56px, cleanup bar 64px) over a concrete ground, in both themes.
+- Eight numbered bins (`Palette::data`, plates 01–08), never color alone.
+- Barlow for words, Barlow Condensed Bold capitals for plates and labels, Overpass Mono for figures and paths.
+- Blue = toward cleanup (Trash, Add to Cleanup). Hazard orange = permanent delete only.
+- Chosen things are set in reverse: ink plate, background-colored text.
+- Truthful numbers: never promise space the action does not free.
 
 ## Colors
 
-The palette is fully neutral (a hint of cool gray, never warm). On top of that
-neutral base there are three color roles:
+A concrete-and-slate neutral ground carries eight saturated bin colors, one working blue, and one hazard orange held in reserve. All values live on `kit::theme::Palette`; read them through `theme::palette(ctx)` in the work area and `theme::palette_in(ui)` anywhere a widget may land on the shell.
 
-| Role | Light | Dark | Used for |
-|---|---|---|---|
-| **Accent**: the cleanup flow | `#3e5bff` | `#7d90ff` | Add to Cleanup, Review & Move to Trash, selection, links, focus |
-| **Danger** | `#d4372a` | `#d4372a` (outline text lightened) | Delete Permanently, failed removals |
-| **Caution** | `#a8480f` on `#fff5e3` | `#f0a46b` on `#2c2414` | Warnings such as `~/Library`, hidden settings folders and protected places |
+### Primary
+- **Sorting Blue** (`accent` / `accent_fill`, light-accent): the one working accent. `accent` is the line-and-text form (links, selection outlines, the "Cleanup" badge, hover outlines on chart segments); Dark lifts it to light-blue (dark-accent) so it reads on dark panels. `accent_fill` is the filled-shape form (Accent buttons such as "Add to Cleanup", the Trash bin): a saturated blue under white `accent_fill_text` in both themes. On the shell, `on_shell()` swaps `accent` to shell-accent.
 
-**Data hues.** There are eight pastels plus a neutral "other". They are shared
-by every app so that a color means the same thing everywhere: green is always
-code, coral is always video. All of them pass 3:1 contrast against `data-ink`
-(#111113), so tile labels are always set in dark ink, even in Dark mode.
-`themes.rs` already tests this. Keep that test in `kit-ui`.
+### Secondary
+- **Hazard Orange** (`danger`, light-danger, identical in Dark): permanent delete and nothing else. Used as the `Kind::DangerOutline` button ("Delete Permanently…") inside the review dialog, the solid `Kind::Danger` confirm button, and the trash icon on the permanent-delete confirmation. White text on it holds 4.5:1 (tested).
+- **Caution Amber** (`caution` on `warning_bg` / `warning_border`): warnings and banners (unreadable folders, failed moves). Text, not a fill; 4.5:1 on `warning_bg` is tested.
 
-**Per-app signature hue (proposed).** Each app takes one data hue as its own,
-and uses it **only in the app icon and on its website**, never in the app's
-chrome. Users of one app then recognize the whole family without the
-buttons changing meaning from app to app.
+### Tertiary: the eight bins
+`Palette::data: [Color32; 8]`, built from `BINS` (Light) and `DARK_BINS` (Dark lifts 01 navy and 04 brown for 3:1 on dark panels). Order and plate numbers are fixed by the kit; which category takes which bin is the app's call (Disk Sweep, `apps/disk-sweep/src/ui/theme.rs` `TYPE_ORDER`: video, code, archives, apps, images, audio, documents, data; or top-level folders when coloring by folder).
+- **01 Navy** (bin-01-navy), **02 Green** (bin-02-green), **03 Recycling Yellow** (bin-03-yellow), **04 Brown** (bin-04-brown), **05 Purple** (bin-05-purple), **06 Teal** (bin-06-teal), **07 Magenta** (bin-07-magenta), **08 Gray** (bin-08-gray).
+- **Unsorted Gray** (`other`): anything past the eighth bin or with no category (`data_color(i)` falls back to it). It gets no plate.
+- Labels on any bin use `palette.ink_on(fill)`: white or `tm_ink`, whichever has more contrast (4.5:1 tested on every bin, `other` and `tm_group`).
+- Light's yellow 03 is the one bin under 3:1 against `bg`; the test exempts it explicitly because every bin also carries its plate number and name. Do not add a second exemption.
 
-| App | Signature hue | Why |
-|---|---|---|
-| Disk Sweep | coral `#ff8a70` + full wheel | the first app, and its icon already uses all the hues |
-| Dev junk cleaner | green `#5ed39a` | green is already the "code" hue |
-| Duplicate finder | violet `#b49cff` | |
-| App uninstaller | teal `#5ad1db` | teal is already the "apps" hue |
-| Caches & logs | amber `#ffc24d` | |
+### Neutral
+- **Slate Shell** (`shell`, `shell_raised`, `shell_border`, `shell_text`, `shell_muted`): the top bar and cleanup bar. Darker than the work area in both themes. Controls on it use `shell_raised` fills.
+- **Concrete Ground** (`sidebar`): the ground the results panels sit on.
+- **Panel White** (`bg`): panels, dialogs, lists, the welcome screen.
+- **Sunk Concrete** (`sunk`, `track`): segmented-control wells, gauge tracks, hovered Normal buttons, code-ish path boxes.
+- **Hairlines** (`border`, `border_strong`): 1px panel outlines and 2px button outlines; `border_strong` for hovered egui widgets.
+- **Ink** (`text`, 7:1 on `bg`), **Muted** (`text_muted`, 4.5:1 on `bg` and `sidebar`), **Faint** (`text_faint`, 3:1; column headers and disclosure chevrons only).
+- **Selection Tint** (`selection`) and **Hover** (`hover`, 5% ink or white): full-row fills.
+- Treemap/sunburst support colors: `tm_folder` (folder frame), `tm_group` + `tm_stripe` ("small items" tiles and hatch), `tm_ink`, `tm_hover`.
+
+### Named Rules
+**The Blue Means Cleanup Rule.** `accent_fill` marks the way toward cleanup: the Trash bin, "Add to Cleanup". It is never a bin color in the chart and never decoration.
+
+**The Hazard Is Not Data Rule.** `danger` is reserved for permanent delete. It is never a bin, never a chart color, never a generic "error" fill. There is one bin for cleanup (blue Trash); permanent delete is a confirmed choice inside the review dialog, not a second bin in the bar.
+
+**The Plate Rule.** Color is never the only cue. Every place a bin color identifies something (list rows, treemap top tiles, the sunburst's first ring, Trash chips, review rows) it carries its numbered plate. Plates identify the bin; they are not ranks.
+
+**The Every-Theme Contrast Rule.** New palette fields get a line in `every_theme_keeps_text_readable` or `labels_on_every_bin_stay_readable` (`themes.rs` tests) before they ship.
 
 ## Typography
 
-Every app uses **Geist** (Regular, Medium, SemiBold) and **Geist Mono**. They
-are bundled (OFL licensed, `assets/fonts/OFL.txt`), so the apps look the same
-on every OS. egui's own fonts are the fallback for symbols.
+**Body Font:** Barlow Regular / Medium / SemiBold / Bold (`theme::regular`, `medium`, `semibold`, `bold`)
+**Label Font:** Barlow Condensed Bold (`theme::condensed`), always passed in capitals
+**Figures Font:** Overpass Mono Regular (`theme::mono`, egui's `Monospace` family)
 
-| Token | Spec | Use |
-|---|---|---|
-| caption | 11 / 400 | column headers, kind badges ("Internal", "Folder") |
-| meta | 12 / 400 | secondary lines, help text in dialogs |
-| body | 13 / 400 | default text, tree rows |
-| label | 13 / 500 | buttons, segmented controls |
-| title | 18 / 600 | dialog titles ("Clean up 2 items?") |
-| heading | 20 / 600 | the current folder's name |
-| hero | 32 / 600 | welcome headline |
-| readout | 40 / 500 + unit at 18 muted | the total size of the current view |
-| number | Geist Mono 12 (11 in chips) | **every** size, count, percent and path |
+All fonts are bundled (OFL) in `crates/ui/assets/fonts` and installed by `theme::install`. Every family falls back to Overpass Mono, then egui's own fonts, for arrows and ⌘.
 
-**Proposed cleanup:** Disk Sweep currently uses 14 different text sizes,
-including one-off 15, 22, 26 and 28. When the theme moves to `kit-ui`, replace
-those with the tokens above, and expose them as functions (`type_::title()`)
-instead of raw `semibold(18.0)` calls. The scan-progress number at 88 can stay
-as the one exception.
+**Character:** Barlow is a slightly rounded grotesk with highway-signage roots; its condensed cut stencils plates and labels like yard signs. Overpass Mono keeps sizes, counts, percents and paths in columns, because Barlow's digits are proportional and egui cannot switch on tabular figures.
+
+### Hierarchy
+- **Display** (Barlow Bold 46px): the one big total on a results header ("4.0 MB", unit set smaller and muted). Large display totals stay in Barlow Bold, not mono.
+- **Headline** (Barlow Bold 26–30px): the folder name on the results header, the cleanup bar's total.
+- **Title** (Barlow Bold 20px, egui `Heading`): dialog titles, the bin sign's size in a treemap tile.
+- **Body** (Barlow 14px, egui `Body`; list names at 14px; place names SemiBold 16px).
+- **Small** (Barlow 12px, egui `Small`): gauge captions, secondary lines, toasts (Medium 12px).
+- **Button** (Barlow SemiBold 14px, egui `Button`); small segmented options use Medium 13px.
+- **Label** (Barlow Condensed Bold 12–15px, capitals): column headers (NAME, SIZE, SHARE), the CLEANUP mark, group headings ("PLACES TO SCAN"), place kinds ("INTERNAL DISK"), plate numbers, treemap tile names, "TRASH BIN · CAN BE RESTORED".
+- **Figures** (Overpass Mono 10–12px, egui `Monospace` 12px): every size, count, percent and path in lists, legends, chips, review rows and tiles.
+
+### Named Rules
+**The Figures Are Mono Rule.** Any number that sits in a column or beside a name (size, count, percent) and any path is set in `theme::mono`. The exception is the single display total of a screen, which stays Barlow Bold.
+
+**The Signage Rule.** `theme::condensed` text is short, in capitals, and labels the thing it sits on or the list it heads. It never runs as a sentence and never sits as a decorative kicker above a headline.
 
 ## Layout
 
-- **App shell:** a top bar 52px tall holds the native window buttons (moved
-  into the bar on macOS), back/up, the location, the view switch, rescan, the
-  main split button and the settings gear. There is no sidebar.
-- **Bottom bar** (Cleanup tray): always present once results exist, with
-  chips on the left and the total plus the accent button on the right.
-- **Spacing rhythm:** 4 / 6 / 8 / 12 / 16 / 24. Controls are 30px tall (34–36px
-  for a dialog's or screen's main buttons). Item spacing is 8×6.
-- **Content panels** sit 8px from the window edge, with 1px `border` lines,
-  `panel` radius and no shadow.
-- Long lists are always virtualized. Scans can hold millions of entries.
+A fixed desktop frame: slate top bar (`TOOLBAR_HEIGHT` 56px; on macOS the window buttons are centered in it by `kit::window_buttons`, content starts 84px in), the work area, and a slate cleanup bar (64px) once there is a scan. The results work area sits on `sidebar` and holds two outlined panels (list left, default 460px, resizable 320px to width−360px; map right) separated and inset by `PANEL_GAP` 8px. The welcome screen is a single centered column (max 760px) on `bg`, with 76px place cards.
+
+Spacing rhythm from `theme::style`: item spacing 8×6px, button padding 16×8px, interact height `CONTROL_HEIGHT` 36px. Dialog insets are 24px; banners and toasts 16×8px; list panel inner margin 2×4px; map panel 14px. List rows are 32px (`ROW_HEIGHT`), indented 16px per depth level.
+
+Responsive behavior is by window size, not breakpoints in the web sense: below 700px window height (`COMPACT_HEIGHT`) the results screen compacts the legend to one line and the selection strip to one line so the list keeps several rows; below 440px list width the share column shows the percent only, without its meter; the detail strip's buttons shorten ("Reveal") on narrow panels.
 
 ## Elevation & Depth
 
-The interface is flat. Depth appears only when something floats:
+Flat by default, with tonal layering doing the work: slate shell, concrete ground, white panels, sunk wells. Panels have a 1px `border` outline and no shadow. Only things floating over the app get shadows, set once in `theme::style`:
+- **Popup shadow** (offset 0 12px, blur 32, black α36/255): menus and popovers.
+- **Window shadow** (offset 0 24px, blur 64, black α56/255): dialogs.
+- **Backdrop** (`theme::backdrop`: black α100 in Light, α150 in Dark): the shade behind a modal, "the app is paused".
 
-- **Panels:** border only.
-- **Menus and popups:** shadow at y12, blur 32, black at 14%.
-- **Dialogs:** shadow at y24, blur 64, black at 22%, over a backdrop (black at 59% in Dark and 39% in Light) that reads as "the app is paused".
+### Named Rules
+**The Float-Only Shadow Rule.** A shadow means "this is above the app". Panels, cards, buttons and tiles never cast one.
 
 ## Shapes
 
-Radii grow with the size of the object: 7 (controls), 8 (large buttons), 10
-(menus, panels and cards), 16 (dialogs), and pill shapes for chips and the
-small segmented control. Icons are 1.4px line icons on a 16×16 grid
-(`widgets/icons.rs`). Every app draws its icons with the same painter, and
-nobody mixes in an icon font.
+Square-ish industrial corners in four steps: plates and inner segments 3px, controls and rows `RADIUS_CONTROL` 4px, panels, menus and the Trash bin `RADIUS_PANEL` 6px, dialogs `RADIUS_DIALOG` 8px. Buttons draw a 2px inside outline (`StrokeKind::Inside`); panels a 1px hairline. Plates are squares (20px in list rows, 14px on Trash chips and treemap tiles, 18px on bin signs). The capacity gauge is a flat 3px-radius bar with ink for used space and a 6px diagonal hatch (`tm_stripe`) for free space. Meters (`paint_meter`) are fully rounded thin bars. Icons are drawn 1.4px line art on a 16px grid (`kit::widgets::icons::Icon`), never glyphs or emoji.
 
 ## Components
 
-These are the parts `kit-ui` should own. Each one is already in Disk Sweep.
+All shared components live in `crates/ui/src/widgets/mod.rs` and take colors from `theme::palette_in(ui)`, so the same call renders correctly on the work area and on the shell.
 
-| Component | Disk Sweep source | Notes for sharing |
-|---|---|---|
-| `Button` with `Kind` | `widgets/mod.rs` | see the button rules below |
-| `SplitButton` | `widgets/mod.rs` | main action + menu of related choices |
-| `IconButton`, `Segmented`, `SegmentedSmall` | `widgets/mod.rs` | |
-| `Meter` | `widgets::paint_meter` | share bars and disk-usage bars |
-| `Readout` | results header | big number + muted unit. *Proposed:* make it a component |
-| `Legend` / `Swatch` | results header | a dot plus label plus mono size |
-| `PlaceCard` | `screens/welcome.rs` | a disk or folder with free space and Scan |
-| `ItemRow` | `cleanup/review.rs` | check, swatch, name, mono path (middle-truncated), size, remove |
-| **`CleanupTray`** | `cleanup/tray.rs` | shared by every app: gather → total → review |
-| **`ReviewDialog`** | `cleanup/review.rs` | shared by every app: Cancel · Delete Permanently… · Move to Trash |
-| `Banner` (caution / danger) | `panels/banners.rs` | |
-| `FullDiskAccessDialog` | `dialogs/full_disk_access.rs` | macOS only |
-| `SettingsDialog` | `dialogs/settings.rs` | the theme is the shared part. Apps add their own rows |
-| `WindowButtons` | `window_buttons.rs` | |
-| `format::*` | `format.rs` | bytes, counts, percents, "3 days ago", plurals |
+### Buttons
+Character: flat, outlined, decisive. `widgets::button(ui, text, Kind, enabled)` at `CONTROL_HEIGHT` 36px, or `button_sized` (34px in dialogs, 40px for the cleanup bar's main action; padding 16px at ≥34px, else 12px).
+- **Shape:** 4px corners, 2px inside outline.
+- **`Kind::Normal`:** `bg` fill, `border` outline, `text` ink; hover fills `sunk`.
+- **`Kind::Primary`:** solid `text` (ink) with `bg` text: the main action of a screen ("Choose a Folder…", "Move to Trash", "Review & Move to Trash…"). On the shell this renders white with dark text.
+- **`Kind::Accent`:** solid `accent_fill`, `accent_fill_text`: actions that move things toward cleanup ("Add to Cleanup").
+- **`Kind::AccentOutline`:** `accent` outline and text, `selection` fill on hover.
+- **`Kind::DangerOutline` / `Kind::Danger`:** permanent delete only (outline in the review dialog, solid on its confirmation).
+- **Hover / Press:** filled kinds darken (gamma 0.9 hover, 0.85 press); disabled fades to 45%. Enabled buttons show the pointing-hand cursor.
+- **Split button** (`split_button`): Primary main part plus a 30px chevron arrow opening related choices ("Scan Folder…" ▾), divided by a 1px hairline in its own ink.
+- **Icon button** (`icon_button`): 36px square, 16px drawn icon in `text_muted` (ink on hover), optional outline; its label is the tooltip and accessible name.
 
-**Button rules.** Disk Sweep already follows these. Here they are written down:
+### Segmented controls
+`segmented` (36px, SemiBold 14) and `segmented_small` (28px, Medium 13): a `sunk` well with 3px-inset options. The chosen option is set in reverse, a `text`-filled plate with `bg` text, like a lit sign; others are `text_muted`, `hover` fill on hover. Used for Treemap/Sunburst on the shell and "Color by File type / Folder".
 
-| Kind | Look | Meaning |
-|---|---|---|
-| `Primary` | solid in the text color | start or confirm: Choose a Folder, Scan, **Move to Trash** in the review |
-| `Accent` | solid blue | send something *toward* cleanup: Add to Cleanup, Review & Move to Trash |
-| `Normal` | outlined | everything else |
-| `DangerOutline` | red outline | the riskier second choice next to a safe one (Delete Permanently…) |
-| `Danger` | solid red | only inside the final "are you sure?" for a permanent delete |
+### Bin plate (signature)
+`paint_plate(painter, rect, bin, fill, p)`: a 3px-radius square in the bin's color with its number `01`–`08` in Barlow Condensed at 62% of its height, ink from `ink_on`. On treemap tiles the plate is reversed (ink square, number in the tile color). Plates appear on list rows, treemap top tiles, the sunburst's first ring, Trash chips and review rows.
 
-Use at most one solid button per area. Blue always means "toward
-cleanup", and the user learns that in the first app they use.
+### Lists / rows
+32px rows inset 6px, 4px corners. Selected rows take a full `selection` tint; hovered rows a `hover` tint. Row anatomy: disclosure chevron (`text_faint`), plate or drawn icon, name (Body), badges ("Cleanup" in `accent` outline), size (mono, right-aligned), share meter and percent (mono). Column headers are condensed capitals in `text_faint`, the active sort column in `text` with a drawn sort arrow.
+
+### Panels and dialogs
+- **Panels:** `bg` fill, 1px `border`, 6px corners, no shadow.
+- **Dialogs:** `bg`, 8px corners, window shadow over the backdrop, 24px insets; the review dialog's footer sits on `sidebar` with the total on the left and actions right (Cancel, Delete Permanently…, Move to Trash). Paths in dialogs sit in a `sunk` 6px box in mono.
+- **Toasts:** reversed (`text` fill, `bg` text, Medium 12px), 4px corners, bottom-center.
+
+### Capacity gauge
+`paint_gauge`: ink fill for used, hatch for free, used caption (Small, muted) under the left end and free figure (SemiBold 12) under the right end.
+
+### Cleanup bar and Trash bin (signature)
+The 64px slate cleanup bar: Trash icon and "CLEANUP" label, then either a muted hint or the blue Trash bin, then the total (Barlow Bold 26) with an item count and "Review & Move to Trash…" (Primary, 40px). The Trash bin is a 48px `accent_fill` slab with 6px corners: a count in a lid (18% ink), "TRASH BIN · CAN BE RESTORED" in condensed capitals, and a row of chips (plate, name, mono size, ×). No "free after" figure appears: moving to the Trash frees nothing until the Trash is emptied.
+
+### Charts
+Treemap and sunburst both color by bin. Treemap top-level tiles lead with a reversed plate; big ones become a "sign" with the name in condensed 15px and the size in Barlow Bold 20px; folder frames use `tm_folder`, small-item groups `tm_group` with `tm_stripe` hatch; selection is outlined in ink. The sunburst's first ring carries plates; its hole shows the total. Sunburst is Disk Sweep's default first view (`MapView::default()`).
+
+### Navigation
+Shell top bar: back and up icon buttons, the current location (SemiBold 15), the view switch (segmented on `shell_raised`), rescan icon button, the Scan Folder split button, settings. All shell children are drawn after `theme::shell(ui)` so they pick the shell palette.
 
 ## Do's and Don'ts
 
-**Do**
-- Show the size of everything, in Geist Mono, using the size on disk.
-- Label missing data ("unreadable folder", "other volume") instead of hiding it.
-- Keep wording plain and Finder-like: "Move to Trash", "Reveal in Finder", "on disk".
-- Back every color with text or a pattern (the type legend, "Cleanup" badges, striped "small items").
-- Respect reduced motion. Motion only shows that something changed, such as a scan's progress or a dialog appearing.
+### Do:
+- **Do** build every new family app on `kit`: call `theme::install(ctx)` at startup, use `theme::palette_in(ui)` for colors, `widgets::*` for controls, `widgets::icons::Icon` for icons and `kit::format` for sizes, counts, percents and times.
+- **Do** call `theme::shell(ui)` first thing inside any slate bar so text and widgets take the shell palette.
+- **Do** map your app's categories onto `Palette::data` in a small app-local table (as Disk Sweep's `TYPE_ORDER`), keep the plate numbers, and send anything past eight to `other`.
+- **Do** show a numbered plate wherever a bin color identifies something; set label ink with `palette.ink_on(fill)`.
+- **Do** set sizes, counts, percents and paths in `theme::mono`; keep the one display total in `theme::bold`.
+- **Do** mark selection with a full `selection` tint and chosen segments in reverse (ink fill).
+- **Do** use `accent` for lines and text, `accent_fill` for filled shapes under white text.
+- **Do** compact secondary strips (legend, selection) below 700px window height before shrinking the main list.
+- **Do** add a contrast assertion in `themes.rs` tests for any new palette field, in both themes and on the shell.
+- **Do** move shared code into `kit` only when a second app needs it; scanner and safety code stay in the app until then.
 
-**Don't**
-- Don't use colored chrome (tinted toolbars, gradient headers or brand-colored sidebars). Each app's signature hue belongs only to its icon.
-- Don't count "junk" in a way designed to alarm the user, or pre-select items for deletion without saying why each one is safe.
-- Don't use solid red except in the final permanent-delete confirmation.
-- Don't add a third theme, a second typeface or an icon font.
-- Don't show sizes without units or with false precision (use `format::bytes`).
+### Don't:
+- **Don't** restyle locally: no app-specific palettes, fonts, radii or button drawing. Extend `kit` instead.
+- **Don't** use `danger` (hazard orange) for anything but permanent delete, and never as a chart or bin color.
+- **Don't** add a second cleanup bin; permanent delete stays a confirmed choice inside the review dialog.
+- **Don't** show a "free after" or any figure promising space an action does not actually free.
+- **Don't** use color as the only cue for a category; no bin color without its plate number or name.
+- **Don't** mark selected rows with a side stripe or colored left border.
+- **Don't** put shadows on panels, rows, buttons or tiles; shadows belong to popups and dialogs.
+- **Don't** set columns of numbers in Barlow; its proportional digits will not line up.
+- **Don't** use condensed capitals as a decorative eyebrow above a heading; they label things and head lists.
+- **Don't** use glyph or emoji icons; add a drawn icon to `Icon` instead.

@@ -130,10 +130,11 @@ src/
     cleanup/           cleanup collector, its bar, the review, the right-click menu
     dialogs/           settings and help dialogs
     theme.rs           the shared theme, plus which color and name each file type gets
+    mark.rs            the app's mark (the icon, drawn in code)
     tests.rs           UI tests
 tests/                 scanner and session tests
 examples/              command-line scanner for speed checks
-assets/                app icons
+assets/                app icons (icon.svg is the source; the PNG, ICNS and ICO are rendered from it)
 ```
 
 The scan stays in one compact list in memory and every item is referred to by
