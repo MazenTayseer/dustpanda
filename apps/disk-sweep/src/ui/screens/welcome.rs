@@ -164,7 +164,13 @@ fn show_card(ui: &mut Ui, card: &Card, width: f32) -> egui::Response {
     } else {
         p.border
     };
-    painter.rect(rect, 14, p.bg, Stroke::new(1.0, border), StrokeKind::Inside);
+    painter.rect(
+        rect,
+        theme::RADIUS_PANEL,
+        p.bg,
+        Stroke::new(1.0, border),
+        StrokeKind::Inside,
+    );
     let inner = rect.shrink(20.0);
 
     icons::paint(
@@ -259,7 +265,7 @@ fn recent_row(ui: &mut Ui, scan: &RecentScan, now: u64, width: f32) -> egui::Res
     let (rect, response) = ui.allocate_exact_size(vec2(width, 44.0), Sense::click());
     let painter = ui.painter();
     if response.hovered() {
-        painter.rect_filled(rect, 8, p.hover);
+        painter.rect_filled(rect, theme::RADIUS_CONTROL, p.hover);
     }
     let left = rect.left() + 10.0;
     let right = rect.right() - 10.0;

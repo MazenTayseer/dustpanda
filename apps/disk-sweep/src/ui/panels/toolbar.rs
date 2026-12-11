@@ -19,7 +19,7 @@ pub fn show(
     recent: &[RecentScan],
     actions: &mut Vec<Action>,
 ) {
-    let p = theme::palette(ui.ctx());
+    let p = theme::palette_in(ui);
     ui.spacing_mut().item_spacing.x = 2.0;
     if widgets::icon_button(ui, Icon::Back, "Back", false, view.can_go_back()).clicked() {
         actions.push(Action::Back);
@@ -65,7 +65,7 @@ pub fn show(
             tree.name(id)
         };
         if i == shown.len() - 1 {
-            ui.label(RichText::new(name).font(theme::medium(13.0)));
+            ui.label(RichText::new(name).font(theme::semibold(15.0)));
         } else if ui
             .add(egui::Label::new(RichText::new(name).color(p.text_muted)).sense(Sense::click()))
             .on_hover_cursor(egui::CursorIcon::PointingHand)

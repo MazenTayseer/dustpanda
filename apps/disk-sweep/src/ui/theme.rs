@@ -25,12 +25,13 @@ pub trait TypeColor {
 
 impl TypeColor for Palette {
     fn type_color(&self, t: FileType) -> Color32 {
-        let index = TYPE_ORDER
-            .iter()
-            .position(|&x| x == t)
-            .unwrap_or(usize::MAX);
-        self.data_color(index)
+        self.data_color(type_bin(t).unwrap_or(usize::MAX))
     }
+}
+
+/// The bin (0 to 7) a file type goes in, or `None` for files of no particular type.
+pub fn type_bin(t: FileType) -> Option<usize> {
+    TYPE_ORDER.iter().position(|&x| x == t)
 }
 
 pub fn type_label(t: FileType) -> &'static str {

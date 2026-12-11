@@ -93,7 +93,7 @@ pub fn review(ctx: &egui::Context, tree: &Tree, review: &mut Review, actions: &m
     let p = theme::palette(ctx);
     let frame = Frame::new()
         .fill(p.bg)
-        .corner_radius(16)
+        .corner_radius(theme::RADIUS_DIALOG)
         .inner_margin(0)
         .shadow(ctx.global_style().visuals.window_shadow);
     let modal = egui::Modal::new(egui::Id::unique("review")).frame(frame).backdrop_color(theme::backdrop(p)).show(ctx, |ui| {
@@ -165,7 +165,7 @@ pub fn review(ctx: &egui::Context, tree: &Tree, review: &mut Review, actions: &m
 
         let chosen = review.chosen();
         let freed: u64 = chosen.iter().map(|&id| tree.node(id).size).sum();
-        let footer = egui::CornerRadius { nw: 0, ne: 0, sw: 16, se: 16 };
+        let footer = egui::CornerRadius { nw: 0, ne: 0, sw: theme::RADIUS_DIALOG, se: theme::RADIUS_DIALOG };
         Frame::new().fill(p.sidebar).inner_margin(Margin::symmetric(24, 18)).corner_radius(footer).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
@@ -206,7 +206,7 @@ fn confirm_delete(
     let mut answer = None;
     let frame = Frame::new()
         .fill(p.bg)
-        .corner_radius(16)
+        .corner_radius(theme::RADIUS_DIALOG)
         .inner_margin(24)
         .shadow(ctx.global_style().visuals.window_shadow);
     let modal = egui::Modal::new(egui::Id::unique("confirm-delete")).frame(frame).backdrop_color(theme::backdrop(p)).show(ctx, |ui| {
@@ -235,7 +235,7 @@ fn confirm_delete(
         if let Some(reason) = trash_failed {
             ui.add(egui::Label::new(RichText::new(reason).font(theme::regular(12.0)).color(p.text_faint)).wrap());
         }
-        Frame::new().fill(p.sunk).corner_radius(10).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+        Frame::new().fill(p.sunk).corner_radius(theme::RADIUS_PANEL).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 4.0;
             for &id in ids.iter().take(6) {

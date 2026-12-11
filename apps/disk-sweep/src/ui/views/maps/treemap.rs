@@ -199,36 +199,47 @@ fn paint_group(painter: &egui::Painter, r: Rect, p: &theme::Palette) {
     }
 }
 
-/// The tile's name and size, in `ink` (readable on the tile's color).
+/// The tile's name, stenciled in condensed capitals like a bin sign, and its size, in
+/// `ink` (readable on the tile's color). Big file tiles set the name on a plate.
 fn paint_label(painter: &egui::Painter, t: &Tile, r: Rect, ink: Color32) {
     let Some(label) = &t.label else { return };
-    let max = r.width() - 14.0;
+    let max = r.width() - 18.0;
     if max < 12.0 {
         return;
     }
     let is_dir = t.kind == TileKind::Dir;
-    let (font, color) = if is_dir {
-        (theme::semibold(12.0), ink)
-    } else {
-        (theme::medium(12.0), ink)
-    };
-    let name = crate::ui::widgets::text_line(painter, label, font, color, max);
+    let upper = label.to_uppercase();
+    let name =
+        crate::ui::widgets::text_line(painter, upper.as_str(), theme::condensed(13.0), ink, max);
     let name_width = name.size().x;
-    let fits_whole = name.text() == label;
-    painter.galley(r.min + vec2(7.0, 5.0), name, color);
+    let fits_whole = name.text() == upper;
+    let at = r.min + vec2(9.0, 5.0);
+    if !is_dir && r.height() >= 26.0 {
+        let backing = if ink == Color32::WHITE {
+            Color32::from_black_alpha(56)
+        } else {
+            Color32::from_white_alpha(110)
+        };
+        painter.rect_filled(
+            Rect::from_min_size(at - vec2(4.0, 1.0), name.size() + vec2(8.0, 2.0)),
+            2,
+            backing,
+        );
+    }
+    painter.galley(at, name, ink);
     let size = format::bytes(t.size);
     if is_dir {
         // The size sits after the name in the header when it fits.
         let muted = ink.gamma_multiply(0.75);
         let galley = painter.layout_no_wrap(size, theme::mono(10.0), muted);
-        if fits_whole && name_width + 8.0 + galley.size().x <= max {
-            painter.galley(r.min + vec2(7.0 + name_width + 8.0, 6.0), galley, muted);
+        if fits_whole && name_width + 10.0 + galley.size().x <= max {
+            painter.galley(r.min + vec2(9.0 + name_width + 10.0, 7.0), galley, muted);
         }
-    } else if r.height() >= 34.0 {
-        let ink = ink.gamma_multiply(0.8);
+    } else if r.height() >= 38.0 {
+        let ink = ink.gamma_multiply(0.85);
         painter.galley(
-            r.min + vec2(7.0, 19.0),
-            crate::ui::widgets::text_line(painter, size, theme::mono(10.0), ink, max),
+            r.min + vec2(9.0, 23.0),
+            crate::ui::widgets::text_line(painter, size, theme::mono(11.0), ink, max),
             ink,
         );
     }

@@ -101,6 +101,20 @@ impl<'a> Coloring<'a> {
         }
     }
 
+    /// The bin an item's color comes from (0 to 7), for its numbered plate: its branch's
+    /// when colored by folder, its file type's when colored by type. Folders colored by
+    /// type, and files of no particular type, have none.
+    pub fn bin(&self, id: NodeId) -> Option<usize> {
+        let node = self.tree.node(id);
+        match self.by {
+            ColorBy::Folder => self
+                .branch(id)
+                .map(|(branch, _)| branch % self.palette.data.len()),
+            ColorBy::Type if node.kind == NodeKind::Dir => None,
+            ColorBy::Type => crate::ui::theme::type_bin(node.file_type),
+        }
+    }
+
     /// The color of an item: its branch's hue, or its file type's color.
     /// Folders colored by type use the type that takes the most space inside them (`main_type`).
     pub fn item(&self, id: NodeId, main_type: Option<FileType>) -> Color32 {

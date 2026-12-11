@@ -22,7 +22,7 @@ pub(super) fn dialog(
     let p = theme::palette(ctx);
     let frame = Frame::new()
         .fill(p.bg)
-        .corner_radius(16)
+        .corner_radius(theme::RADIUS_DIALOG)
         .inner_margin(24)
         .shadow(ctx.global_style().visuals.window_shadow);
     let modal = egui::Modal::new(egui::Id::unique(id))

@@ -9,7 +9,7 @@ use crate::ui::widgets::icons::{self, Icon};
 use crate::ui::{Action, Scan, format, theme};
 use eframe::egui::{self, Align2, Color32, Key, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 
-const ROW_HEIGHT: f32 = 28.0;
+const ROW_HEIGHT: f32 = 32.0;
 
 pub fn list(ui: &mut Ui, scan: Scan, view: &mut View, actions: &mut Vec<Action>) {
     let Scan { tree, version, .. } = scan;
@@ -180,9 +180,9 @@ fn node_row(
     let selected = view.selected == Some(id);
     let painter = ui.painter_at(outer);
     if selected {
-        painter.rect_filled(rect, 7, p.selection);
+        painter.rect_filled(rect, theme::RADIUS_CONTROL, p.selection);
     } else if response.hovered() {
-        painter.rect_filled(rect, 7, p.hover);
+        painter.rect_filled(rect, theme::RADIUS_CONTROL, p.hover);
     }
 
     let cols = columns(outer);
@@ -215,27 +215,24 @@ fn node_row(
         }
     }
     x += 22.0;
-    // Items in the shown folder take the map's colors; folders show them on their icon when colored by folder.
+    // Items with a bin show its numbered plate in the map's color; the rest a plain icon.
     let color = scan.coloring.item(id, None);
     let tinted = scan.coloring.by() == ColorBy::Folder && scan.coloring.branch(id).is_some();
-    let icon_rect = Rect::from_center_size(pos2(x + 7.0, mid), Vec2::splat(14.0));
-    match node.kind {
-        NodeKind::Dir => icons::paint(
-            &painter,
-            icon_rect,
-            Icon::Folder,
-            if tinted { color } else { p.text_muted },
-        ),
-        NodeKind::Symlink => icons::paint(&painter, icon_rect, Icon::Link, p.text_muted),
+    let plate_rect = Rect::from_center_size(pos2(x + 10.0, mid), Vec2::splat(20.0));
+    let icon_rect = Rect::from_center_size(plate_rect.center(), Vec2::splat(14.0));
+    match (node.kind, scan.coloring.bin(id)) {
+        (NodeKind::Symlink, _) => icons::paint(&painter, icon_rect, Icon::Link, p.text_muted),
+        (_, Some(bin)) => widgets::paint_plate(&painter, plate_rect, bin, color, p),
+        (NodeKind::Dir, None) => icons::paint(&painter, icon_rect, Icon::Folder, p.text_muted),
         _ => {
             painter.rect_filled(
-                Rect::from_center_size(icon_rect.center(), Vec2::splat(8.0)),
+                Rect::from_center_size(icon_rect.center(), Vec2::splat(10.0)),
                 2,
                 color,
             );
         }
     }
-    x += 20.0;
+    x += 28.0;
 
     // Name, then small labels for special cases.
     let mut badges: Vec<(&str, Color32, Color32)> = Vec::new();
@@ -273,7 +270,7 @@ fn node_row(
     } else {
         tree.name(id)
     };
-    let name = widgets::text_line(&painter, name, theme::regular(13.0), p.text, name_space);
+    let name = widgets::text_line(&painter, name, theme::regular(14.0), p.text, name_space);
     let name_width = name.size().x;
     painter.galley(pos2(x, mid - name.size().y / 2.0), name, p.text);
     let mut bx = x + name_width + 6.0;

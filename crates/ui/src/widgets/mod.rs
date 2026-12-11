@@ -26,14 +26,16 @@ pub enum Kind {
 
 /// A button with a text label.
 pub fn button(ui: &mut Ui, text: &str, kind: Kind, enabled: bool) -> Response {
-    button_sized(ui, text, kind, enabled, 30.0)
+    button_sized(ui, text, kind, enabled, theme::CONTROL_HEIGHT)
 }
 
 pub fn button_sized(ui: &mut Ui, text: &str, kind: Kind, enabled: bool, height: f32) -> Response {
-    let p = theme::palette(ui.ctx());
-    let galley =
-        ui.painter()
-            .layout_no_wrap(text.to_string(), theme::medium(13.0), Color32::PLACEHOLDER);
+    let p = theme::palette_in(ui);
+    let galley = ui.painter().layout_no_wrap(
+        text.to_string(),
+        theme::semibold(14.0),
+        Color32::PLACEHOLDER,
+    );
     let padding = if height >= 34.0 { 16.0 } else { 12.0 };
     let size = vec2(galley.size().x + 2.0 * padding, height);
     let sense = if enabled {
@@ -52,12 +54,12 @@ pub fn button_sized(ui: &mut Ui, text: &str, kind: Kind, enabled: bool, height: 
             response.is_pointer_button_down_on(),
         );
         let fade = |c: Color32| if enabled { c } else { c.gamma_multiply(0.45) };
-        let radius = CornerRadius::from(if height >= 34.0 { 8 } else { 7 });
+        let radius = CornerRadius::from(theme::RADIUS_CONTROL);
         ui.painter().rect(
             rect,
             radius,
             fade(fill),
-            Stroke::new(1.0, fade(stroke)),
+            Stroke::new(2.0, fade(stroke)),
             StrokeKind::Inside,
         );
         let pos = rect.center() - galley.size() / 2.0;
@@ -119,13 +121,18 @@ pub fn split_button(
     arrow_label: &str,
     enabled: bool,
 ) -> (Response, Response) {
-    let p = theme::palette(ui.ctx());
-    let galley =
-        ui.painter()
-            .layout_no_wrap(text.to_string(), theme::medium(13.0), Color32::PLACEHOLDER);
-    let arrow_width = 26.0;
-    let main_width = galley.size().x + 24.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(main_width + arrow_width, 30.0), Sense::hover());
+    let p = theme::palette_in(ui);
+    let galley = ui.painter().layout_no_wrap(
+        text.to_string(),
+        theme::semibold(14.0),
+        Color32::PLACEHOLDER,
+    );
+    let arrow_width = 30.0;
+    let main_width = galley.size().x + 32.0;
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(main_width + arrow_width, theme::CONTROL_HEIGHT),
+        Sense::hover(),
+    );
     let (main_rect, arrow_rect) = rect.split_left_right_at_x(rect.left() + main_width);
     let sense = if enabled {
         Sense::click()
@@ -151,8 +158,8 @@ pub fn split_button(
     let ink = paint(
         &main,
         CornerRadius {
-            nw: 7,
-            sw: 7,
+            nw: theme::RADIUS_CONTROL,
+            sw: theme::RADIUS_CONTROL,
             ne: 0,
             se: 0,
         },
@@ -164,8 +171,8 @@ pub fn split_button(
         CornerRadius {
             nw: 0,
             sw: 0,
-            ne: 7,
-            se: 7,
+            ne: theme::RADIUS_CONTROL,
+            se: theme::RADIUS_CONTROL,
         },
     );
     icons::paint(
@@ -204,13 +211,13 @@ pub fn icon_button(
     outlined: bool,
     enabled: bool,
 ) -> Response {
-    let p = theme::palette(ui.ctx());
+    let p = theme::palette_in(ui);
     let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
     };
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(30.0), sense);
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(theme::CONTROL_HEIGHT), sense);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
     let hovered = response.hovered() && enabled;
     if ui.is_rect_visible(rect) {
@@ -224,8 +231,13 @@ pub fn icon_button(
         } else {
             Color32::TRANSPARENT
         };
-        ui.painter()
-            .rect(rect, 7, fill, Stroke::new(1.0, border), StrokeKind::Inside);
+        ui.painter().rect(
+            rect,
+            theme::RADIUS_CONTROL,
+            fill,
+            Stroke::new(2.0, border),
+            StrokeKind::Inside,
+        );
         let color = match (enabled, hovered) {
             (false, _) => p.text_muted.gamma_multiply(0.45),
             (true, true) => p.text,
@@ -233,7 +245,7 @@ pub fn icon_button(
         };
         icons::paint(
             ui.painter(),
-            Rect::from_center_size(rect.center(), Vec2::splat(14.0)),
+            Rect::from_center_size(rect.center(), Vec2::splat(16.0)),
             icon,
             color,
         );
@@ -241,15 +253,16 @@ pub fn icon_button(
     response.on_hover_text(label)
 }
 
-/// A pill-shaped switch between a few options. Returns the option clicked, if any.
+/// A switch between a few options; the chosen one is set in reverse (text-colored
+/// plate, background-colored text), like a lit sign. Returns the option clicked, if any.
 pub fn segmented<T: PartialEq + Copy>(
     ui: &mut Ui,
     current: T,
     options: &[(T, &str)],
     width: Option<f32>,
 ) -> Option<T> {
-    let p = theme::palette(ui.ctx());
-    let font = theme::medium(13.0);
+    let p = theme::palette_in(ui);
+    let font = theme::semibold(14.0);
     let widths: Vec<f32> = options
         .iter()
         .map(|(_, label)| {
@@ -257,30 +270,36 @@ pub fn segmented<T: PartialEq + Copy>(
                 .layout_no_wrap(label.to_string(), font.clone(), Color32::PLACEHOLDER)
                 .size()
                 .x
-                + 24.0
+                + 28.0
         })
         .collect();
-    let natural: f32 = widths.iter().sum::<f32>() + 4.0;
+    let natural: f32 = widths.iter().sum::<f32>() + 6.0;
     let total = width.unwrap_or(natural).max(natural);
-    let (outer, _) = ui.allocate_exact_size(vec2(total, 30.0), Sense::hover());
-    ui.painter().rect_filled(outer, 8, p.sunk);
+    let (outer, _) = ui.allocate_exact_size(vec2(total, theme::CONTROL_HEIGHT), Sense::hover());
+    ui.painter()
+        .rect_filled(outer, theme::RADIUS_CONTROL, p.sunk);
 
     let stretch = (total - natural) / options.len() as f32;
-    let mut x = outer.left() + 2.0;
+    let mut x = outer.left() + 3.0;
     let mut clicked = None;
     for ((value, label), w) in options.iter().zip(widths) {
-        let rect = Rect::from_min_size(egui::pos2(x, outer.top() + 2.0), vec2(w + stretch, 26.0));
+        let rect = Rect::from_min_size(
+            egui::pos2(x, outer.top() + 3.0),
+            vec2(w + stretch, theme::CONTROL_HEIGHT - 6.0),
+        );
         x += w + stretch;
         let id = ui.scope_id().with(("segment", *label));
         let response = ui.interact(rect, id, Sense::click());
         let active = *value == current;
         response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, active, *label));
         if active {
-            ui.painter().rect_filled(rect, 6, p.bg);
-            ui.painter()
-                .rect_stroke(rect, 6, Stroke::new(1.0, p.border), StrokeKind::Inside);
+            ui.painter().rect_filled(rect, 3, p.text);
+        } else if response.hovered() {
+            ui.painter().rect_filled(rect, 3, p.hover);
         }
-        let ink = if active || response.hovered() {
+        let ink = if active {
+            p.bg
+        } else if response.hovered() {
             p.text
         } else {
             p.text_muted
@@ -325,13 +344,28 @@ pub fn paint_meter(
 
 /// A small colored square, used to mark file types.
 pub fn swatch(ui: &mut Ui, color: Color32) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
     ui.painter().rect_filled(rect, 2, color);
+}
+
+/// A bin plate: a square in a bin's color with its number (01 to 08) stenciled on it, so
+/// a category never depends on color alone. `bin` counts from 0; `fill` may be a softened
+/// shade of the bin's color.
+pub fn paint_plate(painter: &egui::Painter, rect: Rect, bin: usize, fill: Color32, p: &Palette) {
+    painter.rect_filled(rect, 3, fill);
+    let size = (rect.height() * 0.62).round().max(9.0);
+    painter.text(
+        rect.center() + vec2(0.0, 0.5),
+        Align2::CENTER_CENTER,
+        format!("{:02}", bin + 1),
+        theme::condensed(size),
+        p.ink_on(fill),
+    );
 }
 
 /// Text that acts like a link.
 pub fn link(ui: &mut Ui, text: &str, size: f32) -> Response {
-    let p = theme::palette(ui.ctx());
+    let p = theme::palette_in(ui);
     let response = ui.add(
         egui::Label::new(
             egui::RichText::new(text)
@@ -373,8 +407,8 @@ pub fn segmented_small<T: PartialEq + Copy>(
     current: T,
     options: &[(T, &str)],
 ) -> Option<T> {
-    let p = theme::palette(ui.ctx());
-    let font = theme::regular(12.0);
+    let p = theme::palette_in(ui);
+    let font = theme::medium(13.0);
     let widths: Vec<f32> = options
         .iter()
         .map(|(_, label)| {
@@ -386,12 +420,13 @@ pub fn segmented_small<T: PartialEq + Copy>(
         })
         .collect();
     let (outer, _) =
-        ui.allocate_exact_size(vec2(widths.iter().sum::<f32>() + 4.0, 26.0), Sense::hover());
-    ui.painter().rect_filled(outer, 7, p.sunk);
+        ui.allocate_exact_size(vec2(widths.iter().sum::<f32>() + 4.0, 28.0), Sense::hover());
+    ui.painter()
+        .rect_filled(outer, theme::RADIUS_CONTROL, p.sunk);
     let mut x = outer.left() + 2.0;
     let mut clicked = None;
     for ((value, label), w) in options.iter().zip(widths) {
-        let rect = Rect::from_min_size(egui::pos2(x, outer.top() + 2.0), vec2(w, 22.0));
+        let rect = Rect::from_min_size(egui::pos2(x, outer.top() + 2.0), vec2(w, 24.0));
         x += w;
         let response = ui.interact(
             rect,
@@ -401,9 +436,11 @@ pub fn segmented_small<T: PartialEq + Copy>(
         let active = *value == current;
         response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, active, *label));
         if active {
-            ui.painter().rect_filled(rect, 5, p.bg);
+            ui.painter().rect_filled(rect, 3, p.text);
         }
-        let ink = if active || response.hovered() {
+        let ink = if active {
+            p.bg
+        } else if response.hovered() {
             p.text
         } else {
             p.text_muted

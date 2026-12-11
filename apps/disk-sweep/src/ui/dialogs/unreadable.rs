@@ -24,7 +24,7 @@ pub fn unreadable(ctx: &egui::Context, tree: Option<&Tree>, actions: &mut Vec<Ac
             ui.label(RichText::new(intro).color(p.text_muted));
             egui::Frame::new()
                 .stroke(Stroke::new(1.0, p.border))
-                .corner_radius(8)
+                .corner_radius(theme::RADIUS_PANEL)
                 .inner_margin(Margin::symmetric(12, 8))
                 .show(ui, |ui| {
                     egui::ScrollArea::vertical()

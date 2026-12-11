@@ -30,7 +30,38 @@ impl ThemeId {
             ThemeId::Dark => &DARK,
         }
     }
+
+    /// The palette for things drawn on the shell (the top bar, the cleanup bar).
+    pub fn shell_palette(self) -> &'static Palette {
+        match self {
+            ThemeId::Light => &LIGHT_SHELL,
+            ThemeId::Dark => &DARK_SHELL,
+        }
+    }
 }
+
+/// `p` as seen on its shell: the shell is the background, shell text the text, and the
+/// accent is the lighter blue that reads on dark slate.
+const fn on_shell(p: Palette) -> Palette {
+    Palette {
+        bg: p.shell,
+        sidebar: p.shell,
+        sunk: p.shell_raised,
+        border: p.shell_border,
+        border_strong: p.shell_border,
+        text: p.shell_text,
+        text_muted: p.shell_muted,
+        text_faint: p.shell_muted,
+        accent: hex(0x6f9cf0),
+        accent_text: hex(0x0b100e),
+        selection: p.shell_raised,
+        hover: alpha(0xffffff, 0.08),
+        ..p
+    }
+}
+
+const LIGHT_SHELL: Palette = on_shell(LIGHT);
+const DARK_SHELL: Palette = on_shell(DARK);
 
 /// The bin colors, one per category, numbered 01 to 08 on their plates. An app decides
 /// which category takes which bin (Disk Sweep: video, code, archives, apps, images,
@@ -130,9 +161,10 @@ mod tests {
 
     #[test]
     fn every_theme_keeps_text_readable() {
-        for id in ThemeId::ALL {
-            let p = id.palette();
-            let name = id.name();
+        for (p, name) in ThemeId::ALL
+            .into_iter()
+            .flat_map(|id| [(id.palette(), id.name()), (id.shell_palette(), "shell")])
+        {
             assert!(contrast(p.text, p.bg) >= 7.0, "{name}: text");
             assert!(contrast(p.text_muted, p.bg) >= 4.5, "{name}: muted text");
             assert!(
@@ -157,6 +189,10 @@ mod tests {
                 "{name}: muted shell text"
             );
             assert!(contrast(p.caution, p.warning_bg) >= 4.5, "{name}: warnings");
+            assert!(
+                contrast(p.accent, p.bg) >= 3.0,
+                "{name}: accent on the background"
+            );
         }
     }
 

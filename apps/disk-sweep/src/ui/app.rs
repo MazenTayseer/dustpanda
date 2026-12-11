@@ -24,11 +24,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Height of the bar at the top of the window.
-const TOOLBAR_HEIGHT: f32 = 52.0;
+const TOOLBAR_HEIGHT: f32 = 56.0;
 /// The list and the map sit in rounded panels on the window background:
 /// this much space around and between them.
 const PANEL_GAP: i8 = 8;
-const PANEL_RADIUS: u8 = 10;
 /// macOS: how far in the first window button sits, once moved down into the top bar.
 const WINDOW_BUTTONS_LEFT: f64 = 17.0;
 /// macOS draws the window buttons over the top-left corner of the page.
@@ -186,18 +185,23 @@ impl eframe::App for App {
             buttons.place(TOOLBAR_HEIGHT as f64, WINDOW_BUTTONS_LEFT);
         }
 
+        // The top bar and the cleanup bar are the shell: dark slate in both themes.
         egui::Panel::top("toolbar")
             .exact_size(TOOLBAR_HEIGHT)
-            .show_separator_line(new_scan.is_some())
-            .frame(Frame::new().fill(backdrop))
+            .show_separator_line(false)
+            .frame(Frame::new().fill(p.shell))
             .show(ui, |ui| {
+                theme::shell(ui);
                 window_drag_area(ui);
                 let left = if MAC && !fullscreen { 84.0 } else { 12.0 };
                 ui.horizontal_centered(|ui| {
                     ui.add_space(left);
                     if let Some(status) = &new_scan {
-                        ui.label(RichText::new("Scanning").color(p.text_muted));
-                        ui.label(RichText::new(file_name(&status.path)).font(theme::medium(13.0)));
+                        let shell = theme::palette_in(ui);
+                        ui.label(RichText::new("Scanning").color(shell.text_muted));
+                        ui.label(
+                            RichText::new(file_name(&status.path)).font(theme::semibold(15.0)),
+                        );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.add_space(16.0);
                             if widgets::button(ui, "Cancel", Kind::Normal, true).clicked() {
@@ -233,10 +237,11 @@ impl eframe::App for App {
 
         if let (Some(tree), None) = (self.session.tree(), &new_scan) {
             egui::Panel::bottom("cleanup")
-                .exact_size(60.0)
+                .exact_size(64.0)
                 .show_separator_line(false)
-                .frame(Frame::new().fill(p.sidebar))
+                .frame(Frame::new().fill(p.shell))
                 .show(ui, |ui| {
+                    theme::shell(ui);
                     cleanup::tray(ui, tree, &self.collector, scanning, &mut actions)
                 });
         }
@@ -599,12 +604,12 @@ impl App {
         ctx.request_repaint_after(Duration::from_millis(200));
         let p = theme::palette(ctx);
         egui::Area::new(egui::Id::unique("toast"))
-            .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -76.0])
+            .anchor(egui::Align2::CENTER_BOTTOM, [0.0, -88.0])
             .order(egui::Order::Tooltip)
             .show(ctx, |ui| {
                 Frame::new()
                     .fill(p.text)
-                    .corner_radius(255)
+                    .corner_radius(theme::RADIUS_CONTROL)
                     .inner_margin(Margin::symmetric(16, 8))
                     .show(ui, |ui| {
                         ui.label(RichText::new(message).font(theme::medium(12.0)).color(p.bg));
@@ -650,7 +655,7 @@ fn rounded_panel(ui: &mut Ui, p: &Palette, margin: Margin, add_contents: impl Fn
     Frame::new()
         .fill(p.bg)
         .stroke(Stroke::new(1.0, p.border))
-        .corner_radius(PANEL_RADIUS)
+        .corner_radius(theme::RADIUS_PANEL)
         .inner_margin(margin)
         .show(ui, |ui| {
             ui.set_min_size(ui.available_size());

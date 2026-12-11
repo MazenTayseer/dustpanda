@@ -20,7 +20,7 @@ pub fn settings(
     let p = theme::palette(ctx);
     let frame = Frame::new()
         .fill(p.bg)
-        .corner_radius(16)
+        .corner_radius(theme::RADIUS_DIALOG)
         .inner_margin(0)
         .shadow(ctx.global_style().visuals.window_shadow);
     let modal = egui::Modal::new(egui::Id::unique("settings"))
@@ -127,7 +127,7 @@ fn card(ui: &mut Ui, id: ThemeId, selected: bool, width: f32) -> egui::Response 
     } else {
         Stroke::new(1.0, chrome.border)
     };
-    painter.rect_stroke(preview, 10, ring, StrokeKind::Outside);
+    painter.rect_stroke(preview, theme::RADIUS_PANEL, ring, StrokeKind::Outside);
     painter.text(
         pos2(rect.left() + 2.0, preview.bottom() + 17.0),
         egui::Align2::LEFT_CENTER,
@@ -144,19 +144,29 @@ fn card(ui: &mut Ui, id: ThemeId, selected: bool, width: f32) -> egui::Response 
 
 /// A tiny window in a theme's colors: the top bar, the folder list and a treemap.
 fn miniature(painter: &egui::Painter, r: Rect, p: &Palette) {
-    painter.rect_filled(r, 10, p.bg);
-    // The top bar: where you are on the left, the scan button on the right, a line under it.
+    painter.rect_filled(r, theme::RADIUS_PANEL, p.bg);
+    // The top bar, on the shell: where you are on the left, the scan button on the right.
+    let radius = theme::RADIUS_PANEL;
+    painter.rect_filled(
+        Rect::from_min_size(r.min, vec2(r.width(), 18.0)),
+        egui::CornerRadius {
+            nw: radius,
+            ne: radius,
+            sw: 0,
+            se: 0,
+        },
+        p.shell,
+    );
     painter.rect_filled(
         Rect::from_min_size(r.min + vec2(8.0, 8.0), vec2(26.0, 3.0)),
         2,
-        p.border_strong,
+        p.shell_muted,
     );
     painter.rect_filled(
         Rect::from_min_size(pos2(r.right() - 26.0, r.top() + 6.0), vec2(18.0, 7.0)),
         2,
-        p.text,
+        p.shell_text,
     );
-    painter.hline(r.x_range(), r.top() + 18.5, Stroke::new(1.0, p.border));
 
     // The folder list: a few rows, the second one selected.
     for (i, width) in [24.0, 20.0, 16.0, 22.0, 14.0].into_iter().enumerate() {

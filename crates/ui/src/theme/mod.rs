@@ -131,9 +131,53 @@ pub fn active(ctx: &egui::Context) -> ThemeId {
     ctx.data(|d| d.get_temp(active_key())).unwrap_or_default()
 }
 
-/// The palette showing now.
+/// The palette showing now, for the work area. Inside the shell use `palette_in`.
 pub fn palette(ctx: &egui::Context) -> &'static Palette {
     active(ctx).palette()
+}
+
+fn shell_key() -> egui::Id {
+    egui::Id::unique("cleaning-kits-shell")
+}
+
+/// Marks `ui` as part of the shell (the dark top bar, the cleanup bar) for this frame:
+/// call it first thing in the panel. Text in it takes the shell's colors, and widgets
+/// drawn in it pick the shell palette through `palette_in`.
+pub fn shell(ui: &mut egui::Ui) {
+    let frame = ui.ctx().cumulative_frame_nr();
+    let rect = ui.max_rect();
+    ui.ctx().data_mut(|d| {
+        let (marked_in, rects) = d.get_temp_mut_or_default::<(u64, Vec<egui::Rect>)>(shell_key());
+        if *marked_in != frame {
+            *marked_in = frame;
+            rects.clear();
+        }
+        rects.push(rect);
+    });
+    let p = active(ui.ctx()).shell_palette();
+    ui.visuals_mut().override_text_color = Some(p.text);
+}
+
+/// The palette for drawing in `ui`: the shell palette inside a panel marked with `shell`,
+/// the normal one everywhere else (popups and dialogs included, even over the shell).
+pub fn palette_in(ui: &egui::Ui) -> &'static Palette {
+    let id = active(ui.ctx());
+    if ui.layer_id().order != egui::Order::Background {
+        return id.palette();
+    }
+    let frame = ui.ctx().cumulative_frame_nr();
+    let at = ui.max_rect().center();
+    let on_shell = ui.ctx().data(|d| {
+        d.get_temp::<(u64, Vec<egui::Rect>)>(shell_key())
+            .is_some_and(|(marked_in, rects)| {
+                marked_in == frame && rects.iter().any(|r| r.contains(at))
+            })
+    });
+    if on_shell {
+        id.shell_palette()
+    } else {
+        id.palette()
+    }
 }
 
 /// Installs the fonts and the default theme (Light).

@@ -25,16 +25,16 @@ pub fn header(
     let p = theme::palette(ui.ctx());
     let folder = tree.node(view.zoom);
     let is_root = view.zoom == Tree::ROOT;
-    let (top, _) = ui.allocate_exact_size(vec2(ui.available_width(), 86.0), Sense::hover());
+    let (top, _) = ui.allocate_exact_size(vec2(ui.available_width(), 80.0), Sense::hover());
     let left = top.left() + 24.0;
     let right = top.right() - 24.0;
     let painter = ui.painter();
 
     // The folder's total, large, on the right.
     let (value, unit) = format::split_bytes(folder.size);
-    let unit = painter.layout_no_wrap(unit.to_string(), theme::regular(18.0), p.text_muted);
-    let value = painter.layout_no_wrap(value, theme::medium(40.0), p.text);
-    let baseline = top.top() + 70.0;
+    let unit = painter.layout_no_wrap(unit.to_string(), theme::semibold(20.0), p.text_muted);
+    let value = painter.layout_no_wrap(value, theme::bold(46.0), p.text);
+    let baseline = top.top() + 64.0;
     let unit_x = right - unit.size().x;
     let value_x = unit_x - 5.0 - value.size().x;
     painter.galley(
@@ -58,27 +58,35 @@ pub fn header(
     } else {
         tree.name(view.zoom)
     };
-    let name = widgets::text_line(
-        painter,
-        name,
-        theme::semibold(20.0),
-        p.text,
-        value_x - left - 24.0,
-    );
-    painter.galley(pos2(left, top.top() + 22.0), name, p.text);
+    // The disk's gauge sits between the name and the total when there is room for it.
+    let gauge = volume.and_then(|v| {
+        let width = 280.0;
+        let x = value_x - 48.0 - width;
+        (x > left + 300.0 && v.total_bytes > 0).then(|| {
+            (
+                v,
+                Rect::from_min_size(pos2(x, top.top() + 26.0), vec2(width, 14.0)),
+            )
+        })
+    });
+    let name_max = gauge.map_or(value_x, |(_, r)| r.left()) - left - 24.0;
+    let name = widgets::text_line(painter, name, theme::bold(26.0), p.text, name_max);
+    painter.galley(pos2(left, top.top() + 12.0), name, p.text);
     let mut meta = format::plural(folder.file_count, "file");
-    // What is left on the disk, so cleaning up shows its effect.
-    if let Some(volume) = volume {
+    // What is left on the disk, so cleaning up shows its effect: in the gauge, or here.
+    if let Some((volume, bar)) = gauge {
+        paint_gauge(painter, bar, volume, p);
+    } else if let Some(volume) = volume {
         meta += &format!(" · {} free", format::bytes(volume.available_bytes));
         if whole_disk.is_none() {
             meta += &format!(" on {}", volume.name);
         }
     }
     let meta_rect = painter.text(
-        pos2(left, top.top() + 60.0),
+        pos2(left, top.top() + 56.0),
         Align2::LEFT_CENTER,
         meta,
-        theme::regular(13.0),
+        theme::regular(14.0),
         p.text_muted,
     );
     // The finer facts of the scan, for whoever wants them.
@@ -238,6 +246,42 @@ struct Segment {
 }
 
 /// The parts of the shown folder: its biggest folders, or its file types.
+/// The disk as a gauge: used space filled, free space hatched, with both figures below.
+fn paint_gauge(painter: &egui::Painter, bar: Rect, volume: &Volume, p: &Palette) {
+    let used = volume.total_bytes.saturating_sub(volume.available_bytes);
+    let fraction = used as f32 / volume.total_bytes as f32;
+    painter.rect_filled(bar, 3, p.sunk);
+    let free = Rect::from_x_y_ranges(
+        bar.left() + bar.width() * fraction..=bar.right(),
+        bar.y_range(),
+    );
+    let hatch = painter.with_clip_rect(free.intersect(painter.clip_rect()));
+    let mut x = free.left() - bar.height();
+    while x < free.right() {
+        hatch.line_segment(
+            [pos2(x, bar.bottom()), pos2(x + bar.height(), bar.top())],
+            egui::Stroke::new(1.0, p.tm_stripe),
+        );
+        x += 6.0;
+    }
+    let filled = Rect::from_x_y_ranges(bar.left()..=free.left(), bar.y_range());
+    painter.rect_filled(filled, 3, p.text);
+    painter.text(
+        pos2(bar.left(), bar.bottom() + 12.0),
+        Align2::LEFT_CENTER,
+        format!("{} · {} used", volume.name, format::bytes(used)),
+        theme::regular(12.0),
+        p.text_muted,
+    );
+    painter.text(
+        pos2(bar.right(), bar.bottom() + 12.0),
+        Align2::RIGHT_CENTER,
+        format!("{} free", format::bytes(volume.available_bytes)),
+        theme::semibold(12.0),
+        p.text,
+    );
+}
+
 fn segments(tree: &Tree, view: &mut View, version: u64, p: &'static Palette) -> Vec<Segment> {
     // Both lists come largest first.
     let parts: Vec<Segment> = if view.color_by == ColorBy::Type {
