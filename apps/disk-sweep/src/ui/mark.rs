@@ -10,20 +10,20 @@ pub fn paint_mark(painter: &egui::Painter, rect: Rect) {
     const SWEEP: f32 = 250.0;
     /// (from, to, color) per ring, in the order the app colors folders, biggest first.
     const INNER: [(f32, f32, u32); 5] = [
-        (0.0, 140.0, 0x2c6bc9),
-        (140.0, 215.0, 0x2e8b4e),
+        (0.0, 140.0, 0x2668c0),
+        (140.0, 215.0, 0x2a7f46),
         (215.0, 280.0, 0xf2c12e),
         (280.0, 325.0, 0x925f2d),
-        (325.0, 360.0, 0x8a6cba),
+        (325.0, 360.0, 0x7b5ea7),
     ];
     const OUTER: [(f32, f32, u32); 7] = [
-        (0.0, 80.0, 0x2c6bc9),
-        (80.0, 140.0, 0x2c6bc9),
-        (140.0, 190.0, 0x2e8b4e),
-        (190.0, 215.0, 0x2e8b4e),
+        (0.0, 80.0, 0x2668c0),
+        (80.0, 140.0, 0x2668c0),
+        (140.0, 190.0, 0x2a7f46),
+        (190.0, 215.0, 0x2a7f46),
         (215.0, 262.0, 0xf2c12e),
         (280.0, 310.0, 0x925f2d),
-        (325.0, 345.0, 0x8a6cba),
+        (325.0, 345.0, 0x7b5ea7),
     ];
     let rgb = |v: u32| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
     let (disk, unscanned, light) = (rgb(0x17211d), rgb(0x33443d), rgb(0xe8edea));
