@@ -15,6 +15,16 @@ pub struct EntryInfo {
     pub inode: u64,
     /// How many folder entries point at this same file (more than 1 = hard links).
     pub link_count: u64,
+    /// When it was last changed, in seconds since 1970 (0 when unknown).
+    pub modified: u64,
+}
+
+/// `meta`'s modification time in seconds since 1970, or 0 when the system has none.
+fn modified_secs(meta: &Metadata) -> u64 {
+    meta.modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs())
 }
 
 #[cfg(unix)]
@@ -26,6 +36,7 @@ pub fn entry_info(meta: &Metadata) -> EntryInfo {
         device: meta.dev(),
         inode: meta.ino(),
         link_count: meta.nlink(),
+        modified: modified_secs(meta),
     }
 }
 
@@ -40,6 +51,7 @@ pub fn entry_info(meta: &Metadata) -> EntryInfo {
         device: 0,
         inode: 0,
         link_count: 1,
+        modified: modified_secs(meta),
     }
 }
 

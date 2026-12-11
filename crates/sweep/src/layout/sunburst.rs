@@ -151,6 +151,7 @@ mod tests {
             kind,
             size,
             file_count: 1,
+            modified: 0,
             flags: Flags::default(),
             children,
         }

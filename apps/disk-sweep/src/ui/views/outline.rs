@@ -129,6 +129,7 @@ mod tests {
             kind: NodeKind::File,
             size,
             file_count: 1,
+            modified: 0,
             flags: Flags::default(),
             children: vec![],
         }
@@ -140,6 +141,7 @@ mod tests {
             kind: NodeKind::Dir,
             size: children.iter().map(|c| c.size).sum(),
             file_count: children.iter().map(|c| c.file_count).sum(),
+            modified: 0,
             flags: Flags::default(),
             children,
         }

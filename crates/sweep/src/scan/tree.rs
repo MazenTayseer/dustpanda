@@ -45,6 +45,9 @@ pub struct Node {
     pub size: u64,
     /// Number of files inside (1 for a file, 0 for an empty folder).
     pub file_count: u64,
+    /// When it was last changed (its own date, not its contents'), in seconds since
+    /// 1970; 0 when unknown.
+    pub modified: u64,
     pub kind: NodeKind,
     pub file_type: FileType,
     pub flags: Flags,
@@ -93,6 +96,7 @@ impl Tree {
             kind,
             size,
             file_count,
+            modified,
             flags,
             mut children,
         } = entry;
@@ -106,6 +110,7 @@ impl Tree {
             children: Vec::new(),
             size,
             file_count,
+            modified,
             kind,
             file_type,
             flags,
@@ -247,6 +252,7 @@ impl Tree {
         let ScannedEntry {
             size,
             file_count,
+            modified,
             flags,
             mut children,
             ..
@@ -260,6 +266,7 @@ impl Tree {
         node.children = child_ids;
         node.size = size;
         node.file_count = file_count;
+        node.modified = modified;
         node.flags = flags;
 
         if let Some(parent) = self.node(id).parent {
@@ -299,6 +306,7 @@ mod tests {
             kind: NodeKind::File,
             size,
             file_count: 1,
+            modified: 0,
             flags: Flags::default(),
             children: Vec::new(),
         }
@@ -310,6 +318,7 @@ mod tests {
             kind: NodeKind::Dir,
             size: children.iter().map(|c| c.size).sum(),
             file_count: children.iter().map(|c| c.file_count).sum(),
+            modified: 0,
             flags: Flags::default(),
             children,
         }

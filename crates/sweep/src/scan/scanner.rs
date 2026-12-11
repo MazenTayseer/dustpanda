@@ -31,6 +31,8 @@ pub struct ScannedEntry {
     /// Bytes on disk, including everything inside (for folders).
     pub size: u64,
     pub file_count: u64,
+    /// When it was last changed, in seconds since 1970 (0 when unknown).
+    pub modified: u64,
     pub flags: Flags,
     pub children: Vec<ScannedEntry>,
 }
@@ -119,6 +121,7 @@ pub fn scan(
         kind: NodeKind::Dir,
         size: info.allocated,
         file_count: 0,
+        modified: info.modified,
         flags: Flags::default(),
         children: Vec::new(),
     };
@@ -227,6 +230,7 @@ impl Scanner<'_> {
             kind,
             size: info.allocated,
             file_count: if kind == NodeKind::Dir { 0 } else { 1 },
+            modified: info.modified,
             flags: Flags::default(),
             children: Vec::new(),
         };
