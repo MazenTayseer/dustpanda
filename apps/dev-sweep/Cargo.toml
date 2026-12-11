@@ -1,0 +1,16 @@
+[package]
+name = "devsweep"
+version = "0.1.0"
+description = "Finds the folders developer tools rebuild on their own, and clears the ones you choose"
+authors = ["The Tidybara contributors"]
+edition.workspace = true
+
+[dependencies]
+kit.workspace = true
+eframe.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
+
+# The release profile is in the workspace Cargo.toml (profiles only work there).
