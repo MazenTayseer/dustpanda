@@ -1,0 +1,982 @@
+//! The app state, the screen layout, and what each action does.
+
+mod removing;
+
+use super::{header, list, opened, shelves};
+use crate::find::{self, Domain, Kind as PieceKind, Places};
+use crate::gather::Search;
+use crate::inventory::{Entry, Inventory, Tab};
+use crate::system;
+use eframe::egui::{self, Align, Frame, Layout, Margin, RichText, Ui};
+use flows::{Collector, Review};
+use kit::format;
+use kit::frame::{self, PANEL_GAP};
+use kit::theme::{self, Palette, ThemeId};
+use kit::widgets::icons::Icon;
+use kit::widgets::{self, Kind};
+use kit::window_buttons::WindowButtons;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use sweep::scan::NodeId;
+use sweep::system::platform;
+use sweep::system::removal::Removal;
+
+/// What is selected: an app (by its anchor) or one of its pieces.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Selected {
+    App(NodeId),
+    Piece(NodeId),
+}
+
+pub enum Action {
+    /// Look through the apps again.
+    Refresh,
+    ChooseApp,
+    Select(Selected),
+    ToggleExpand(NodeId),
+    /// Take an app apart in the map, or go back to all of them.
+    Open(Option<NodeId>),
+    Back,
+    Forward,
+    SetTab(Tab),
+    SetSearch(String),
+    /// Gather or take back an app.
+    ToggleCleanup(NodeId),
+    /// Leave a piece out of its app's removal, or put it back in.
+    ToggleLeftOut(NodeId),
+    Reveal(NodeId),
+    CopyPath(NodeId),
+    Quit(NodeId),
+    AskToRemove(Vec<NodeId>),
+    RemoveFromCleanup(NodeId),
+    Remove(Vec<NodeId>, Removal),
+    CancelRemoval,
+    ShowSettings,
+    SetTheme(ThemeId),
+    ShowFullDiskAccess,
+    OpenFullDiskAccessSettings,
+    CloseDialog,
+    DismissError,
+}
+
+/// What the shared parts (`flows`) report, as Leftovers actions.
+impl From<flows::Event> for Action {
+    fn from(event: flows::Event) -> Self {
+        use flows::Event;
+        match event {
+            Event::Review(ids) => Action::AskToRemove(ids),
+            Event::Select(id) => Action::Select(Selected::App(id)),
+            Event::RemoveFromCleanup(id) => Action::RemoveFromCleanup(id),
+            Event::Remove(ids, how) => Action::Remove(ids, how),
+            Event::CancelRemoval => Action::CancelRemoval,
+            Event::SetTheme(id) => Action::SetTheme(id),
+            Event::ShowFullDiskAccess => Action::ShowFullDiskAccess,
+            Event::OpenFullDiskAccessSettings => Action::OpenFullDiskAccessSettings,
+            Event::CloseDialog => Action::CloseDialog,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dialog {
+    Settings,
+    FullDiskAccess,
+}
+
+/// What is kept between runs.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct Settings {
+    theme_id: ThemeId,
+}
+
+/// How the apps are shown, and what is selected and open.
+#[derive(Default)]
+pub struct View {
+    pub tab: Tab,
+    pub selected: Option<Selected>,
+    /// Apps whose pieces show under them in the list.
+    pub expanded: HashSet<NodeId>,
+    /// The app taken apart in the map; every app when none.
+    pub opened: Option<NodeId>,
+    /// The app Back left, for Forward.
+    pub forward: Option<NodeId>,
+    pub search: String,
+}
+
+/// What the screens read each frame.
+#[derive(Clone, Copy)]
+pub struct Shown<'a> {
+    pub inventory: &'a Inventory,
+    pub view: &'a View,
+    pub collected: &'a HashSet<NodeId>,
+    pub left_out: &'a HashSet<NodeId>,
+    pub running: &'a [PathBuf],
+    pub palette: &'static Palette,
+    pub now: u64,
+    pub home: Option<&'a Path>,
+    pub full_disk_access: Option<bool>,
+}
+
+impl<'a> Shown<'a> {
+    /// The apps of the list shown, in order: oldest first, those matching the search.
+    pub fn apps(&self) -> Vec<&'a Entry> {
+        let search = self.view.search.trim().to_lowercase();
+        let mut apps: Vec<&Entry> = self
+            .inventory
+            .list(self.view.tab)
+            .iter()
+            .filter(|e| search.is_empty() || e.name.to_lowercase().contains(&search))
+            .filter(|e| e.anchor().is_some())
+            .collect();
+        apps.sort_by_key(|e| match e.last_used {
+            0 => u64::MAX,
+            t => t,
+        });
+        apps
+    }
+
+    /// The app `anchor` stands for.
+    pub fn app(&self, anchor: NodeId) -> Option<&'a Entry> {
+        self.inventory
+            .find(anchor)
+            .map(|at| self.inventory.entry(at))
+    }
+
+    /// The app a piece belongs to.
+    pub fn owner(&self, piece: NodeId) -> Option<&'a Entry> {
+        self.inventory
+            .owner(piece)
+            .map(|at| self.inventory.entry(at))
+    }
+
+    /// The app taken apart in the map.
+    pub fn opened(&self) -> Option<&'a Entry> {
+        self.view.opened.and_then(|id| self.app(id))
+    }
+
+    pub fn is_removed(&self, entry: &Entry) -> bool {
+        entry.bundle().is_none()
+    }
+
+    /// Its age step: how long since it was opened (a removed app: since its files changed).
+    pub fn age_step(&self, entry: &Entry) -> usize {
+        match entry.last_used {
+            0 => 5,
+            t => theme::age_step(self.now.saturating_sub(t)),
+        }
+    }
+
+    /// The app's color in the charts: how long it has gone unopened.
+    pub fn color(&self, entry: &Entry) -> egui::Color32 {
+        match entry.last_used {
+            0 => self.palette.border_strong,
+            _ => self.palette.age[self.age_step(entry)],
+        }
+    }
+
+    /// What removing the app frees: everything but the pieces left out.
+    pub fn size(&self, entry: &Entry) -> u64 {
+        let tree = &self.inventory.tree;
+        entry
+            .to_remove(self.left_out)
+            .iter()
+            .map(|p| tree.node(p.id).size)
+            .sum()
+    }
+
+    /// Whether a program inside the app is running.
+    pub fn is_running(&self, entry: &Entry) -> bool {
+        entry
+            .bundle()
+            .is_some_and(|b| system::is_running(&self.inventory.tree.path(b), self.running))
+    }
+
+    /// `path` with the home folder shown as "~".
+    pub fn short_path(&self, path: &Path) -> String {
+        match self.home.and_then(|home| path.strip_prefix(home).ok()) {
+            Some(rest) => format!("~/{}", rest.display()),
+            None => path.display().to_string(),
+        }
+    }
+
+    /// Where a piece is: the folder it is in ("~/Library/Caches").
+    pub fn piece_folder(&self, id: NodeId) -> String {
+        let path = self.inventory.tree.path(id);
+        path.parent()
+            .map(|p| self.short_path(p))
+            .unwrap_or_default()
+    }
+
+    /// "/Applications/Docker.app and 8 places in your Library", or for a removed app
+    /// "5 places in your Library".
+    pub fn place_line(&self, entry: &Entry) -> String {
+        let places = entry
+            .leftovers()
+            .iter()
+            .filter(|p| !self.left_out.contains(&p.id))
+            .count() as u64;
+        let library = format!("{} in your Library", format::plural(places, "place"));
+        match entry.bundle() {
+            Some(bundle) if places == 0 => self.inventory.tree.path(bundle).display().to_string(),
+            Some(bundle) => format!(
+                "{} and {library}",
+                self.inventory.tree.path(bundle).display()
+            ),
+            None => library,
+        }
+    }
+
+    /// "opened 8 months ago", "open now", "last used 2 years ago".
+    pub fn used_line(&self, entry: &Entry) -> String {
+        if self.is_running(entry) {
+            return "open now".into();
+        }
+        let verb = if self.is_removed(entry) {
+            "last used"
+        } else {
+            "opened"
+        };
+        match entry.last_used {
+            0 => format!("never {verb}"),
+            t if self.now.saturating_sub(t) < 86_400 => format!("{verb} today"),
+            t => format!("{verb} {}", format::ago(self.now.saturating_sub(t))),
+        }
+    }
+
+    /// How many of the app's chosen pieces are in /Library, where removing asks for a password.
+    pub fn needs_password(&self, entry: &Entry) -> usize {
+        entry
+            .to_remove(self.left_out)
+            .iter()
+            .filter(|p| p.domain == Domain::System)
+            .count()
+    }
+
+    /// What goes with the app, in a sentence: "Its container, caches and settings go
+    /// with it (16.9 GB)."
+    pub fn goes_with(&self, entry: &Entry) -> String {
+        let tree = &self.inventory.tree;
+        let pieces: Vec<_> = entry
+            .to_remove(self.left_out)
+            .into_iter()
+            .filter(|p| p.kind != PieceKind::App)
+            .collect();
+        if self.is_removed(entry) {
+            return "Left by an app you removed. Nothing on this Mac uses them now.".into();
+        }
+        if pieces.is_empty() {
+            return "It keeps nothing in your Library.".into();
+        }
+        let mut kinds: Vec<(PieceKind, u64)> = Vec::new();
+        for piece in &pieces {
+            let size = tree.node(piece.id).size;
+            match kinds.iter_mut().find(|(k, _)| *k == piece.kind) {
+                Some((_, total)) => *total += size,
+                None => kinds.push((piece.kind, size)),
+            }
+        }
+        kinds.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
+        let names: Vec<String> = kinds
+            .iter()
+            .take(3)
+            .map(|(k, _)| k.label().to_lowercase())
+            .collect();
+        let names = match names.as_slice() {
+            [one] => one.clone(),
+            [a, b] => format!("{a} and {b}"),
+            [a, b, c] if kinds.len() == 3 => format!("{a}, {b} and {c}"),
+            [a, b, _] => format!("{a}, {b} and more"),
+            _ => String::new(),
+        };
+        let total: u64 = pieces.iter().map(|p| tree.node(p.id).size).sum();
+        format!("Its {names} go with it ({}).", format::bytes(total))
+    }
+}
+
+/// How the shared Cleanup bar and review show an app: one item for the app and
+/// everything it keeps.
+impl flows::Marks for Shown<'_> {
+    fn color(&self, id: NodeId) -> Option<egui::Color32> {
+        self.app(id).map(|e| self.color(e))
+    }
+
+    fn name(&self, id: NodeId) -> Option<String> {
+        self.app(id).map(|e| e.name.clone())
+    }
+
+    fn size(&self, id: NodeId) -> Option<u64> {
+        self.app(id).map(|e| self.size(e))
+    }
+
+    fn place(&self, id: NodeId) -> Option<String> {
+        self.app(id).map(|e| self.place_line(e))
+    }
+
+    fn note(&self, id: NodeId) -> Option<String> {
+        self.app(id).map(|e| self.goes_with(e))
+    }
+
+    fn caution(&self, id: NodeId) -> Option<String> {
+        let entry = self.app(id)?;
+        if self.is_running(entry) {
+            return Some(format!(
+                "{} is open. Quit it first; its files are in use.",
+                entry.name
+            ));
+        }
+        match self.needs_password(entry) {
+            0 => None,
+            1 => Some("One item is in /Library and asks for your password".into()),
+            n => Some(format!(
+                "{n} items are in /Library and ask for your password"
+            )),
+        }
+    }
+
+    fn review_heading(&self, ids: &[NodeId]) -> Option<(String, String)> {
+        let title = match ids {
+            [id] => format!("Remove “{}”?", self.app(*id)?.name),
+            _ => format!("Remove {}?", format::plural(ids.len() as u64, "app")),
+        };
+        let blurb = "Each app goes with everything it keeps in your Library. Move them to the Trash to keep a way back, or delete them permanently to free the space right away.";
+        Some((title, blurb.into()))
+    }
+
+    fn review_count(&self, ids: &[NodeId]) -> Option<String> {
+        let places: usize = ids
+            .iter()
+            .filter_map(|&id| self.app(id))
+            .map(|e| e.to_remove(self.left_out).len())
+            .sum();
+        Some(format!(
+            "in {}, {}",
+            format::plural(ids.len() as u64, "app"),
+            format::plural(places as u64, "place")
+        ))
+    }
+}
+
+/// How items that need the password are removed.
+#[derive(Clone, Copy)]
+pub(super) struct AdminRemoval(pub fn(&[PathBuf], Removal, &Places) -> Result<(), String>);
+
+impl Default for AdminRemoval {
+    fn default() -> Self {
+        AdminRemoval(system::remove_as_admin)
+    }
+}
+
+#[derive(Default)]
+pub struct App {
+    pub(super) theme: ThemeId,
+    pub(super) inventory: Option<Inventory>,
+    search: Option<Search>,
+    pub(super) view: View,
+    collector: Collector,
+    /// Pieces left out of their app's removal.
+    left_out: HashSet<NodeId>,
+    review: Option<Review>,
+    dialog: Option<Dialog>,
+    /// A problem with an action.
+    pub(super) error: Option<String>,
+    toast: Option<(String, Instant)>,
+    /// The programs running, and when that was last checked.
+    pub(super) running: Vec<PathBuf>,
+    running_checked: Option<Instant>,
+    full_disk_access: Option<bool>,
+    disk_name: String,
+    /// An app to show once the search is done (given on the command line).
+    pending: Option<PathBuf>,
+    was_focused: bool,
+    window_buttons: Option<WindowButtons>,
+    /// Where to look instead of this computer (tests use a made-up one, without Spotlight
+    /// and with the running programs fixed).
+    pub(super) places: Option<Places>,
+    pub(super) made_up: bool,
+    /// Removes what needs the password (tests swap it for one that asks no one).
+    pub(super) remove_as_admin: AdminRemoval,
+}
+
+impl eframe::App for App {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        let settings = Settings {
+            theme_id: self.theme,
+        };
+        eframe::set_value(storage, eframe::APP_KEY, &settings);
+    }
+
+    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        self.update_state(&ctx);
+        let mut actions = Vec::new();
+        let p = theme::palette(&ctx);
+        let collected = self.collector.ids();
+        let home = self.places.as_ref().map(|pl| pl.home.clone());
+        let shown = self.inventory.as_ref().map(|inventory| Shown {
+            inventory,
+            view: &self.view,
+            collected: &collected,
+            left_out: &self.left_out,
+            running: &self.running,
+            palette: p,
+            now: now_secs(),
+            home: home.as_deref(),
+            full_disk_access: self.full_disk_access,
+        });
+        let searching = self.search.is_some();
+
+        frame::top_bar(ui, self.window_buttons.as_ref(), |ui, inset| {
+            ui.add_space(inset);
+            toolbar(ui, shown.as_ref(), searching, &self.disk_name, &mut actions);
+        });
+
+        if let Some(shown) = &shown {
+            frame::cleanup_bar(ui, |ui| {
+                let mut events = Vec::new();
+                flows::bar(
+                    ui,
+                    "Tick the apps you don't use, then move them to the Trash with everything they keep.",
+                    "app",
+                    &shown.inventory.tree,
+                    shown,
+                    &self.collector,
+                    searching,
+                    &mut events,
+                );
+                actions.extend(events.into_iter().map(Action::from));
+            });
+        }
+
+        egui::CentralPanel::default()
+            .frame(Frame::new().fill(p.ground))
+            .show(ui, |ui| {
+                if let Some(message) = &self.error {
+                    error_strip(ui, message, &mut actions);
+                }
+                egui::Panel::left("apps")
+                    .resizable(true)
+                    .default_size(330.0)
+                    .size_range(300.0..=(ui.available_width() - 520.0).max(300.0))
+                    .show_separator_line(false)
+                    .frame(Frame::new().inner_margin(Margin {
+                        left: PANEL_GAP,
+                        right: PANEL_GAP / 2,
+                        top: 0,
+                        bottom: PANEL_GAP,
+                    }))
+                    .show(ui, |ui| {
+                        frame::rounded_panel(ui, Margin::symmetric(0, 4), |ui| match &shown {
+                            Some(shown) => {
+                                egui::Panel::bottom("details")
+                                    .frame(Frame::new())
+                                    .show_separator_line(false)
+                                    .show(ui, |ui| list::details(ui, shown, &mut actions));
+                                list::list(ui, shown, &mut actions);
+                            }
+                            None => header::waiting_list(ui),
+                        });
+                    });
+                egui::CentralPanel::default()
+                    .frame(Frame::new().inner_margin(Margin {
+                        left: PANEL_GAP / 2,
+                        right: PANEL_GAP,
+                        top: 0,
+                        bottom: PANEL_GAP,
+                    }))
+                    .show(ui, |ui| match &shown {
+                        None => frame::rounded_panel(ui, Margin::same(16), |ui| {
+                            header::waiting(ui, self.search.as_ref().map(|s| s.started))
+                        }),
+                        Some(shown) => {
+                            ui.add_space(4.0);
+                            Frame::new()
+                                .inner_margin(Margin::symmetric(4, 0))
+                                .show(ui, |ui| header::header(ui, shown, &mut actions));
+                            ui.add_space(10.0);
+                            let margin = if shown.opened().is_some() { 16 } else { 8 };
+                            frame::rounded_panel(ui, Margin::same(margin), |ui| {
+                                if let Some(entry) = shown.opened() {
+                                    opened::opened(ui, shown, entry, &mut actions);
+                                } else if shown.apps().is_empty() {
+                                    header::nothing(ui, shown);
+                                } else {
+                                    shelves::shelves(ui, shown, &mut actions);
+                                }
+                            });
+                        }
+                    });
+            });
+
+        if let (Some(review), Some(shown)) = (&mut self.review, &shown) {
+            let mut events = Vec::new();
+            flows::review(&ctx, &shown.inventory.tree, shown, review, &mut events);
+            actions.extend(events.into_iter().map(Action::from));
+        }
+        if let Some(dialog) = self.dialog {
+            let mut events = Vec::new();
+            match dialog {
+                Dialog::Settings => flows::dialogs::settings(
+                    &ctx,
+                    "Leftovers",
+                    "Colors and type for the whole app, including the map.",
+                    self.theme,
+                    self.full_disk_access,
+                    &mut events,
+                ),
+                Dialog::FullDiskAccess => {
+                    flows::dialogs::full_disk_access(&ctx, "Leftovers", &mut events)
+                }
+            }
+            actions.extend(events.into_iter().map(Action::from));
+        }
+        if let Some((message, since)) = &self.toast
+            && !flows::toast(&ctx, message, *since)
+        {
+            self.toast = None;
+        }
+        for action in actions {
+            self.apply(&ctx, action);
+        }
+    }
+}
+
+impl App {
+    /// The app as it was left; starts looking through the apps right away.
+    pub fn new(cc: &eframe::CreationContext<'_>, chosen: Option<PathBuf>) -> Self {
+        let settings: Settings = cc
+            .storage
+            .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
+            .unwrap_or_default();
+        theme::apply(&cc.egui_ctx, settings.theme_id);
+        let mut app = App {
+            theme: settings.theme_id,
+            window_buttons: WindowButtons::new(cc),
+            places: Places::here(),
+            pending: chosen,
+            ..App::default()
+        };
+        app.refresh();
+        app
+    }
+
+    /// Starts looking through the apps (again).
+    pub(super) fn refresh(&mut self) {
+        let Some(places) = self.places.clone() else {
+            self.error = Some("Leftovers couldn't find your home folder.".into());
+            return;
+        };
+        self.full_disk_access = platform::full_disk_access();
+        self.disk_name = sweep::system::volumes::list()
+            .into_iter()
+            .find(|v| v.mount_point == "/")
+            .map_or_else(|| "Macintosh HD".to_string(), |v| v.name);
+        self.search = Some(Search::start(places, !self.made_up));
+    }
+
+    /// Waits for the search to finish (tests).
+    #[cfg(test)]
+    pub(super) fn wait_for_search(&mut self) {
+        let started = Instant::now();
+        while self.search.is_some() && started.elapsed() < Duration::from_secs(20) {
+            self.take_search();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Picks up a finished search: a fresh start, nothing gathered or selected.
+    fn take_search(&mut self) {
+        let Some(inventory) = self.search.as_ref().and_then(Search::poll) else {
+            return;
+        };
+        self.search = None;
+        self.inventory = Some(inventory);
+        self.collector.clear();
+        self.left_out.clear();
+        self.review = None;
+        let tab = self.view.tab;
+        let search = std::mem::take(&mut self.view.search);
+        self.view = View {
+            tab,
+            search,
+            ..View::default()
+        };
+        if let Some(path) = self.pending.take() {
+            self.show_app(path);
+        }
+    }
+
+    /// Things to do every frame before drawing: pick up the search, check what runs, shortcuts.
+    fn update_state(&mut self, ctx: &egui::Context) {
+        if self.search.is_some() {
+            self.take_search();
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
+        if focused && !self.was_focused && !self.made_up {
+            self.full_disk_access = platform::full_disk_access();
+        }
+        self.was_focused = focused;
+        // Which apps are open, every couple of seconds.
+        let due = self
+            .running_checked
+            .is_none_or(|t| t.elapsed() > Duration::from_secs(2));
+        if due && !self.made_up && self.inventory.is_some() {
+            self.running = system::running_programs();
+            self.running_checked = Some(Instant::now());
+        }
+        if !self.made_up {
+            ctx.request_repaint_after(Duration::from_secs(2));
+        }
+
+        // Dropping an app onto the window shows it.
+        let dropped = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .first()
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| !p.as_os_str().is_empty())
+        });
+        if let Some(path) = dropped {
+            self.show_app(path);
+        }
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
+            self.dialog = Some(Dialog::Settings);
+        }
+        let quiet = self.review.is_none() && self.dialog.is_none();
+        if quiet
+            && self.view.opened.is_some()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.go_back();
+        }
+    }
+
+    pub(super) fn apply(&mut self, ctx: &egui::Context, action: Action) {
+        match action {
+            Action::Refresh => {
+                if self.search.is_none() {
+                    self.refresh();
+                }
+            }
+            Action::ChooseApp => {
+                let start = self.places.as_ref().map_or_else(
+                    || PathBuf::from("/Applications"),
+                    |p| p.root.join("Applications"),
+                );
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_title("Choose an app to remove")
+                    .set_directory(start)
+                    .add_filter("Apps", &["app"])
+                    .pick_file()
+                {
+                    self.show_app(path);
+                }
+            }
+            Action::Select(selected) => self.select(selected),
+            Action::ToggleExpand(id) => {
+                if !self.view.expanded.remove(&id) {
+                    self.view.expanded.insert(id);
+                }
+            }
+            Action::Open(anchor) => {
+                if anchor.is_none() {
+                    self.go_back();
+                } else {
+                    self.view.opened = anchor;
+                    self.view.forward = None;
+                    if let Some(id) = anchor {
+                        self.view.selected = Some(Selected::App(id));
+                    }
+                }
+            }
+            Action::Back => self.go_back(),
+            Action::Forward => {
+                if let Some(id) = self.view.forward.take() {
+                    self.view.opened = Some(id);
+                    self.view.selected = Some(Selected::App(id));
+                }
+            }
+            Action::SetTab(tab) => {
+                if self.view.tab != tab {
+                    self.view.tab = tab;
+                    self.view.selected = None;
+                    self.view.opened = None;
+                    self.view.forward = None;
+                }
+            }
+            Action::SetSearch(text) => self.view.search = text,
+            Action::ToggleCleanup(anchor) => self.toggle(anchor),
+            Action::ToggleLeftOut(id) => {
+                if !self.left_out.remove(&id) {
+                    self.left_out.insert(id);
+                }
+            }
+            Action::Reveal(id) => {
+                if let Some(path) = self.path_of(id)
+                    && let Err(err) = platform::reveal_in_file_manager(&path)
+                {
+                    self.error = Some(format!("Could not show {}: {err}", path.display()));
+                }
+            }
+            Action::CopyPath(id) => {
+                if let Some(path) = self.path_of(id) {
+                    ctx.copy_text(path.display().to_string());
+                    self.show_message("Path copied");
+                }
+            }
+            Action::Quit(anchor) => {
+                let id = self.entry(anchor).and_then(|e| e.bundle_id.clone());
+                if let Some(id) = id
+                    && let Err(err) = system::quit(&id)
+                {
+                    self.error = Some(err);
+                }
+                // Look again soon: quitting takes a moment.
+                self.running_checked = None;
+            }
+            Action::AskToRemove(ids) => {
+                let from_collector = ids == self.collector.items();
+                self.review = self
+                    .inventory
+                    .as_ref()
+                    .map(|inv| Review::new(&inv.tree, &ids, from_collector, false));
+            }
+            Action::RemoveFromCleanup(id) => self.collector.remove(&[id]),
+            Action::Remove(ids, how) => self.remove(&ids, how),
+            Action::CancelRemoval => self.review = None,
+            Action::ShowSettings => self.dialog = Some(Dialog::Settings),
+            Action::SetTheme(id) => {
+                self.theme = id;
+                theme::apply(ctx, id);
+            }
+            Action::ShowFullDiskAccess => self.dialog = Some(Dialog::FullDiskAccess),
+            Action::OpenFullDiskAccessSettings => {
+                if let Err(err) = platform::open_full_disk_access_settings() {
+                    self.error = Some(err.to_string());
+                }
+            }
+            Action::CloseDialog => self.dialog = None,
+            Action::DismissError => self.error = None,
+        }
+    }
+
+    /// How many apps are in Cleanup.
+    #[cfg(test)]
+    pub(super) fn cleanup_len(&self) -> usize {
+        self.collector.items().len()
+    }
+
+    fn entry(&self, anchor: NodeId) -> Option<&Entry> {
+        let inventory = self.inventory.as_ref()?;
+        inventory.find(anchor).map(|at| inventory.entry(at))
+    }
+
+    fn path_of(&self, id: NodeId) -> Option<PathBuf> {
+        self.inventory.as_ref().map(|inv| inv.tree.path(id))
+    }
+
+    fn go_back(&mut self) {
+        if self.view.opened.is_some() {
+            self.view.forward = self.view.opened.take();
+        }
+    }
+
+    fn select(&mut self, selected: Selected) {
+        let Some(inventory) = &self.inventory else {
+            return;
+        };
+        let anchor = match selected {
+            Selected::App(id) => Some(id),
+            Selected::Piece(id) => inventory
+                .owner(id)
+                .and_then(|at| inventory.entry(at).anchor()),
+        };
+        // An app from the other list (picked in the Cleanup bar) shows its list.
+        if let Some((tab, _)) = anchor.and_then(|a| inventory.find(a))
+            && tab != self.view.tab
+        {
+            self.view.tab = tab;
+            self.view.opened = None;
+            self.view.forward = None;
+        }
+        // Another app than the one taken apart goes back to all of them.
+        if let Some(open) = self.view.opened
+            && anchor != Some(open)
+        {
+            self.view.forward = self.view.opened.take();
+        }
+        if let (Selected::Piece(_), Some(anchor)) = (selected, anchor) {
+            self.view.expanded.insert(anchor);
+        }
+        self.view.selected = Some(selected);
+    }
+
+    /// Shows an app found anywhere: selected and taken apart, added to the list first
+    /// when it is somewhere else than the app folders.
+    fn show_app(&mut self, path: PathBuf) {
+        if self.search.is_some() {
+            self.pending = Some(path);
+            return;
+        }
+        let (Some(inventory), Some(places)) = (&mut self.inventory, &self.places) else {
+            return;
+        };
+        let Some(app) = find::read_app(&path) else {
+            self.error = Some(format!("{} is not an app.", path.display()));
+            return;
+        };
+        let others: HashSet<String> = inventory
+            .installed
+            .iter()
+            .filter_map(|e| e.bundle_id.clone())
+            .filter(|id| Some(id) != app.bundle_id.as_ref())
+            .collect();
+        let leftovers = find::leftovers_of(places, &app, &others);
+        let opened = if self.made_up {
+            None
+        } else {
+            system::last_opened(std::slice::from_ref(&app.path))
+                .first()
+                .copied()
+                .flatten()
+        };
+        let anchor = inventory.add((app, opened, leftovers));
+        self.view.tab = Tab::Installed;
+        self.view.search.clear();
+        self.view.selected = Some(Selected::App(anchor));
+        self.view.opened = Some(anchor);
+        self.view.forward = None;
+    }
+
+    /// Gathers an app, or takes it back when it is gathered.
+    fn toggle(&mut self, anchor: NodeId) {
+        let Some(inventory) = &self.inventory else {
+            return;
+        };
+        if self.collector.ids().contains(&anchor) {
+            self.collector.remove(&[anchor]);
+            return;
+        }
+        self.collector.add(&inventory.tree, anchor);
+        let (name, size) = match inventory.find(anchor).map(|at| inventory.entry(at)) {
+            Some(entry) => {
+                let tree = &inventory.tree;
+                let size: u64 = entry
+                    .to_remove(&self.left_out)
+                    .iter()
+                    .map(|p| tree.node(p.id).size)
+                    .sum();
+                (entry.name.clone(), size)
+            }
+            None => return,
+        };
+        self.show_message(&format!(
+            "Added {name} to Cleanup · {}",
+            format::bytes(size)
+        ));
+    }
+
+    /// The message on screen now, if any.
+    #[cfg(test)]
+    pub(super) fn toast_text(&self) -> Option<&str> {
+        self.toast.as_ref().map(|(m, _)| m.as_str())
+    }
+
+    fn show_message(&mut self, message: &str) {
+        self.toast = Some((message.to_string(), Instant::now()));
+    }
+}
+
+/// The top bar: back and forward, where the map is, look again, Choose App…, settings.
+fn toolbar(
+    ui: &mut Ui,
+    shown: Option<&Shown>,
+    searching: bool,
+    disk_name: &str,
+    actions: &mut Vec<Action>,
+) {
+    ui.spacing_mut().item_spacing.x = 2.0;
+    let opened = shown.and_then(|s| s.opened());
+    let can_forward = shown.is_some_and(|s| s.view.forward.is_some());
+    if widgets::icon_button(ui, Icon::Back, "Back", false, opened.is_some()).clicked() {
+        actions.push(Action::Back);
+    }
+    if widgets::icon_button(ui, Icon::Forward, "Forward", false, can_forward).clicked() {
+        actions.push(Action::Forward);
+    }
+    ui.add_space(12.0);
+    let tab = shown.map_or(Tab::Installed, |s| s.view.tab);
+    let place = match tab {
+        Tab::Installed => "Applications",
+        Tab::Removed => "Already removed",
+    };
+    let parts: Vec<(String, bool)> = match opened {
+        Some(entry) => vec![(place.to_string(), true), (entry.name.clone(), false)],
+        None => vec![(disk_name.to_string(), false), (place.to_string(), false)],
+    };
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        ui.add_space(12.0);
+        ui.spacing_mut().item_spacing.x = 10.0;
+        if widgets::icon_button(ui, Icon::Settings, "Settings (⌘,)", false, true).clicked() {
+            actions.push(Action::ShowSettings);
+        }
+        if widgets::button_sized(ui, "Choose App…", Kind::Normal, !searching, 36.0)
+            .on_hover_text("Pick an app anywhere on your Mac to see what it keeps")
+            .clicked()
+        {
+            actions.push(Action::ChooseApp);
+        }
+        if widgets::icon_button(
+            ui,
+            Icon::Rescan,
+            "Look through your apps again",
+            false,
+            !searching,
+        )
+        .clicked()
+        {
+            actions.push(Action::Refresh);
+        }
+        ui.add_space(12.0);
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            if widgets::breadcrumbs(ui, &parts) == Some(0) && opened.is_some() {
+                actions.push(Action::Back);
+            }
+        });
+    });
+}
+
+/// A problem, across the top of the work area, with a way to dismiss it.
+fn error_strip(ui: &mut Ui, message: &str, actions: &mut Vec<Action>) {
+    let p = theme::palette(ui.ctx());
+    Frame::new()
+        .fill(p.warning_bg)
+        .stroke(egui::Stroke::new(1.0, p.warning_border))
+        .corner_radius(p.r_panel)
+        .inner_margin(Margin::symmetric(14, 8))
+        .outer_margin(Margin {
+            left: PANEL_GAP,
+            right: PANEL_GAP,
+            top: 0,
+            bottom: PANEL_GAP,
+        })
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(message).color(p.caution));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if widgets::button_sized(ui, "Dismiss", Kind::Normal, true, 30.0).clicked() {
+                        actions.push(Action::DismissError);
+                    }
+                });
+            });
+        });
+}
+
+/// The time now, in seconds since 1970.
+pub fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}

@@ -1,0 +1,471 @@
+//! Tests that run the real app headless (egui_kittest), on a made-up computer.
+//!
+//! Set `LEFTOVERS_SCREENSHOTS=<folder>` to also save a picture of each screen there.
+
+use super::app::{Action, AdminRemoval, App, Selected};
+use crate::find::Places;
+use crate::inventory::Tab;
+use eframe::egui::{self, Theme};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use kit::theme;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+use sweep::scan::NodeId;
+use sweep::system::removal::Removal;
+
+const DAY: u64 = 86_400;
+
+/// A made-up computer: apps (name, bundle id, size, days since opened, their leftovers
+/// as (Library folder, name, size)), and what removed apps left behind.
+fn computer() -> (tempfile::TempDir, Places) {
+    let dir = tempfile::tempdir().unwrap();
+    let places = Places {
+        home: dir.path().join("home"),
+        root: dir.path().join("root"),
+    };
+    let write = |path: PathBuf, size: usize| {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, vec![1u8; size]).unwrap();
+    };
+    type Leftovers = &'static [(&'static str, &'static str, usize)];
+    let apps: &[(&str, &str, usize, Leftovers)] = &[
+        (
+            "Docker",
+            "com.docker.docker",
+            300_000,
+            &[
+                ("Containers", "com.docker.docker", 2_400_000),
+                ("Application Support", "Docker", 90_000),
+                ("Preferences", "com.docker.docker.plist", 2_000),
+                ("/LaunchDaemons", "com.docker.vmnetd.plist", 2_000),
+            ],
+        ),
+        (
+            "Steam",
+            "com.valvesoftware.steam",
+            200_000,
+            &[("Application Support", "Steam", 1_800_000)],
+        ),
+        (
+            "Slack",
+            "com.tinyspeck.slackmacgap",
+            250_000,
+            &[("Caches", "com.tinyspeck.slackmacgap", 160_000)],
+        ),
+        (
+            "Figma",
+            "com.figma.Desktop",
+            220_000,
+            &[("Application Support", "Figma", 80_000)],
+        ),
+        (
+            "VLC",
+            "org.videolan.vlc",
+            120_000,
+            &[("Preferences", "org.videolan.vlc.plist", 3_000)],
+        ),
+    ];
+    for (name, id, size, leftovers) in apps {
+        let bundle = places
+            .root
+            .join(format!("Applications/{name}.app/Contents"));
+        fs::create_dir_all(&bundle).unwrap();
+        fs::write(
+            bundle.join("Info.plist"),
+            format!(r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>{id}</string></dict></plist>"#),
+        )
+        .unwrap();
+        write(bundle.join("MacOS/app"), *size);
+        for (folder, item, size) in *leftovers {
+            let library = match folder.strip_prefix('/') {
+                Some(system) => places.root.join("Library").join(system),
+                None => places.home.join("Library").join(folder),
+            };
+            if item.ends_with(".plist") {
+                write(library.join(item), *size);
+            } else {
+                write(library.join(item).join("data"), *size);
+            }
+        }
+    }
+    // Left by apps that are gone.
+    write(
+        places.home.join("Library/Containers/com.hnc.Discord/data"),
+        700_000,
+    );
+    write(
+        places
+            .home
+            .join("Library/Preferences/com.hnc.Discord.plist"),
+        2_000,
+    );
+    write(
+        places.home.join("Library/Caches/com.skype.skype/data"),
+        300_000,
+    );
+    (dir, places)
+}
+
+/// When each app was last opened, in days ago.
+const OPENED: &[(&str, u64)] = &[
+    ("Docker", 240),
+    ("Steam", 420),
+    ("Slack", 2),
+    ("Figma", 20),
+    ("VLC", 800),
+];
+
+fn harness(theme_kind: Theme, places: Places) -> Harness<'static, App> {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1200.0, 780.0))
+        .with_theme(theme_kind)
+        .wgpu()
+        .build_eframe(move |cc| {
+            theme::install(&cc.egui_ctx);
+            let id = match theme_kind {
+                Theme::Light => theme::ThemeId::Daylight,
+                Theme::Dark => theme::ThemeId::Ember,
+            };
+            theme::apply(&cc.egui_ctx, id);
+            let mut app = App::default();
+            app.theme = id;
+            app.made_up = true;
+            app.remove_as_admin =
+                AdminRemoval(|_, _, _| Err("Removing them needs your password.".into()));
+            app.places = Some(places.clone());
+            app.refresh();
+            app.wait_for_search();
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs();
+            let inventory = app.inventory.as_mut().unwrap();
+            for entry in &mut inventory.installed {
+                let days = OPENED
+                    .iter()
+                    .find(|(n, _)| *n == entry.name)
+                    .map_or(0, |(_, d)| *d);
+                entry.last_used = now - days * DAY;
+            }
+            app
+        });
+    harness.run_steps(3);
+    harness
+}
+
+/// Saves a picture of the window when screenshots were asked for.
+fn screenshot(harness: &mut Harness<'_, App>, name: &str) {
+    let Some(dir) = std::env::var_os("LEFTOVERS_SCREENSHOTS") else {
+        return;
+    };
+    let image = harness.render().expect("render the window");
+    image
+        .save(Path::new(&dir).join(format!("{name}.png")))
+        .expect("save the screenshot");
+}
+
+fn act(harness: &mut Harness<'_, App>, action: Action) {
+    let ctx = harness.ctx.clone();
+    harness.state_mut().apply(&ctx, action);
+    harness.run_steps(3);
+}
+
+/// The anchor of the app called `name`, in either list.
+fn app(harness: &Harness<'_, App>, name: &str) -> NodeId {
+    let inventory = harness.state().inventory.as_ref().unwrap();
+    inventory
+        .installed
+        .iter()
+        .chain(&inventory.removed)
+        .find(|e| e.name == name)
+        .and_then(|e| e.anchor())
+        .unwrap_or_else(|| panic!("no app {name}"))
+}
+
+fn names_in_list(harness: &Harness<'_, App>, tab: Tab) -> Vec<String> {
+    let inventory = harness.state().inventory.as_ref().unwrap();
+    inventory.list(tab).iter().map(|e| e.name.clone()).collect()
+}
+
+#[test]
+fn the_apps_show_on_shelves_by_when_they_were_last_opened() {
+    for theme_kind in [Theme::Light, Theme::Dark] {
+        let (_dir, places) = computer();
+        let mut harness = harness(theme_kind, places);
+        for name in ["Docker", "Steam", "Slack", "Figma", "VLC"] {
+            assert!(
+                harness.query_all_by_label(name).count() >= 1,
+                "{name} is listed"
+            );
+        }
+        harness.get_by_label("Installed");
+        harness.get_by_label("Already removed");
+        harness.get_by_label("Review & Move to Trash…");
+        let suffix = if theme_kind == Theme::Dark {
+            "ember"
+        } else {
+            "daylight"
+        };
+        screenshot(&mut harness, &format!("main-{suffix}"));
+    }
+}
+
+#[test]
+fn an_app_is_gathered_from_its_details_and_reviewed_with_everything_it_keeps() {
+    let (_dir, places) = computer();
+    let mut harness = harness(Theme::Light, places);
+    let docker = app(&harness, "Docker");
+    act(&mut harness, Action::Select(Selected::App(docker)));
+    harness.get_by_label("Add to Cleanup").click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().cleanup_len(), 1);
+    harness.get_by_label("Remove from Cleanup");
+    harness.get_by_label("Review & Move to Trash…").click();
+    harness.run_steps(3);
+    harness.get_by_label("Remove “Docker”?");
+    // The app and its four places, one of them in /Library.
+    assert!(
+        harness
+            .query_all_by_label_contains("and 4 places in your Library")
+            .count()
+            >= 2
+    );
+    harness.get_by_label("One item is in /Library and asks for your password");
+    harness.get_by_label("in 1 app, 5 places");
+    screenshot(&mut harness, "review");
+}
+
+#[test]
+fn opening_an_app_takes_it_apart() {
+    for theme_kind in [Theme::Light, Theme::Dark] {
+        let (_dir, places) = computer();
+        let mut harness = harness(theme_kind, places);
+        let docker = app(&harness, "Docker");
+        act(&mut harness, Action::Open(Some(docker)));
+        harness.get_by_label("What goes with Docker");
+        harness.get_by_label("com.docker.docker");
+        harness.get_by_label("Docker.app");
+        assert!(
+            harness
+                .query_by_label_contains("asks for your password")
+                .is_some()
+        );
+        let suffix = if theme_kind == Theme::Dark {
+            "ember"
+        } else {
+            "daylight"
+        };
+        screenshot(&mut harness, &format!("open-{suffix}"));
+        // Back goes to every app.
+        act(&mut harness, Action::Back);
+        assert!(harness.query_by_label("What goes with Docker").is_none());
+    }
+}
+
+#[test]
+fn removing_an_app_removes_what_it_keeps_but_what_is_left_out() {
+    let (_dir, places) = computer();
+    let support = places.home.join("Library/Application Support/Steam");
+    let bundle = places.root.join("Applications/Steam.app");
+    let mut harness = harness(Theme::Light, places);
+    let steam = app(&harness, "Steam");
+    let support_id = {
+        let inventory = harness.state().inventory.as_ref().unwrap();
+        let entry = inventory
+            .installed
+            .iter()
+            .find(|e| e.name == "Steam")
+            .unwrap();
+        entry.leftovers()[0].id
+    };
+    act(&mut harness, Action::ToggleLeftOut(support_id));
+    act(&mut harness, Action::Remove(vec![steam], Removal::Delete));
+    assert!(!bundle.exists());
+    assert!(support.exists(), "the folder left out stays");
+    // What stayed now shows among the removed apps' leftovers.
+    assert!(!names_in_list(&harness, Tab::Installed).contains(&"Steam".to_string()));
+    assert!(names_in_list(&harness, Tab::Removed).contains(&"Steam".to_string()));
+}
+
+#[test]
+fn removing_items_in_library_asks_for_a_password_and_reports_when_it_cannot() {
+    let (_dir, places) = computer();
+    let daemon = places
+        .root
+        .join("Library/LaunchDaemons/com.docker.vmnetd.plist");
+    let mut harness = harness(Theme::Light, places);
+    let docker = app(&harness, "Docker");
+    act(&mut harness, Action::Remove(vec![docker], Removal::Delete));
+    // The made-up computer can't ask for a password: the /Library item stays, and says so.
+    assert!(daemon.exists());
+    assert!(
+        harness
+            .state()
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("password"))
+    );
+}
+
+#[test]
+fn an_app_is_only_counted_as_removed_when_all_of_it_went() {
+    let (_dir, places) = computer();
+    let mut harness = harness(Theme::Light, places);
+    let docker = app(&harness, "Docker");
+    act(&mut harness, Action::Remove(vec![docker], Removal::Delete));
+    // Its /Library item stayed (no password), so no "Deleted 1 app".
+    assert_eq!(harness.state().toast_text(), None);
+    let steam = app(&harness, "Steam");
+    act(&mut harness, Action::Remove(vec![steam], Removal::Delete));
+    assert!(
+        harness
+            .state()
+            .toast_text()
+            .is_some_and(|t| t.starts_with("Deleted 1 app"))
+    );
+}
+
+#[test]
+fn a_file_you_cannot_change_asks_for_the_password() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, places) = computer();
+    let support = places.home.join("Library/Application Support");
+    let mut harness = harness(Theme::Light, places);
+    let figma = app(&harness, "Figma");
+    fs::set_permissions(&support, fs::Permissions::from_mode(0o555)).unwrap();
+    act(&mut harness, Action::Remove(vec![figma], Removal::Delete));
+    fs::set_permissions(&support, fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(support.join("Figma").exists());
+    let error = harness.state().error.clone().unwrap_or_default();
+    assert!(error.contains("password"), "{error}");
+}
+
+#[test]
+fn what_the_password_script_did_not_remove_stays_listed() {
+    let (_dir, places) = computer();
+    let daemon = places
+        .root
+        .join("Library/LaunchDaemons/com.docker.vmnetd.plist");
+    let mut harness = harness(Theme::Light, places);
+    // As `mv -n` does when the Trash already holds the name: success, but nothing moved.
+    harness.state_mut().remove_as_admin = AdminRemoval(|_, _, _| Ok(()));
+    let docker = app(&harness, "Docker");
+    act(&mut harness, Action::Remove(vec![docker], Removal::Delete));
+    assert!(daemon.exists());
+    assert_eq!(harness.state().toast_text(), None);
+    let inventory = harness.state().inventory.as_ref().unwrap();
+    let left = inventory
+        .list(Tab::Removed)
+        .iter()
+        .find(|e| e.name == "Docker");
+    assert!(
+        left.is_some_and(|e| e.pieces.len() == 1),
+        "the daemon is still listed"
+    );
+}
+
+#[test]
+fn a_running_app_is_not_removed_and_offers_to_quit() {
+    let (_dir, places) = computer();
+    let bundle = places.root.join("Applications/Slack.app");
+    let mut harness = harness(Theme::Light, places);
+    harness.state_mut().running = vec![bundle.join("Contents/MacOS/app")];
+    let slack = app(&harness, "Slack");
+    act(&mut harness, Action::Open(Some(slack)));
+    harness.get_by_label("Slack is open");
+    harness.get_by_label("Quit Slack");
+    screenshot(&mut harness, "running");
+    act(&mut harness, Action::Remove(vec![slack], Removal::Delete));
+    assert!(bundle.exists());
+    assert!(
+        harness
+            .state()
+            .error
+            .as_deref()
+            .is_some_and(|e| e.contains("Slack is open"))
+    );
+}
+
+#[test]
+fn what_removed_apps_left_is_listed_and_can_go() {
+    let (_dir, places) = computer();
+    let container = places.home.join("Library/Containers/com.hnc.Discord");
+    let mut harness = harness(Theme::Dark, places);
+    act(&mut harness, Action::SetTab(Tab::Removed));
+    assert_eq!(names_in_list(&harness, Tab::Removed), ["Discord", "Skype"]);
+    assert!(harness.query_all_by_label("Discord").count() >= 1);
+    screenshot(&mut harness, "removed");
+    let discord = app(&harness, "Discord");
+    act(&mut harness, Action::Remove(vec![discord], Removal::Delete));
+    assert!(!container.exists());
+    assert_eq!(names_in_list(&harness, Tab::Removed), ["Skype"]);
+}
+
+#[test]
+fn with_nothing_left_behind_the_removed_list_says_so() {
+    let (_dir, places) = computer();
+    fs::remove_dir_all(places.home.join("Library/Containers/com.hnc.Discord")).unwrap();
+    fs::remove_file(
+        places
+            .home
+            .join("Library/Preferences/com.hnc.Discord.plist"),
+    )
+    .unwrap();
+    fs::remove_dir_all(places.home.join("Library/Caches/com.skype.skype")).unwrap();
+    let mut harness = harness(Theme::Dark, places);
+    act(&mut harness, Action::SetTab(Tab::Removed));
+    harness.get_by_label("Nothing left behind");
+    screenshot(&mut harness, "nothing");
+}
+
+#[test]
+fn searching_narrows_the_list() {
+    let (_dir, places) = computer();
+    let mut harness = harness(Theme::Light, places);
+    act(&mut harness, Action::SetSearch("doc".into()));
+    assert!(harness.query_by_label("Steam").is_none());
+    assert!(harness.query_all_by_label("Docker").count() >= 1);
+    act(&mut harness, Action::SetSearch("zzz".into()));
+    harness.get_by_label("No apps match");
+}
+
+/// Looks through this Mac's own apps and saves pictures (reads only; removes nothing).
+/// Run with `LEFTOVERS_SCREENSHOTS=<folder> cargo test -p leftovers -- --ignored`.
+#[test]
+#[ignore = "reads this computer's apps"]
+fn this_computer() {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1200.0, 780.0))
+        .with_theme(Theme::Dark)
+        .wgpu()
+        .build_eframe(|cc| {
+            theme::install(&cc.egui_ctx);
+            theme::apply(&cc.egui_ctx, theme::ThemeId::Ember);
+            let mut app = App::default();
+            app.theme = theme::ThemeId::Ember;
+            app.places = Places::here();
+            app.remove_as_admin = AdminRemoval(|_, _, _| Err("Not here.".into()));
+            app.refresh();
+            app.wait_for_search();
+            app
+        });
+    harness.run_steps(3);
+    screenshot(&mut harness, "real-installed");
+    act(&mut harness, Action::SetTab(Tab::Removed));
+    screenshot(&mut harness, "real-removed");
+    let largest = harness
+        .state()
+        .inventory
+        .as_ref()
+        .unwrap()
+        .list(Tab::Installed)
+        .iter()
+        .max_by_key(|e| e.size(&harness.state().inventory.as_ref().unwrap().tree))
+        .and_then(|e| e.anchor())
+        .unwrap();
+    act(&mut harness, Action::SetTab(Tab::Installed));
+    act(&mut harness, Action::Open(Some(largest)));
+    screenshot(&mut harness, "real-open");
+}

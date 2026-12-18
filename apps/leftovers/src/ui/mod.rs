@@ -1,0 +1,113 @@
+//! The egui interface.
+//!
+//! - `app`      the app state, the screen layout and what each action does
+//! - `list`     the app panel: Installed and Already removed, search, the apps and their
+//!   pieces, and the details strip under it
+//! - `shelves`  the map of every app: a shelf per age, each app a block sized by its space
+//! - `opened`   one app taken apart: its ring, the list of what goes with it, and the
+//!   "still open" banner
+//! - `header`   the figure over the map and the age legend; the waiting and empty states
+
+mod app;
+mod header;
+mod list;
+mod opened;
+mod shelves;
+
+#[cfg(test)]
+mod tests;
+
+pub use app::App;
+use eframe::egui::{self, Align2, Color32, Rect, pos2};
+use kit::theme;
+use std::path::PathBuf;
+
+/// Opens the main window and runs until it is closed. An app given on the command line
+/// (`leftovers /Applications/Zoom.app`) is opened once the apps are found.
+pub fn run() -> eframe::Result {
+    let chosen = std::env::args_os().nth(1).map(PathBuf::from);
+    let mut viewport = kit::frame::viewport("Leftovers", [1200.0, 780.0], [960.0, 600.0]);
+    if let Ok(icon) =
+        eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icons/icon.png"))
+    {
+        viewport = viewport.with_icon(icon);
+    }
+    let options = eframe::NativeOptions {
+        viewport,
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Leftovers",
+        options,
+        Box::new(|cc| {
+            theme::install(&cc.egui_ctx);
+            Ok(Box::new(App::new(cc, chosen)))
+        }),
+    )
+}
+
+/// The calm colors app tiles are filled with, picked by name so an app keeps its color.
+/// They mark which app is which and mean nothing else, so they stay out of the charts.
+const TILE_COLORS: [Color32; 8] = [
+    Color32::from_rgb(0x3b, 0x5b, 0x8c),
+    Color32::from_rgb(0x2f, 0x7a, 0x6b),
+    Color32::from_rgb(0x8a, 0x4f, 0x7d),
+    Color32::from_rgb(0x9a, 0x5b, 0x2e),
+    Color32::from_rgb(0x4a, 0x4f, 0x8f),
+    Color32::from_rgb(0x55, 0x6b, 0x2f),
+    Color32::from_rgb(0x8c, 0x3f, 0x4a),
+    Color32::from_rgb(0x3f, 0x6f, 0x86),
+];
+
+/// An app's tile: a rounded square in its color with its first letter. A removed app's
+/// tile is only an outline, since the app itself is gone.
+pub fn paint_tile(painter: &egui::Painter, rect: Rect, name: &str, removed: bool) {
+    let hash = name
+        .bytes()
+        .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)));
+    let color = TILE_COLORS[hash as usize % TILE_COLORS.len()];
+    let radius = (rect.width() * 0.24) as u8;
+    let letter = name
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map_or_else(String::new, |c| c.to_uppercase().collect());
+    let font = theme::bold(rect.height() * 0.56);
+    if removed {
+        let p = theme::palette(painter.ctx());
+        painter.rect_stroke(
+            rect.shrink(0.5),
+            radius,
+            egui::Stroke::new(1.0, p.text_muted),
+            egui::StrokeKind::Inside,
+        );
+        painter.text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            letter,
+            font,
+            p.text_muted,
+        );
+    } else {
+        painter.rect_filled(rect, radius, color);
+        painter.text(
+            pos2(rect.center().x, rect.center().y + 0.5),
+            Align2::CENTER_CENTER,
+            letter,
+            font,
+            Color32::WHITE,
+        );
+    }
+}
+
+/// How long ago, in a few letters: "today", "2 days", "3 wk", "11 mo", "2 yr".
+pub fn short_age(seconds: u64) -> String {
+    let days = seconds / 86_400;
+    match days {
+        0 => "today".into(),
+        1 => "1 day".into(),
+        2..=13 => format!("{days} days"),
+        14..=59 => format!("{} wk", days / 7),
+        60..=364 => format!("{} mo", days / 30),
+        _ => format!("{} yr", days / 365),
+    }
+}
