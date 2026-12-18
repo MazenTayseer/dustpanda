@@ -26,7 +26,6 @@ pub fn show(
     let fixed = [
         (Icon::Home, "Home", &places.home),
         (Icon::Folder, "Developer", &places.developer),
-        (Icon::Folder, "Xcode Build Data", &places.derived_data),
     ];
     for (icon, name, path) in fixed {
         if let Some(path) = path

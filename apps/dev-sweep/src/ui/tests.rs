@@ -1,0 +1,641 @@
+//! Tests that run the real app headless (egui_kittest).
+//!
+//! Set `DEVSWEEP_SCREENSHOTS=<folder>` to also save a picture of each screen there.
+
+use super::app::now_secs;
+use super::app::{Action, App, Selected, SortBy};
+use crate::report::Tab;
+use crate::rules::Section;
+use crate::tools::{self, ToolItem};
+use eframe::egui::{self, Theme};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use kit::theme;
+use std::fs;
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant, SystemTime};
+use sweep::scan::NodeId;
+use sweep::system::removal::Removal;
+
+fn harness(theme_kind: Theme) -> Harness<'static, App> {
+    Harness::builder()
+        .with_size(egui::vec2(1200.0, 780.0))
+        .with_theme(theme_kind)
+        .wgpu()
+        .build_eframe(move |cc| {
+            theme::install(&cc.egui_ctx);
+            let id = match theme_kind {
+                Theme::Light => theme::ThemeId::Daylight,
+                Theme::Dark => theme::ThemeId::Ember,
+            };
+            theme::apply(&cc.egui_ctx, id);
+            let mut app = App::default();
+            app.theme = id;
+            app
+        })
+}
+
+/// Saves a picture of the window when screenshots were asked for.
+fn screenshot(harness: &mut Harness<'_, App>, name: &str) {
+    let Some(dir) = std::env::var_os("DEVSWEEP_SCREENSHOTS") else {
+        return;
+    };
+    let image = harness.render().expect("render the window");
+    image
+        .save(std::path::Path::new(&dir).join(format!("{name}.png")))
+        .expect("save the screenshot");
+}
+
+const DAY: u64 = 86_400;
+
+/// A sample project: its name, its project file, its build folders' files and their
+/// sizes, and how many days ago it was last touched.
+type Project = (
+    &'static str,
+    &'static str,
+    &'static [(&'static str, usize)],
+    u64,
+);
+
+/// A projects folder: projects of different ages, each with build folders.
+fn sample_folder() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    // (project, its project file, its build folders and their sizes, days untouched)
+    let projects: &[Project] = &[
+        (
+            "atlas",
+            "package.json",
+            &[
+                ("node_modules/react.js", 900_000),
+                (".next/page.js", 200_000),
+            ],
+            0,
+        ),
+        (
+            "raycaster",
+            "Cargo.toml",
+            &[("target/debug/raycaster", 700_000)],
+            330,
+        ),
+        (
+            "ml-notebooks",
+            "requirements.txt",
+            &[(".venv/lib/numpy.so", 600_000)],
+            150,
+        ),
+        (
+            "old-portfolio",
+            "package.json",
+            &[("node_modules/jquery.js", 150_000)],
+            1100,
+        ),
+        (
+            "android-demo",
+            "build.gradle",
+            &[("build/app.apk", 400_000), (".gradle/cache.bin", 120_000)],
+            800,
+        ),
+        (
+            "storefront",
+            "package.json",
+            &[("node_modules/vue.js", 380_000)],
+            21,
+        ),
+        (
+            "pixel-tools",
+            "Cargo.toml",
+            &[("target/release/pixel", 260_000)],
+            240,
+        ),
+        (
+            "api-gateway",
+            "Cargo.toml",
+            &[("target/debug/gateway", 220_000)],
+            2,
+        ),
+    ];
+    let now = SystemTime::now();
+    for (name, marker, folders, days) in projects {
+        let project = dir.path().join(name);
+        let when = now - Duration::from_secs(days * DAY);
+        let write = |path: std::path::PathBuf, size: usize| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, vec![1u8; size]).unwrap();
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(when)
+                .unwrap();
+        };
+        write(project.join(marker), 2_000);
+        write(project.join("src/main.code"), 8_000);
+        for (path, size) in *folders {
+            write(project.join(path), *size);
+        }
+    }
+    dir
+}
+
+/// Writes a file of `size` bytes at `path`, last changed `days` ago.
+fn write_aged(path: std::path::PathBuf, size: usize, days: u64) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, vec![1u8; size]).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(days * DAY))
+        .unwrap();
+}
+
+/// A home folder with tool caches of different ages.
+fn sample_home() -> tempfile::TempDir {
+    let home = tempfile::tempdir().unwrap();
+    // (a file in a cache, its size, days since it was last changed)
+    let caches: &[(&str, usize, u64)] = &[
+        (".gradle/caches/modules-2/files.bin", 900_000, 800),
+        (".gradle/wrapper/dists/gradle-8.2/gradle.zip", 300_000, 800),
+        ("Library/Caches/Yarn/v6/npm-left-pad.tgz", 150_000, 400),
+        (".cargo/registry/cache/serde.crate", 500_000, 330),
+        (".cargo/git/checkouts/egui/lib.rs", 100_000, 330),
+        ("Library/Caches/pip/http/wheel.whl", 320_000, 150),
+        ("Library/Caches/Homebrew/node.bottle.tar.gz", 450_000, 21),
+        (".npm/_cacache/content-v2/sha512/react", 850_000, 2),
+        (
+            "Library/Developer/Xcode/DerivedData/Atlas-abc/Build/app",
+            1_200_000,
+            0,
+        ),
+        (
+            "Library/Developer/Xcode/iOS DeviceSupport/iOS 16.4 (20E247)/Symbols/dyld",
+            600_000,
+            400,
+        ),
+        (
+            ".cache/huggingface/hub/models--openai--whisper-large-v3/blobs/abc",
+            1_500_000,
+            150,
+        ),
+        (
+            ".lmstudio/models/lmstudio-community/Mistral-7B-GGUF/m.gguf",
+            1_300_000,
+            400,
+        ),
+        (".ollama/models/blobs/sha256-11a3a", 2_000_000, 200),
+        (".ollama/models/blobs/sha256-c0de", 900_000, 10),
+        // Not a cache: stays out of the report.
+        ("Library/Caches/Safari/cache.db", 700_000, 0),
+    ];
+    for (path, size, days) in caches {
+        write_aged(home.path().join(path), *size, *days);
+    }
+    for (path, digest) in [
+        ("registry.ollama.ai/library/llama3.1/70b", "sha256:11a3a"),
+        ("registry.ollama.ai/library/qwen2.5-coder/7b", "sha256:c0de"),
+    ] {
+        let manifest = home.path().join(".ollama/models/manifests").join(path);
+        fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+        let text = format!(r#"{{"layers":[{{"digest":"{digest}","size":1}}]}}"#);
+        fs::write(manifest, text).unwrap();
+    }
+    home
+}
+
+/// What Docker and Xcode would say on a Mac with both: read from their saved output.
+fn fake_probe(home: &std::path::Path, _cancel: &AtomicBool) -> Vec<ToolItem> {
+    const DOCKER_DF: &str = r#"{"Reclaimable":"12.8MB (85%)","Size":"15MB","Type":"Images"}
+{"Reclaimable":"1.7MB (94%)","Size":"1.8MB","Type":"Containers"}
+{"Reclaimable":"0B","Size":"8.3MB","Type":"Local Volumes"}
+{"Reclaimable":"6.9MB","Size":"6.9MB","Type":"Build Cache"}"#;
+    const RUNTIMES: &str = r#"{"AAA": {"deletable":true,"identifier":"AAA","version":"16.4",
+        "platformIdentifier":"com.apple.platform.iphonesimulator","sizeBytes":7100000,
+        "runtimeIdentifier":"com.apple.CoreSimulator.SimRuntime.iOS-16-4","lastUsedAt":"2024-06-20T10:00:00Z"}}"#;
+    const DEVICES: &str = r#"{"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-17-5": [
+        {"name":"iPhone 15","isAvailable":true,"dataPathSize":2000000}]}}"#;
+    let used = now_secs() - 21 * DAY;
+    let mut items = tools::docker_items(HARMLESS, &tools::parse_docker_df(DOCKER_DF), used);
+    items.extend(tools::simulator_items(RUNTIMES, DEVICES));
+    items.extend(tools::ollama(&home.join(".ollama/models")));
+    // Never the real Docker or Xcode: every command runs `true`, which does nothing.
+    for item in &mut items {
+        if let tools::How::Command(args) = &mut item.how {
+            args[0] = HARMLESS.into();
+        }
+    }
+    items
+}
+
+/// What the test tools' commands run instead of the real ones.
+const HARMLESS: &str = "/usr/bin/true";
+
+/// The sample folder scanned, with the sample home's tool caches.
+struct Scanned {
+    _folder: tempfile::TempDir,
+    _home: tempfile::TempDir,
+}
+
+fn scanned(theme_kind: Theme) -> (Scanned, Harness<'static, App>) {
+    let folder = sample_folder();
+    let home = sample_home();
+    let mut harness = harness(theme_kind);
+    harness.state_mut().caches_home = Some(home.path().to_path_buf());
+    harness.state_mut().probe = Some(fake_probe);
+    harness.state_mut().start_scan(folder.path().to_path_buf());
+    harness.step();
+    finish_scan(&mut harness);
+    (
+        Scanned {
+            _folder: folder,
+            _home: home,
+        },
+        harness,
+    )
+}
+
+fn id_of(harness: &Harness<'_, App>, name: &str) -> NodeId {
+    let tree = harness.state().session.tree().unwrap();
+    (0..tree.nodes.len() as NodeId)
+        .find(|&id| tree.contains(id) && tree.name(id) == name)
+        .unwrap()
+}
+
+fn act(harness: &mut Harness<'_, App>, action: Action) {
+    let ctx = harness.ctx.clone();
+    harness.state_mut().apply(&ctx, action);
+    harness.run_steps(3);
+}
+
+/// Steps the app until the running scan has finished.
+fn finish_scan(harness: &mut Harness<'_, App>) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while harness.state().session.is_scanning() {
+        harness.step();
+        assert!(Instant::now() < deadline, "scan did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run_steps(3);
+}
+
+#[test]
+fn the_welcome_screen_offers_places_to_look_and_a_folder_picker() {
+    let mut harness = harness(Theme::Dark);
+    harness.run_steps(2);
+    harness.get_by_label("Choose a Folder…");
+    harness.get_by_label("Clear what your build tools rebuild");
+    screenshot(&mut harness, "welcome");
+}
+
+#[test]
+fn the_results_list_projects_oldest_first_with_the_cleanup_bar() {
+    let (_scanned, mut harness) = scanned(Theme::Dark);
+    harness.get_by_label("Oldest");
+    harness.get_by_label("Add in Bulk…");
+    harness.get_by_label("Review & Move to Trash…");
+    screenshot(&mut harness, "results-ember");
+}
+
+#[test]
+fn ticked_projects_go_to_cleanup_and_show_in_the_bar() {
+    let (_scanned, mut harness) = scanned(Theme::Light);
+    for name in ["raycaster", "android-demo", "old-portfolio"] {
+        let id = id_of(&harness, name);
+        act(&mut harness, Action::ToggleCleanup(Selected::Project(id)));
+    }
+    let raycaster = id_of(&harness, "raycaster");
+    act(&mut harness, Action::Select(Selected::Project(raycaster)));
+    harness.get_by_label("Remove from Cleanup");
+    assert_eq!(harness.state().cleanup_len(), 4);
+    screenshot(&mut harness, "results-daylight");
+}
+
+#[test]
+fn a_build_folder_opens_its_project_in_the_map_and_back_returns() {
+    let (_scanned, mut harness) = scanned(Theme::Dark);
+    let folder = id_of(&harness, ".next");
+    act(&mut harness, Action::Select(Selected::Folder(folder)));
+    let atlas = id_of(&harness, "atlas");
+    assert_eq!(harness.state().view.opened, Some(atlas));
+    harness.get_by_label("Add to Cleanup");
+    screenshot(&mut harness, "project-ember");
+    act(&mut harness, Action::Back);
+    assert_eq!(harness.state().view.opened, None);
+    act(&mut harness, Action::Forward);
+    assert_eq!(harness.state().view.opened, Some(atlas));
+}
+
+#[test]
+fn biggest_first_and_the_bulk_menu() {
+    let (_scanned, mut harness) = scanned(Theme::Light);
+    act(&mut harness, Action::SetSort(SortBy::Size));
+    harness.get_by_label("Add in Bulk…").click();
+    harness.run_steps(3);
+    harness.get_by_label("A year or more");
+    screenshot(&mut harness, "bulk-daylight");
+}
+
+#[test]
+fn a_folder_without_build_folders_says_there_is_nothing_to_clear() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("notes.txt"), b"hello").unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let mut harness = harness(Theme::Light);
+    harness.state_mut().caches_home = Some(home.path().to_path_buf());
+    harness.state_mut().start_scan(dir.path().to_path_buf());
+    harness.step();
+    finish_scan(&mut harness);
+    harness.get_by_label("Nothing to clear");
+    screenshot(&mut harness, "nothing-daylight");
+    act(&mut harness, Action::SetTab(Tab::Caches));
+    harness.get_by_label("No tool caches");
+}
+
+#[test]
+fn the_tool_caches_tab_groups_caches_by_tool_oldest_first() {
+    let (_scanned, mut harness) = scanned(Theme::Light);
+    // Both tabs show in the header; the projects are shown first.
+    harness.get_by_label_contains("in projects");
+    harness.get_by_label_contains("in tool caches").click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().view.tab, Tab::Caches);
+
+    let app = harness.state();
+    let (_, report) = app.report.as_ref().unwrap();
+    let tools: Vec<_> = report
+        .caches
+        .groups
+        .iter()
+        .map(|g| g.tool.unwrap())
+        .collect();
+    for tool in [
+        "Xcode",
+        "Gradle",
+        "npm",
+        "Cargo",
+        "Homebrew",
+        "pip",
+        "Yarn",
+        "Simulators",
+        "Hugging Face",
+        "LM Studio",
+    ] {
+        assert!(tools.contains(&tool), "{tool} is missing from {tools:?}");
+    }
+    // Two folders for Gradle and Cargo; Safari's cache is not a developer tool's.
+    let gradle = report
+        .caches
+        .groups
+        .iter()
+        .find(|g| g.tool == Some("Gradle"))
+        .unwrap();
+    assert_eq!(gradle.findings.len(), 2);
+    // 12 folders, and what the tools reported: Docker 4, simulators 2, Ollama 2.
+    assert_eq!(report.caches.findings.len(), 20);
+    // The caches are not counted as build folders in the scanned folder.
+    assert_eq!(report.projects.groups.len(), 8);
+
+    // Ticking a tool adds its caches next to a project's build folders.
+    let gradle_id = gradle.id;
+    let raycaster = id_of(&harness, "raycaster");
+    act(
+        &mut harness,
+        Action::ToggleCleanup(Selected::Project(gradle_id)),
+    );
+    act(
+        &mut harness,
+        Action::ToggleCleanup(Selected::Project(raycaster)),
+    );
+    assert_eq!(harness.state().cleanup_len(), 3);
+    act(&mut harness, Action::Select(Selected::Project(gradle_id)));
+    harness.get_by_label("Remove from Cleanup");
+    harness.get_by_label_contains("Shared by every project that uses Gradle");
+    screenshot(&mut harness, "caches-daylight");
+}
+
+#[test]
+fn a_cache_picked_from_the_other_tab_switches_to_it() {
+    let (_scanned, mut harness) = scanned(Theme::Dark);
+    let npm = id_of(&harness, "_cacache");
+    act(&mut harness, Action::Select(Selected::Folder(npm)));
+    assert_eq!(harness.state().view.tab, Tab::Caches);
+    harness.get_by_label("Add to Cleanup");
+    act(&mut harness, Action::Back);
+    act(&mut harness, Action::SetTab(Tab::Projects));
+    assert_eq!(harness.state().view.tab, Tab::Projects);
+    act(&mut harness, Action::SetTab(Tab::Caches));
+    screenshot(&mut harness, "caches-ember");
+}
+
+#[test]
+fn the_tool_caches_tab_has_sections_and_shows_each_model_by_name() {
+    let (_scanned, mut harness) = scanned(Theme::Light);
+    act(&mut harness, Action::SetTab(Tab::Caches));
+    for section in [
+        "Download and build caches",
+        "Containers and simulators",
+        "AI models",
+    ] {
+        harness.get_by_label(section);
+    }
+    // A model is a row of its own, named as Hugging Face names it.
+    let whisper = id_of(&harness, "models--openai--whisper-large-v3");
+    act(&mut harness, Action::Select(Selected::Folder(whisper)));
+    harness.get_by_label("openai/whisper-large-v3");
+    harness.get_by_label_contains("Comes back only by downloading it again (1.5 MB)");
+    screenshot(&mut harness, "models-daylight");
+
+    // Folding a section hides its tools.
+    act(&mut harness, Action::ToggleSection(Section::Caches));
+    harness.get_by_label("LM Studio");
+    act(&mut harness, Action::ToggleSection(Section::Models));
+    assert!(harness.query_by_label("LM Studio").is_none());
+    harness.get_by_label("Download and build caches");
+    harness.get_by_label("AI models");
+
+    // Picking a model in the map unfolds its section again.
+    act(&mut harness, Action::Select(Selected::Folder(whisper)));
+    harness.get_by_label("LM Studio");
+
+    // "Every cache but AI models" leaves the models out: they only come back by downloading.
+    let side = &harness.state().report.as_ref().unwrap().1.caches;
+    let every = side.rebuildable();
+    // Not the 2 Ollama models, the Hugging Face and LM Studio ones, the iOS runtime,
+    // nor the 2 kept items.
+    assert_eq!(every.len(), side.findings.len() - 7);
+    assert!(!every.contains(&whisper));
+}
+
+#[test]
+fn docker_simulators_and_ollama_show_what_clears_and_what_is_kept() {
+    let (_scanned, mut harness) = scanned(Theme::Light);
+    act(&mut harness, Action::SetTab(Tab::Caches));
+    let report = &harness.state().report.as_ref().unwrap().1;
+    let caches = &report.caches;
+    let rank = |tool: &str| {
+        caches
+            .groups
+            .iter()
+            .position(|g| g.tool == Some(tool))
+            .unwrap()
+    };
+    let docker = &caches.groups[rank("Docker")];
+    assert_eq!(docker.section, Some(Section::Containers));
+    assert_eq!(docker.size, 12_800_000 + 6_900_000 + 1_700_000);
+    assert_eq!(docker.kept, 8_300_000);
+    assert_eq!(caches.kept, 8_300_000 + 2_000_000);
+    let docker_id = docker.id;
+    let find = |name: &str| {
+        caches
+            .findings
+            .iter()
+            .find(|f| report.row_name(harness.state().session.tree().unwrap(), f) == name)
+            .unwrap()
+            .id
+    };
+    let volumes = find("Volumes");
+    let images = find("Images not in use");
+    let runtime = find("iOS 16.4 runtime");
+    let llama = find("llama3.1:70b");
+    // Ollama's folder as a whole is replaced by its models.
+    assert_eq!(caches.groups[rank("Ollama")].findings.len(), 2);
+
+    // Ticking Docker takes what clears, never the volumes; a volume can't be ticked.
+    act(
+        &mut harness,
+        Action::ToggleCleanup(Selected::Project(docker_id)),
+    );
+    assert_eq!(harness.state().cleanup_len(), 3);
+    act(
+        &mut harness,
+        Action::ToggleCleanup(Selected::Folder(volumes)),
+    );
+    assert_eq!(harness.state().cleanup_len(), 3);
+
+    // A kept item says why, and has no way into Cleanup.
+    act(&mut harness, Action::Select(Selected::Folder(volumes)));
+    harness.get_by_label_contains("Volumes hold your data");
+    assert!(harness.query_by_label("Add to Cleanup").is_none());
+    assert!(harness.query_by_label("Reveal in Finder").is_none());
+
+    // What the tool clears says with which command.
+    act(&mut harness, Action::Select(Selected::Folder(images)));
+    harness.get_by_label("CLEARED WITH DOCKER’S COMMAND");
+    screenshot(&mut harness, "docker-daylight");
+    act(&mut harness, Action::Select(Selected::Folder(runtime)));
+    harness.get_by_label("CLEARED WITH XCODE’S COMMAND");
+    harness.get_by_label_contains("Comes back by downloading it again in Xcode");
+
+    // An Ollama model goes to the Trash, and says it comes back only by downloading.
+    act(&mut harness, Action::Select(Selected::Folder(llama)));
+    harness.get_by_label_contains("Comes back only by downloading it again");
+    assert!(
+        harness
+            .query_by_label("CLEARED WITH OLLAMA’S COMMAND")
+            .is_none()
+    );
+    act(&mut harness, Action::SelectRoot);
+    screenshot(&mut harness, "tools-daylight");
+}
+
+#[test]
+fn tools_in_ember() {
+    let (_scanned, mut harness) = scanned(Theme::Dark);
+    act(&mut harness, Action::SetTab(Tab::Caches));
+    act(&mut harness, Action::ToggleSection(Section::Caches));
+    screenshot(&mut harness, "tools-ember");
+}
+
+#[test]
+fn a_cancelled_scan_leaves_the_tools_of_the_result_shown() {
+    let (scanned, mut harness) = scanned(Theme::Light);
+    fn nothing(_: &std::path::Path, _: &AtomicBool) -> Vec<ToolItem> {
+        Vec::new()
+    }
+    harness.state_mut().probe = Some(nothing);
+    harness
+        .state_mut()
+        .start_scan(scanned._folder.path().to_path_buf());
+    act(&mut harness, Action::CancelScan);
+    // Something changes in the result, so the report is made again.
+    let npm = id_of(&harness, "_cacache");
+    harness.state_mut().session.forget(npm);
+    harness.run_steps(3);
+    let report = &harness.state().report.as_ref().unwrap().1;
+    assert!(
+        report
+            .caches
+            .groups
+            .iter()
+            .any(|g| g.tool == Some("Docker"))
+    );
+}
+
+#[test]
+fn docker_items_clear_with_its_command_and_an_ollama_model_goes_to_the_trash() {
+    let (scanned, mut harness) = scanned(Theme::Light);
+    act(&mut harness, Action::SetTab(Tab::Caches));
+    let (docker, llama) = {
+        let report = &harness.state().report.as_ref().unwrap().1;
+        let tree = harness.state().session.tree().unwrap();
+        let docker = report
+            .caches
+            .groups
+            .iter()
+            .find(|g| g.tool == Some("Docker"))
+            .unwrap()
+            .id;
+        let llama = report
+            .caches
+            .findings
+            .iter()
+            .find(|f| report.row_name(tree, f) == "llama3.1:70b")
+            .unwrap()
+            .id;
+        (docker, llama)
+    };
+    act(
+        &mut harness,
+        Action::ToggleCleanup(Selected::Project(docker)),
+    );
+    act(&mut harness, Action::ToggleCleanup(Selected::Folder(llama)));
+    // The bar says that some of it is cleared by a tool, not moved to the Trash.
+    harness.get_by_label("Review & Clear…");
+
+    let ids = harness.state().collector.items().to_vec();
+    act(&mut harness, Action::AskToRemove(ids.clone()));
+    harness.get_by_label_contains("Docker clears its items with its own command");
+    screenshot(&mut harness, "review-clear-daylight");
+    harness.get_by_label("true image prune -a -f");
+
+    act(&mut harness, Action::Remove(ids, Removal::Delete));
+    for _ in 0..100 {
+        if harness.state().clearing.is_none() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        harness.run_steps(1);
+    }
+    harness.run_steps(2);
+    assert!(harness.state().clearing.is_none());
+    let report = &harness.state().report.as_ref().unwrap().1;
+    let docker = report
+        .caches
+        .groups
+        .iter()
+        .find(|g| g.tool == Some("Docker"))
+        .unwrap();
+    // What Docker cleared is gone; the volumes it keeps stay.
+    assert_eq!(docker.size, 0);
+    assert_eq!(docker.kept, 8_300_000);
+    // The model's own blob and manifest are gone; the other model is untouched.
+    let models = scanned._home.path().join(".ollama/models");
+    assert!(!models.join("blobs/sha256-11a3a").exists());
+    assert!(
+        !models
+            .join("manifests/registry.ollama.ai/library/llama3.1/70b")
+            .exists()
+    );
+    assert!(models.join("blobs/sha256-c0de").exists());
+    assert_eq!(harness.state().cleanup_len(), 0);
+    harness.get_by_label_contains("Cleared 4 items");
+}

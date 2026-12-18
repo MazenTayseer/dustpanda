@@ -1,14 +1,38 @@
-//! The first screen: the places build folders usually are, recent scans, or any folder.
+//! The first screen: the folder panel on the left to browse to any folder, and on the
+//! right the places build folders usually are and recent scans, each a click from a scan.
 
 use super::app::{Action, Places, RecentScan};
 use eframe::egui::{self, RichText, Ui};
+use kit::widgets;
 use kit::widgets::icons::Icon;
-use kit::widgets::places::{PlaceRow, place_row, section_label};
-use kit::widgets::{self, Kind};
+use kit::widgets::places::{self, PlaceRow, place_row, section_label};
 use kit::{format, theme};
 use std::path::{Path, PathBuf};
 
-const MAX_WIDTH: f32 = 760.0;
+pub use flows::Browser;
+
+const MAX_WIDTH: f32 = 800.0;
+
+/// The folder panel: the home folder, opened on the projects folder when there is one.
+pub fn folders(ui: &mut Ui, browser: &mut Browser, places: &Places, actions: &mut Vec<Action>) {
+    let mut roots = Vec::new();
+    if let Some(home) = &places.home {
+        roots.push(flows::Root {
+            icon: Icon::Home,
+            name: super::file_name(home),
+            path: home.clone(),
+        });
+    }
+    browser.set_roots(
+        roots,
+        places.developer.as_deref().or(places.home.as_deref()),
+    );
+    match flows::folders(ui, browser) {
+        Some(flows::Pick::Scan(path)) => actions.push(Action::Scan(path)),
+        Some(flows::Pick::ChooseFolder) => actions.push(Action::ChooseFolder),
+        None => {}
+    }
+}
 
 pub fn show(
     ui: &mut Ui,
@@ -18,30 +42,49 @@ pub fn show(
     actions: &mut Vec<Action>,
 ) {
     let p = theme::palette(ui.ctx());
+    // The footer: dropping, and how to reach protected folders.
+    egui::Panel::bottom("welcome-footer")
+        .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 10)))
+        .show_separator_line(false)
+        .show(ui, |ui| {
+            let width = (ui.available_width() - 32.0).min(MAX_WIDTH);
+            ui.horizontal(|ui| {
+                ui.add_space(16.0);
+                ui.set_max_width(width + 16.0);
+                ui.label(
+                    RichText::new("You can also drop your projects folder onto this window.")
+                        .color(p.text_muted),
+                );
+                if kit::frame::MAC {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if widgets::link(ui, "How to look in protected folders", 14.0).clicked() {
+                            actions.push(Action::ShowFullDiskAccess);
+                        }
+                    });
+                }
+            });
+        });
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        let width = (ui.available_width() - 48.0).min(MAX_WIDTH);
-        let side = (ui.available_width() - width) / 2.0;
+        let width = (ui.available_width() - 32.0).min(MAX_WIDTH);
+        let side = 16.0;
         let indent = |ui: &mut Ui| ui.add_space(side);
-        ui.add_space(40.0);
+        ui.add_space(10.0);
         ui.horizontal(|ui| {
             indent(ui);
-            let (mark, _) = ui.allocate_exact_size(egui::Vec2::splat(44.0), egui::Sense::hover());
-            super::mark::paint_mark(ui.painter(), mark);
-            ui.add_space(8.0);
             ui.vertical(|ui| {
-                ui.set_max_width(width - 52.0);
-                ui.spacing_mut().item_spacing.y = 2.0;
-                ui.label(RichText::new("Clear what your build tools rebuild").font(theme::bold(30.0)));
+                ui.set_max_width(width);
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.label(RichText::new("Clear what your build tools rebuild").font(theme::heavy(36.0)));
                 ui.label(
                     RichText::new("Dev Sweep finds dependency and build folders (node_modules, target, .venv, DerivedData…) and groups them by project, so you can clear the ones you no longer work on. They come back the next time you build.")
-                        .font(theme::regular(14.0))
+                        .font(theme::regular(15.0))
                         .color(p.text_muted),
                 );
             });
         });
-        ui.add_space(32.0);
+        ui.add_space(26.0);
 
-        section_label(ui, side, "PLACES TO LOOK");
+        section_label(ui, side, "Places to look");
         for (row, path) in places_to_scan(places, recent, now) {
             ui.horizontal(|ui| {
                 indent(ui);
@@ -49,125 +92,82 @@ pub fn show(
                     actions.push(Action::Scan(path.clone()));
                 }
             });
-            ui.add_space(8.0);
+            ui.add_space(10.0);
         }
 
-        ui.add_space(12.0);
-        ui.horizontal(|ui| {
-            indent(ui);
-            if widgets::button(ui, "Choose a Folder…", Kind::Primary, true).clicked() {
-                actions.push(Action::ChooseFolder);
-            }
-            ui.add_space(4.0);
-            ui.label(RichText::new("or drop your projects folder onto this window").color(p.text_muted));
-        });
-        if kit::frame::MAC {
-            ui.add_space(14.0);
-            ui.horizontal(|ui| {
-                indent(ui);
-                if widgets::link(ui, "How to let Dev Sweep look in protected folders (Full Disk Access)", 13.0).clicked() {
-                    actions.push(Action::ShowFullDiskAccess);
-                }
-            });
-        }
-
-        let fixed = [&places.home, &places.developer, &places.derived_data];
+        let fixed = [&places.home, &places.developer];
         let others: Vec<&RecentScan> = recent
             .iter()
             .filter(|r| !fixed.iter().any(|f| f.as_ref() == Some(&r.path)))
             .collect();
         if !others.is_empty() {
-            ui.add_space(36.0);
-            section_label(ui, side, "RECENT");
+            ui.add_space(20.0);
+            section_label(ui, side, "Recent");
             for scan in others {
-                let row = PlaceRow {
-                    icon: Icon::Folder,
-                    name: super::file_name(&scan.path),
-                    kind: parent(&scan.path).to_uppercase(),
-                    gauge: None,
-                    note: last_scan(Some(scan), now),
-                };
                 ui.horizontal(|ui| {
                     indent(ui);
-                    if place_row(ui, &row, width).clicked() {
+                    let row = places::recent_row(
+                        ui,
+                        &super::file_name(&scan.path),
+                        &scan.path.display().to_string(),
+                        &format::bytes(scan.junk),
+                        &format::ago(now.saturating_sub(scan.scanned_at)),
+                        width,
+                    );
+                    if row.clicked() {
                         actions.push(Action::Scan(scan.path.clone()));
                     }
                 });
-                ui.add_space(8.0);
             }
         }
-        ui.add_space(32.0);
+        ui.add_space(24.0);
     });
 }
 
 fn places_to_scan(places: &Places, recent: &[RecentScan], now: u64) -> Vec<(PlaceRow, PathBuf)> {
     let last = |path: &Path| last_scan(recent.iter().find(|r| r.path == path), now);
     let mut list = Vec::new();
-    if let Some(home) = &places.home {
+    let mut add = |icon, name: &str, kind: String, path: &PathBuf| {
         list.push((
             PlaceRow {
-                icon: Icon::Home,
-                name: "Home".into(),
-                kind: format!("ALL YOUR FILES · {}", super::file_name(home).to_uppercase()),
+                icon,
+                name: name.into(),
+                kind,
                 gauge: None,
-                note: last(home),
+                note: last(path),
             },
-            home.clone(),
+            path.clone(),
         ));
+    };
+    if let Some(home) = &places.home {
+        add(
+            Icon::Home,
+            "Home",
+            format!("All your files, {}", super::file_name(home)),
+            home,
+        );
     }
     if let Some(developer) = &places.developer {
-        list.push((
-            PlaceRow {
-                icon: Icon::Folder,
-                name: "Developer".into(),
-                kind: "YOUR PROJECTS FOLDER".into(),
-                gauge: None,
-                note: last(developer),
-            },
-            developer.clone(),
-        ));
-    }
-    if let Some(derived) = &places.derived_data {
-        list.push((
-            PlaceRow {
-                icon: Icon::Folder,
-                name: "Xcode Build Data".into(),
-                kind: "DERIVEDDATA".into(),
-                gauge: None,
-                note: last(derived),
-            },
-            derived.clone(),
-        ));
+        add(
+            Icon::Folder,
+            "Developer",
+            "Your projects folder".into(),
+            developer,
+        );
     }
     list
 }
 
-/// What the right side of a place says: the junk found last time, or that it is new.
+/// What the right side of a place says: what there was to clear last time, or that it is new.
 fn last_scan(scan: Option<&RecentScan>, now: u64) -> String {
     scan.map_or_else(
         || "Not scanned yet".into(),
         |r| {
-            format!(
-                "{} of junk · {}",
-                format::bytes(r.junk),
-                format::ago(now.saturating_sub(r.scanned_at))
-            )
+            let when = match now.saturating_sub(r.scanned_at) {
+                s if s < 86_400 => "today".to_string(),
+                s => format::ago(s),
+            };
+            format!("{} to clear · {when}", format::bytes(r.junk))
         },
     )
-}
-
-/// The folder `path` is in, with the home folder as "~".
-fn parent(path: &Path) -> String {
-    let parent = path.parent().unwrap_or(path);
-    match std::env::var_os("HOME").map(PathBuf::from) {
-        Some(home) if parent.starts_with(&home) => {
-            let rest = parent.strip_prefix(&home).unwrap_or(parent);
-            if rest.as_os_str().is_empty() {
-                "~".into()
-            } else {
-                format!("~/{}", rest.display())
-            }
-        }
-        _ => parent.display().to_string(),
-    }
 }

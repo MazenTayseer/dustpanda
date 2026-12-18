@@ -1,20 +1,21 @@
 //! The egui interface.
 //!
 //! - `app`          the app state, the screen layout and what each action does
-//! - `welcome`      the first screen: places to look in, recent scans, any folder
-//! - `results`      the header of a finished scan: the junk total, its bar and legend
-//! - `list`         the projects and their junk folders, and the selection strip under them
-//! - `map`          the treemap: projects, and the junk folders inside each
+//! - `welcome`      the first screen: the folder panel, places to look in, recent scans
+//! - `results`      the header over the map, the details strip, "nothing to clear"
+//! - `list`         the folder panel of a scan: projects and their build folders
+//! - `map`          the map: projects, or the build folders of the open one
 //! - `places_menu`  the menu under the arrow of "Scan Folder…"
-//! - `mark`         the app's mark (the icon, drawn in code)
 
 mod app;
 mod list;
 mod map;
-mod mark;
 mod places_menu;
 mod results;
 mod welcome;
+
+#[cfg(test)]
+mod tests;
 
 pub use app::App;
 use kit::theme;

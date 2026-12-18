@@ -26,7 +26,7 @@ fn main() {
     let scan_time = started.elapsed();
 
     let started = Instant::now();
-    let findings = find_junk(&tree);
+    let findings = find_junk(&tree, &[]);
     let find_time = started.elapsed();
 
     let root = tree.node(Tree::ROOT);
@@ -36,7 +36,9 @@ fn main() {
     }
     let mut by_kind: BTreeMap<Ecosystem, (usize, u64)> = BTreeMap::new();
     for f in &findings {
-        let entry = by_kind.entry(f.rule.ecosystem).or_default();
+        let entry = by_kind
+            .entry(f.ecosystem().expect("a build folder"))
+            .or_default();
         entry.0 += 1;
         entry.1 += f.size;
     }
@@ -73,16 +75,16 @@ fn main() {
         );
     }
     let started = Instant::now();
-    let report = Report::new(&tree);
+    let report = Report::new(&tree, None, &[]);
     println!(
         "report time:  {:.2?} ({} projects)",
         started.elapsed(),
-        report.projects.len()
+        report.projects.groups.len()
     );
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
-    for p in report.projects.iter().take(10) {
+    for p in report.projects.groups.iter().take(10) {
         println!(
             "  {:>8.2} GB  {:>3} folders  {:>5} days  {}",
             gb(p.size),
