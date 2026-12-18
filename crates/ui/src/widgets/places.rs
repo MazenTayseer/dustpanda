@@ -12,16 +12,16 @@ const PLACE_HEIGHT: f32 = 76.0;
 pub struct PlaceRow {
     pub icon: Icon,
     pub name: String,
-    /// What it is, in capitals under the name ("INTERNAL DISK").
+    /// What it is, under the name ("Your files, sam"). Disks show their usage there instead.
     pub kind: String,
-    /// How full the disk is, with the used and free figures, for disks.
+    /// How full the disk is, with the used ("781 GB used of 995 GB") and free figures.
     pub gauge: Option<(f32, String, String)>,
     /// For folders: what the right side says instead of a gauge.
     pub note: String,
 }
 
-/// One place as a row: an ink plate with its icon, the name and kind, the disk's gauge
-/// (or a note), and a Scan button. The whole row scans.
+/// One place as a card: its icon, the name and what it is, the disk's usage bar (or a
+/// note), and a Scan button. The whole card scans.
 pub fn place_row(ui: &mut Ui, place: &PlaceRow, width: f32) -> egui::Response {
     let p = theme::palette(ui.ctx());
     let (rect, response) = ui.allocate_exact_size(vec2(width, PLACE_HEIGHT), Sense::click());
@@ -32,56 +32,48 @@ pub fn place_row(ui: &mut Ui, place: &PlaceRow, width: f32) -> egui::Response {
     let painter = ui.painter();
     painter.rect(
         rect,
-        theme::RADIUS_PANEL,
-        p.bg,
-        Stroke::new(1.0, if hovered { p.border_strong } else { p.border }),
+        p.r_panel,
+        if hovered && p.dark { p.hover } else { p.bg },
+        Stroke::new(1.0, if hovered { p.border_strong } else { p.bg }),
         StrokeKind::Inside,
     );
-    let inner = rect.shrink2(vec2(18.0, 0.0));
+    let inner = rect.shrink2(vec2(20.0, 0.0));
 
-    let plate = Rect::from_min_size(
-        pos2(inner.left(), rect.center().y - 20.0),
-        Vec2::splat(40.0),
+    let icon = Rect::from_min_size(
+        pos2(inner.left(), rect.center().y - 10.0),
+        Vec2::splat(20.0),
     );
-    painter.rect_filled(plate, theme::RADIUS_CONTROL, p.text);
-    icons::paint(painter, plate.shrink(11.0), place.icon, p.bg);
+    icons::paint(painter, icon, place.icon, p.text);
 
-    // The Scan button: drawn, since the whole row is the click target.
-    let label = painter.layout_no_wrap("Scan".into(), theme::semibold(14.0), p.text);
+    // The Scan button: drawn, since the whole card is the click target.
+    let label = painter.layout_no_wrap("Scan".into(), theme::semibold(14.0), p.accent_fill_text);
     let button = Rect::from_min_size(
         pos2(
-            inner.right() - label.size().x - 32.0,
+            inner.right() - label.size().x - 34.0,
             rect.center().y - theme::CONTROL_HEIGHT / 2.0,
         ),
-        vec2(label.size().x + 32.0, theme::CONTROL_HEIGHT),
+        vec2(label.size().x + 34.0, theme::CONTROL_HEIGHT),
     );
-    let (fill, ink) = if hovered {
-        (p.text, p.bg)
+    let fill = if hovered {
+        p.accent_fill.gamma_multiply(0.9)
     } else {
-        (p.bg, p.text)
+        p.accent_fill
     };
-    painter.rect(
-        button,
-        theme::RADIUS_CONTROL,
-        fill,
-        Stroke::new(2.0, p.text),
-        StrokeKind::Inside,
-    );
-    painter.text(
-        button.center(),
-        Align2::CENTER_CENTER,
-        "Scan",
-        theme::semibold(14.0),
-        ink,
+    painter.rect_filled(button, p.r_control, fill);
+    painter.galley(
+        button.center() - label.size() / 2.0,
+        label,
+        p.accent_fill_text,
     );
 
-    let text_left = plate.right() + 14.0;
-    let right = button.left() - 24.0;
-    let gauge_width = (right - text_left - 190.0).min(300.0);
-    let text_right = if place.gauge.is_some() && gauge_width >= 140.0 {
+    let text_left = icon.right() + 18.0;
+    let right = button.left() - 16.0;
+    let gauge_width = (right - text_left - 230.0).min(230.0);
+    let show_gauge = place.gauge.is_some() && gauge_width >= 100.0;
+    let text_right = if show_gauge {
         right - gauge_width - 24.0
     } else {
-        right
+        right - 160.0
     };
     let name = text_line(
         painter,
@@ -91,47 +83,123 @@ pub fn place_row(ui: &mut Ui, place: &PlaceRow, width: f32) -> egui::Response {
         text_right - text_left,
     );
     painter.galley(pos2(text_left, rect.center().y - 20.0), name, p.text);
-    let kind = text_line(
+    let under = match &place.gauge {
+        Some((_, used, _)) => used.as_str(),
+        None => place.kind.as_str(),
+    };
+    let under = text_line(
         painter,
-        &place.kind,
-        theme::condensed(12.0),
+        under,
+        theme::regular(13.0),
         p.text_muted,
         text_right - text_left,
     );
-    painter.galley(pos2(text_left, rect.center().y + 4.0), kind, p.text_muted);
+    painter.galley(pos2(text_left, rect.center().y + 3.0), under, p.text_muted);
 
     match &place.gauge {
-        Some((fraction, used, free)) if gauge_width >= 140.0 => {
+        Some((fraction, _, free)) if show_gauge => {
             let bar = Rect::from_min_size(
-                pos2(right - gauge_width, rect.center().y - 14.0),
-                vec2(gauge_width, 12.0),
+                pos2(right - gauge_width, rect.center().y - 11.0),
+                vec2(gauge_width, 8.0),
             );
-            super::paint_gauge(painter, bar, *fraction, used, free, p);
+            super::paint_usage(painter, bar, *fraction, p);
+            painter.text(
+                pos2(right, rect.center().y + 12.0),
+                Align2::RIGHT_CENTER,
+                free,
+                theme::medium(13.0),
+                p.text,
+            );
         }
-        Some(..) => {}
+        Some((_, _, free)) => {
+            painter.text(
+                pos2(right, rect.center().y),
+                Align2::RIGHT_CENTER,
+                free,
+                theme::medium(13.0),
+                p.text,
+            );
+        }
         None => {
             painter.text(
                 pos2(right, rect.center().y),
                 Align2::RIGHT_CENTER,
                 &place.note,
-                theme::regular(13.0),
-                p.text_muted,
+                theme::medium(13.0),
+                p.text,
             );
         }
     }
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// A heading for a group, in condensed capitals like a sign.
+/// A heading for a group of places ("Disks", "Recent").
 pub fn section_label(ui: &mut Ui, side: f32, text: &str) {
     let p = theme::palette(ui.ctx());
     ui.horizontal(|ui| {
         ui.add_space(side);
-        ui.label(
-            RichText::new(text)
-                .font(theme::condensed(13.0))
-                .color(p.text_muted),
-        );
+        ui.label(RichText::new(text).font(theme::bold(17.0)).color(p.text));
     });
-    ui.add_space(4.0);
+    ui.add_space(6.0);
+}
+
+/// A recent scan as a line: its name and path, a figure (how big), and when.
+pub fn recent_row(
+    ui: &mut Ui,
+    name: &str,
+    path: &str,
+    value: &str,
+    when: &str,
+    width: f32,
+) -> egui::Response {
+    let p = theme::palette(ui.ctx());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 46.0), Sense::click());
+    let painter = ui.painter();
+    if response.hovered() {
+        painter.rect_filled(rect, p.r_control, p.hover);
+    }
+    painter.hline(
+        rect.x_range(),
+        rect.bottom() - 0.5,
+        egui::Stroke::new(1.0, p.border),
+    );
+    let left = rect.left() + 18.0;
+    let right = rect.right() - 18.0;
+    let y = rect.center().y;
+    icons::paint(
+        painter,
+        Rect::from_center_size(pos2(left + 9.0, y), egui::Vec2::splat(16.0)),
+        Icon::Folder,
+        p.text,
+    );
+    let name = painter.layout_no_wrap(name.to_string(), theme::semibold(14.0), p.text);
+    let name_width = name.size().x;
+    painter.galley(pos2(left + 30.0, y - name.size().y / 2.0), name, p.text);
+    let path = text_line(
+        painter,
+        path,
+        theme::regular(13.0),
+        p.text_muted,
+        (width - name_width - 300.0).max(40.0),
+    );
+    painter.galley(
+        pos2(left + 30.0 + name_width + 12.0, y - path.size().y / 2.0),
+        path,
+        p.text_muted,
+    );
+    painter.text(
+        pos2(right, y),
+        Align2::RIGHT_CENTER,
+        when,
+        theme::regular(13.0),
+        p.text_muted,
+    );
+    painter.text(
+        pos2(right - 112.0, y),
+        Align2::RIGHT_CENTER,
+        value,
+        theme::semibold(14.0),
+        p.text,
+    );
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

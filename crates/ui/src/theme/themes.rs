@@ -1,49 +1,192 @@
-//! The two themes, in the Sorting Center look: Light (the default) and Dark.
+//! The two themes: Daylight (the default, light) and Ember (dark).
 //!
-//! Light is concrete gray under a slate shell; Dark is the same yard at night. The bin
-//! colors stay the same in both, except that Dark lifts navy and brown so they stand
-//! out from the dark ground.
+//! Daylight is a clear sky: white panels on a pale blue ground, navy ink, and charts
+//! from cool blue (small) to warm red (big). Ember is a dark plum night: panels a step
+//! above the ground, yellow for the main action, and charts that glow hotter, from deep
+//! purple to yellow. Each theme has its own font (Hanken Grotesk, Onest).
 
-use super::{Palette, alpha, hex};
+use super::{Font, Palette, alpha, hex};
 use egui::Color32;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum ThemeId {
+    /// Saved settings from before the two themes were redrawn said "Light" and "Dark".
     #[default]
-    Light,
-    Dark,
+    #[serde(alias = "Light")]
+    Daylight,
+    #[serde(alias = "Dark")]
+    Ember,
 }
 
 impl ThemeId {
-    pub const ALL: [ThemeId; 2] = [ThemeId::Light, ThemeId::Dark];
+    pub const ALL: [ThemeId; 2] = [ThemeId::Daylight, ThemeId::Ember];
 
     pub fn name(self) -> &'static str {
         match self {
-            ThemeId::Light => "Light",
-            ThemeId::Dark => "Dark",
+            ThemeId::Daylight => "Daylight",
+            ThemeId::Ember => "Ember",
+        }
+    }
+
+    /// A few words on the theme, for the Settings picker.
+    pub fn blurb(self) -> &'static str {
+        match self {
+            ThemeId::Daylight => "Light. White panels on a pale blue sky.",
+            ThemeId::Ember => "Dark. Plum panels that glow warmer for bigger and older.",
         }
     }
 
     pub fn palette(self) -> &'static Palette {
         match self {
-            ThemeId::Light => &LIGHT,
-            ThemeId::Dark => &DARK,
+            ThemeId::Daylight => &DAYLIGHT,
+            ThemeId::Ember => &EMBER,
         }
     }
 
-    /// The palette for things drawn on the shell (the top bar, the cleanup bar).
+    /// The palette for things drawn on the cleanup bar.
     pub fn shell_palette(self) -> &'static Palette {
         match self {
-            ThemeId::Light => &LIGHT_SHELL,
-            ThemeId::Dark => &DARK_SHELL,
+            ThemeId::Daylight => &DAYLIGHT_BAR,
+            ThemeId::Ember => &EMBER_BAR,
         }
     }
 }
 
-/// `p` as seen on its shell: the shell is the background, shell text the text, and the
-/// accent is the lighter blue that reads on dark slate.
-const fn on_shell(p: Palette) -> Palette {
+/// Daylight's navy ink.
+const NAVY: u32 = 0x10284a;
+/// Dark ink for labels on Ember's yellow and orange.
+const EMBER_INK: u32 = 0x1c2421;
+
+pub const DAYLIGHT: Palette = Palette {
+    dark: false,
+    font: Font::HankenGrotesk,
+    shell: hex(NAVY),
+    shell_raised: hex(0x223d63),
+    shell_border: hex(0x3a5579),
+    shell_text: hex(0xffffff),
+    shell_muted: hex(0xbcd0df),
+    ground: hex(0xd8ebf4),
+    bg: hex(0xffffff),
+    sidebar: hex(0xd8ebf4),
+    sunk: hex(0xe4f0f6),
+    border: hex(0xc3d9e5),
+    border_strong: hex(0xb4cfdd),
+    text: hex(NAVY),
+    text_muted: hex(0x48607a),
+    text_faint: hex(0x566c84),
+    accent: hex(NAVY),
+    accent_text: hex(0xffffff),
+    accent_fill: hex(NAVY),
+    accent_fill_text: hex(0xffffff),
+    selection: hex(0xdbdfe4),
+    hover: hex(0xf1f2f4),
+    danger: hex(0xb01e50),
+    danger_text: hex(0xffffff),
+    danger_ink: hex(0xb01e50),
+    warning_bg: hex(0xfff0cf),
+    warning_border: hex(0xefcf8c),
+    caution: hex(0x7d4300),
+    track: hex(0xe4f0f6),
+    tm_folder: hex(0xffffff),
+    tm_group: hex(0xdbe6ec),
+    tm_stripe: alpha(NAVY, 0.14),
+    tm_ink: hex(NAVY),
+    tm_hover: alpha(NAVY, 0.6),
+    got: hex(NAVY),
+    map_on_panel: true,
+    folder_ring: [hex(0xe9f1f5), hex(0xdce8ee), hex(0xcfdfe8)],
+    size: [
+        hex(0xc4e2ec),
+        hex(0x8fcad2),
+        hex(0xf6e48e),
+        hex(0xf8b950),
+        hex(0xec7d38),
+        hex(0xc93f24),
+    ],
+    age: [
+        hex(0xec7d38),
+        hex(0xf8b950),
+        hex(0xf6e48e),
+        hex(0xbfe0ec),
+        hex(0x74b6d6),
+        hex(0x2d6da6),
+    ],
+    size_legend: "Warmer means bigger",
+    age_legend: "Colder means longer untouched",
+    r_control: 8,
+    r_panel: 10,
+    r_dialog: 14,
+    r_tile: 3,
+};
+
+pub const EMBER: Palette = Palette {
+    dark: true,
+    font: Font::Onest,
+    shell: hex(0x1e1529),
+    shell_raised: hex(0x2b2235),
+    shell_border: hex(0x62556c),
+    shell_text: hex(0xf7eff8),
+    shell_muted: hex(0xb9a8c0),
+    ground: hex(0x100b17),
+    bg: hex(0x1e1529),
+    sidebar: hex(0x100b17),
+    sunk: hex(0x100b17),
+    border: hex(0x382a45),
+    border_strong: hex(0x62556c),
+    text: hex(0xf7eff8),
+    text_muted: hex(0xb9a8c0),
+    text_faint: hex(0xa594ad),
+    accent: hex(0xfbd65a),
+    accent_text: hex(EMBER_INK),
+    accent_fill: hex(0xfbd65a),
+    accent_fill_text: hex(EMBER_INK),
+    selection: hex(0x3f3648),
+    hover: hex(0x2b2235),
+    danger: hex(0xff8095),
+    danger_text: hex(0x2a0710),
+    danger_ink: hex(0xff8095),
+    warning_bg: hex(0x35231b),
+    warning_border: hex(0x6b4a2c),
+    caution: hex(0xffc98a),
+    track: hex(0x100b17),
+    tm_folder: hex(0x100b17),
+    tm_group: hex(0x2a1f38),
+    tm_stripe: alpha(0xffffff, 0.12),
+    tm_ink: hex(EMBER_INK),
+    tm_hover: alpha(0xf7eff8, 0.75),
+    got: hex(0xffffff),
+    map_on_panel: false,
+    folder_ring: [hex(0x2a2035), hex(0x251c30), hex(0x20182a)],
+    size: EMBER_RAMP,
+    age: EMBER_RAMP,
+    size_legend: "Hotter means bigger",
+    age_legend: "Hotter means longer untouched",
+    r_control: 6,
+    r_panel: 6,
+    r_dialog: 10,
+    r_tile: 0,
+};
+
+/// Ember's one ramp, cool to hot: for size and for time untouched alike.
+const EMBER_RAMP: [Color32; 6] = [
+    hex(0x34205a),
+    hex(0x642578),
+    hex(0xa1326f),
+    hex(0xe2624f),
+    hex(0xf58b33),
+    hex(0xfbd65a),
+];
+
+/// `p` as seen on the cleanup bar: the bar is the background, and its main button turns
+/// over (white on Daylight's navy bar; Ember keeps its yellow).
+const fn on_bar(p: Palette) -> Palette {
+    let (fill, ink) = if p.dark {
+        (p.accent_fill, p.accent_fill_text)
+    } else {
+        (hex(0xffffff), hex(NAVY))
+    };
     Palette {
+        ground: p.shell,
         bg: p.shell,
         sidebar: p.shell,
         sunk: p.shell_raised,
@@ -52,111 +195,18 @@ const fn on_shell(p: Palette) -> Palette {
         text: p.shell_text,
         text_muted: p.shell_muted,
         text_faint: p.shell_muted,
-        accent: hex(0x6f9cf0),
-        accent_text: hex(0x0b100e),
+        accent: if p.dark { p.accent } else { hex(0xffffff) },
+        accent_text: ink,
+        accent_fill: fill,
+        accent_fill_text: ink,
         selection: p.shell_raised,
         hover: alpha(0xffffff, 0.08),
         ..p
     }
 }
 
-const LIGHT_SHELL: Palette = on_shell(LIGHT);
-const DARK_SHELL: Palette = on_shell(DARK);
-
-/// The bin colors, one per category, numbered 01 to 08 on their plates. An app decides
-/// which category takes which bin (Disk Sweep: video, code, archives, apps, images,
-/// audio, documents, data).
-const BINS: [Color32; 8] = [
-    hex(0x1d4f91), // 01 navy
-    hex(0x2a7f46), // 02 green
-    hex(0xf2c12e), // 03 yellow
-    hex(0x8a5a2b), // 04 brown
-    hex(0x7b5ea7), // 05 purple
-    hex(0x17808a), // 06 teal
-    hex(0xb83b70), // 07 magenta
-    hex(0x66706e), // 08 gray
-];
-
-/// The bins in Dark: navy and brown lifted to keep 3:1 against the dark panels.
-const DARK_BINS: [Color32; 8] = {
-    let mut bins = BINS;
-    bins[0] = hex(0x2668c0);
-    bins[3] = hex(0x925f2d);
-    bins
-};
-
-/// Dark text, for light surfaces and the light bins (yellow, the "other" gray).
-const INK: u32 = 0x1c2421;
-
-pub const LIGHT: Palette = Palette {
-    dark: false,
-    shell: hex(0x22302b),
-    shell_raised: hex(0x33443d),
-    shell_border: hex(0x4b5e56),
-    shell_text: hex(0xffffff),
-    shell_muted: hex(0x9fb0a9),
-    bg: hex(0xf8f8f5),
-    sidebar: hex(0xecebe6),
-    sunk: hex(0xe3e2dc),
-    border: hex(0xd5d4cd),
-    border_strong: hex(0xbdbcb4),
-    text: hex(INK),
-    text_muted: hex(0x5d6763),
-    text_faint: hex(0x67716d),
-    accent: hex(0x2563d4),
-    accent_text: hex(0xffffff),
-    accent_fill: hex(0x2563d4),
-    accent_fill_text: hex(0xffffff),
-    selection: hex(0xdfe8f8),
-    hover: alpha(INK, 0.05),
-    danger: hex(0xc8431d),
-    warning_bg: hex(0xfdf1dc),
-    warning_border: hex(0xeed3a4),
-    caution: hex(0x9a4a0c),
-    track: hex(0xe3e2dc),
-    tm_folder: hex(0xe3e2dc),
-    tm_group: hex(0xd3d2ca),
-    tm_stripe: alpha(INK, 0.14),
-    tm_ink: hex(INK),
-    tm_hover: alpha(INK, 0.6),
-    data: BINS,
-    other: hex(0xb7b6ae),
-};
-
-pub const DARK: Palette = Palette {
-    dark: true,
-    shell: hex(0x0b100e),
-    shell_raised: hex(0x1d2623),
-    shell_border: hex(0x34413c),
-    shell_text: hex(0xe8edea),
-    shell_muted: hex(0x8f9d97),
-    bg: hex(0x19201e),
-    sidebar: hex(0x121816),
-    sunk: hex(0x212a27),
-    border: hex(0x2c3733),
-    border_strong: hex(0x3d4a45),
-    text: hex(0xe8edea),
-    text_muted: hex(0xa1ada8),
-    text_faint: hex(0x88958f),
-    accent: hex(0x6f9cf0),
-    accent_text: hex(0x0b100e),
-    accent_fill: hex(0x2a6fd8),
-    accent_fill_text: hex(0xffffff),
-    selection: hex(0x1f2f4d),
-    hover: alpha(0xffffff, 0.05),
-    danger: hex(0xc8431d),
-    warning_bg: hex(0x2c2414),
-    warning_border: hex(0x4d3d1c),
-    caution: hex(0xf0a46b),
-    track: hex(0x2a3430),
-    tm_folder: hex(0x212a27),
-    tm_group: hex(0x2e3935),
-    tm_stripe: alpha(0xffffff, 0.12),
-    tm_ink: hex(INK),
-    tm_hover: alpha(0xe8edea, 0.75),
-    data: DARK_BINS,
-    other: hex(0x8f9a96),
-};
+const DAYLIGHT_BAR: Palette = on_bar(DAYLIGHT);
+const EMBER_BAR: Palette = on_bar(EMBER);
 
 #[cfg(test)]
 mod tests {
@@ -167,13 +217,21 @@ mod tests {
     fn every_theme_keeps_text_readable() {
         for (p, name) in ThemeId::ALL
             .into_iter()
-            .flat_map(|id| [(id.palette(), id.name()), (id.shell_palette(), "shell")])
+            .flat_map(|id| [(id.palette(), id.name()), (id.shell_palette(), "bar")])
         {
             assert!(contrast(p.text, p.bg) >= 7.0, "{name}: text");
+            assert!(
+                contrast(p.text, p.ground) >= 7.0,
+                "{name}: text on the ground"
+            );
             assert!(contrast(p.text_muted, p.bg) >= 4.5, "{name}: muted text");
             assert!(
                 contrast(p.text_muted, p.sidebar) >= 4.5,
                 "{name}: muted text on the ground"
+            );
+            assert!(
+                contrast(p.text_muted, p.selection) >= 4.5,
+                "{name}: muted text on a selected row"
             );
             assert!(
                 contrast(p.text_faint, p.sidebar) >= 3.0,
@@ -188,13 +246,18 @@ mod tests {
                 "{name}: text on accent fills"
             );
             assert!(
-                contrast(Color32::WHITE, p.danger) >= 4.5,
+                contrast(p.danger_text, p.danger) >= 4.5,
                 "{name}: danger button text"
             );
-            assert!(contrast(p.shell_text, p.shell) >= 7.0, "{name}: shell text");
+            // Nothing on the bar is set in red.
+            assert!(
+                name == "bar" || contrast(p.danger_ink, p.bg) >= 4.5,
+                "{name}: danger as text"
+            );
+            assert!(contrast(p.shell_text, p.shell) >= 7.0, "{name}: bar text");
             assert!(
                 contrast(p.shell_muted, p.shell) >= 4.5,
-                "{name}: muted shell text"
+                "{name}: muted bar text"
             );
             assert!(contrast(p.caution, p.warning_bg) >= 4.5, "{name}: warnings");
             assert!(
@@ -204,37 +267,34 @@ mod tests {
         }
     }
 
-    /// Chart shapes need 3:1 against the panel they sit on. Light's yellow is the one
-    /// exception (recycling yellow); every bin also carries its name and plate number.
+    /// Every step of both ramps carries a readable label, and the ends of each ramp
+    /// are told apart by more than color: the legend names every step.
     #[test]
-    fn bins_stand_out_from_the_panels() {
+    fn labels_on_every_ramp_step_stay_readable() {
         for id in ThemeId::ALL {
             let p = id.palette();
-            for (i, color) in p.data.into_iter().enumerate() {
-                if !p.dark && i == 2 {
-                    continue;
-                }
-                assert!(
-                    contrast(color, p.bg) >= 3.0,
-                    "{}: bin {:02} on the panel",
-                    id.name(),
-                    i + 1
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn labels_on_every_bin_stay_readable() {
-        for id in ThemeId::ALL {
-            let p = id.palette();
-            for color in p.data.into_iter().chain([p.other, p.tm_group]) {
+            for color in p.size.into_iter().chain(p.age).chain([p.tm_group]) {
                 assert!(
                     contrast(p.ink_on(color), color) >= 4.5,
                     "{}: label on {color:?}",
                     id.name()
                 );
             }
+        }
+    }
+
+    /// The selected item's ring and the Cleanup outline need 3:1 against the map.
+    #[test]
+    fn map_outlines_stand_out() {
+        for id in ThemeId::ALL {
+            let p = id.palette();
+            let map = p.map_bg();
+            assert!(
+                contrast(p.got, map) >= 3.0,
+                "{}: cleanup outline",
+                id.name()
+            );
+            assert!(contrast(p.text, map) >= 3.0, "{}: selected ring", id.name());
         }
     }
 }

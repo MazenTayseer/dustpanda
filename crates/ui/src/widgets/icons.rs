@@ -6,6 +6,7 @@ use std::f32::consts::PI;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
     Back,
+    Forward,
     Up,
     Rescan,
     Disk,
@@ -21,6 +22,14 @@ pub enum Icon {
     SortUp,
     /// A sort arrow pointing down (descending).
     SortDown,
+    /// A tick, for checkboxes and the Cleanup badge.
+    Check,
+    /// A short dash, for a checkbox that is partly ticked.
+    Dash,
+    /// A padlock: something shown but kept, never cleared.
+    Lock,
+    /// A terminal prompt: cleared by a tool's own command.
+    Terminal,
 }
 
 /// Paints `icon` centered in `rect`.
@@ -36,6 +45,9 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
 
     match icon {
         Icon::Back => line(&[p(10.0, 3.5), p(5.5, 8.0), p(10.0, 12.5)]),
+        Icon::Forward => line(&[p(6.0, 3.5), p(10.5, 8.0), p(6.0, 12.5)]),
+        Icon::Check => line(&[p(3.5, 8.5), p(6.5, 11.5), p(12.5, 4.5)]),
+        Icon::Dash => line(&[p(4.0, 8.0), p(12.0, 8.0)]),
         Icon::Up => line(&[p(3.5, 10.0), p(8.0, 5.5), p(12.5, 10.0)]),
         Icon::Chevron => line(&[p(6.0, 3.5), p(10.5, 8.0), p(6.0, 12.5)]),
         Icon::ChevronOpen => line(&[p(3.5, 6.0), p(8.0, 10.5), p(12.5, 6.0)]),
@@ -105,6 +117,27 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::SortDown => {
             line(&[p(8.0, 3.0), p(8.0, 12.5)]);
             line(&[p(4.5, 9.0), p(8.0, 12.5), p(11.5, 9.0)]);
+        }
+        Icon::Lock => {
+            painter.rect_stroke(
+                Rect::from_min_max(p(3.5, 7.25), p(12.5, 13.5)),
+                1.5 * scale,
+                stroke,
+                egui::StrokeKind::Middle,
+            );
+            line(&arc(p(8.0, 5.5), 2.5 * scale, PI, 2.0 * PI));
+            line(&[p(5.5, 5.5), p(5.5, 7.25)]);
+            line(&[p(10.5, 5.5), p(10.5, 7.25)]);
+        }
+        Icon::Terminal => {
+            painter.rect_stroke(
+                Rect::from_min_max(p(1.75, 2.75), p(14.25, 13.25)),
+                2.0 * scale,
+                stroke,
+                egui::StrokeKind::Middle,
+            );
+            line(&[p(4.5, 6.2), p(6.5, 8.0), p(4.5, 9.8)]);
+            line(&[p(8.5, 10.0), p(11.5, 10.0)]);
         }
         Icon::Link => {
             line(&[p(6.5, 9.5), p(9.5, 6.5)]);

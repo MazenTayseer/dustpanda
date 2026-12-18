@@ -130,3 +130,47 @@ fn cancelling_stops_at_once_and_keeps_the_previous_result() {
     wait(&mut session);
     assert_eq!(session.scan_count(), 2);
 }
+
+#[test]
+fn a_probe_adds_entries_that_are_not_files_and_they_can_be_forgotten() {
+    use sweep::scan::scanner::ScannedEntry;
+    use sweep::scan::tree::NodeKind;
+    use sweep::system::removal::Removal;
+
+    let dir = tempfile::tempdir().unwrap();
+    write(&dir.path().join("a.txt"), 100);
+    let mut session = Session::default();
+    session
+        .start_scan_with_probe(dir.path().to_path_buf(), Vec::new(), |_cancel| {
+            vec![(
+                "tool/docker/images".into(),
+                ScannedEntry {
+                    name: "images".into(),
+                    kind: NodeKind::Other,
+                    size: 5_000,
+                    file_count: 0,
+                    modified: 42,
+                    flags: Default::default(),
+                    children: Vec::new(),
+                },
+            )]
+        })
+        .unwrap();
+    wait(&mut session);
+    let tree = session.tree().unwrap();
+    let id = tree
+        .find(Path::new("tool/docker/images"))
+        .expect("attached");
+    assert_eq!(tree.node(id).size, 5_000);
+    // Its size is not part of the scanned folder.
+    assert!(tree.node(Tree::ROOT).size < 5_000);
+
+    // Such an entry is never moved to the Trash or deleted: it has no place on disk.
+    assert!(session.remove(id, Removal::Trash).is_err());
+    assert!(session.remove(id, Removal::Delete).is_err());
+
+    let version = session.version();
+    session.forget(id);
+    assert!(session.version() > version);
+    assert!(!session.tree().unwrap().contains(id));
+}

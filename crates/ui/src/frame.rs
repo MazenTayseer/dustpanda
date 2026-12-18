@@ -1,5 +1,5 @@
-//! The window every Cleaning Kits app shares: a slate top bar with the window buttons in
-//! it, a slate cleanup bar along the bottom, and rounded panels on the ground between.
+//! The window every Cleaning Kits app shares: a top bar on the window's ground with the
+//! window buttons in it, the cleanup bar along the bottom, and rounded panels between.
 //!
 //! An app builds its frame from these, in this order each frame:
 //!
@@ -11,7 +11,7 @@
 
 use crate::theme;
 use crate::window_buttons::WindowButtons;
-use egui::{Frame, Margin, Sense, Stroke, Ui, ViewportCommand};
+use egui::{Frame, Margin, Sense, Ui, ViewportCommand};
 
 /// Whether this is macOS, where the window buttons sit in the top bar.
 pub const MAC: bool = cfg!(target_os = "macos");
@@ -23,12 +23,12 @@ pub const REVEAL_LABEL: &str = if MAC {
 } else {
     "Show in File Manager"
 };
-/// Height of the slate bar at the top of the window.
+/// Height of the bar at the top of the window.
 pub const TOP_BAR_HEIGHT: f32 = 56.0;
-/// Height of the slate cleanup bar at the bottom.
-pub const CLEANUP_BAR_HEIGHT: f32 = 64.0;
+/// Height of the cleanup bar at the bottom.
+pub const CLEANUP_BAR_HEIGHT: f32 = 68.0;
 /// Rounded panels sit on the window's ground with this much space around and between them.
-pub const PANEL_GAP: i8 = 8;
+pub const PANEL_GAP: i8 = 16;
 /// macOS: where the first window button sits, from the window's left edge.
 const WINDOW_BUTTONS_LEFT: f64 = 17.0;
 
@@ -55,7 +55,8 @@ pub fn is_fullscreen(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))
 }
 
-/// The slate top bar. It drags the window and, on macOS, holds the window buttons.
+/// The top bar, on the window's ground. It drags the window and, on macOS, holds the
+/// window buttons.
 /// `add` gets the bar's ui and how far in from the left its content should start
 /// (past the window buttons when they are shown).
 pub fn top_bar(ui: &mut Ui, buttons: Option<&WindowButtons>, add: impl FnOnce(&mut Ui, f32)) {
@@ -67,16 +68,16 @@ pub fn top_bar(ui: &mut Ui, buttons: Option<&WindowButtons>, add: impl FnOnce(&m
     egui::Panel::top("kit-top-bar")
         .exact_size(TOP_BAR_HEIGHT)
         .show_separator_line(false)
-        .frame(Frame::new().fill(p.shell))
+        .frame(Frame::new().fill(p.ground))
         .show(ui, |ui| {
-            theme::shell(ui);
             window_drag_area(ui);
             let inset = if MAC && !fullscreen { 84.0 } else { 12.0 };
             ui.horizontal_centered(|ui| add(ui, inset));
         });
 }
 
-/// The slate bar along the bottom, where gathered items wait in the Trash bin.
+/// The bar along the bottom, where gathered items wait for the Trash (navy in Daylight,
+/// a panel in Ember).
 pub fn cleanup_bar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let p = theme::palette(ui.ctx());
     egui::Panel::bottom("kit-cleanup-bar")
@@ -89,13 +90,12 @@ pub fn cleanup_bar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
         });
 }
 
-/// A rounded, outlined panel filling the space it is given (a list, a map).
+/// A rounded panel filling the space it is given (a list, a map).
 pub fn rounded_panel(ui: &mut Ui, margin: Margin, add: impl FnOnce(&mut Ui)) {
     let p = theme::palette(ui.ctx());
     Frame::new()
         .fill(p.bg)
-        .stroke(Stroke::new(1.0, p.border))
-        .corner_radius(theme::RADIUS_PANEL)
+        .corner_radius(p.r_panel)
         .inner_margin(margin)
         .show(ui, |ui| {
             ui.set_min_size(ui.available_size());

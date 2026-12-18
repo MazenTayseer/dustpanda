@@ -18,13 +18,11 @@ const FOLDER_PADDING: f64 = 1.0;
 /// Folders at least this big get a header strip with their name above their contents.
 const HEADER_MIN_WIDTH: f64 = 72.0;
 const HEADER_MIN_HEIGHT: f64 = 48.0;
-const HEADER_HEIGHT: f64 = 20.0;
-/// Big folders directly inside the shown folder are the bins: their header is a sign
-/// with the bin plate, the name and the size in large figures.
-const SIGN_MIN_WIDTH: f64 = 150.0;
-const SIGN_MIN_HEIGHT: f64 = 150.0;
-const SIGN_HEIGHT: f64 = 46.0;
-const HEADER_PADDING: f64 = 3.0;
+const HEADER_HEIGHT: f64 = 22.0;
+const HEADER_PADDING: f64 = 4.0;
+/// Folders directly inside the shown folder show their contents; anything deeper is one
+/// tile (double-click a folder to see inside it). Two levels keep every tile readable.
+const MAX_DEPTH: u16 = 2;
 /// Safety limit on how many tiles one layout can produce.
 const MAX_TILES: usize = 150_000;
 /// Files at least this big (in pixels) get their name drawn on them.
@@ -83,13 +81,10 @@ pub struct Tile {
 }
 
 impl Tile {
-    /// Whether this folder's header is a bin sign (a big folder directly inside the
-    /// shown folder): taller, with room for the size in large figures.
-    pub fn is_sign(&self) -> bool {
-        self.kind == TileKind::Dir
-            && self.depth == 1
-            && self.w as f64 >= SIGN_MIN_WIDTH
-            && self.h as f64 >= SIGN_MIN_HEIGHT
+    /// Whether this tile is a folder showing its contents (with a header when it has a
+    /// label), rather than one solid tile.
+    pub fn is_frame(&self) -> bool {
+        self.kind == TileKind::Dir && self.depth > 0 && self.depth < MAX_DEPTH
     }
 }
 
@@ -115,28 +110,24 @@ fn layout_node(tree: &Tree, id: NodeId, rect: Rect, depth: u16, tiles: &mut Vec<
         TileKind::File
     };
     let mut tile = make_tile(id, kind, node.file_type, rect, depth, node.size, 1);
-    if kind == TileKind::File && rect.w >= LABEL_MIN_WIDTH && rect.h >= LABEL_MIN_HEIGHT {
+    let solid = kind == TileKind::File || depth >= MAX_DEPTH;
+    if solid && rect.w >= LABEL_MIN_WIDTH && rect.h >= LABEL_MIN_HEIGHT {
         tile.label = Some(tree.name(id));
     }
     tiles.push(tile);
-    if kind != TileKind::Dir || tiles.len() >= MAX_TILES {
+    if solid || tiles.len() >= MAX_TILES {
         return;
     }
 
     let inner = if depth == 0 {
         rect
     } else if rect.w >= HEADER_MIN_WIDTH && rect.h >= HEADER_MIN_HEIGHT {
-        let header = if tiles.last().unwrap().is_sign() {
-            SIGN_HEIGHT
-        } else {
-            HEADER_HEIGHT
-        };
         tiles.last_mut().unwrap().label = Some(tree.name(id));
         Rect {
             x: rect.x + HEADER_PADDING,
-            y: rect.y + header,
+            y: rect.y + HEADER_HEIGHT,
             w: rect.w - 2.0 * HEADER_PADDING,
-            h: rect.h - header - HEADER_PADDING,
+            h: rect.h - HEADER_HEIGHT - HEADER_PADDING,
         }
     } else {
         rect.inset(FOLDER_PADDING)
@@ -490,7 +481,8 @@ mod tests {
             ),
         );
         let tiles = layout(&tree, Tree::ROOT, 300.0, 200.0);
-        assert_eq!(tiles.len(), tree.nodes.len());
+        // Everything but c1.zip, which is inside c, two levels down: c is one solid tile.
+        assert_eq!(tiles.len(), tree.nodes.len() - 1);
         assert_eq!(tiles[0].id, Tree::ROOT);
 
         let by_id = |id: NodeId| tiles.iter().find(|t| t.id == id).unwrap();
@@ -501,8 +493,14 @@ mod tests {
             assert!(tile.x + tile.w <= parent.x + parent.w + 0.001);
             assert!(tile.y + tile.h <= parent.y + parent.h + 0.001);
         }
-        // The leaf files get the file type color.
-        let c1 = tiles.iter().find(|t| tree.name(t.id) == "c1.zip").unwrap();
-        assert_eq!(c1.file_type, FileType::Archive);
+        let c = tiles.iter().find(|t| tree.name(t.id) == "c").unwrap();
+        assert!(!c.is_frame(), "c is drawn as one tile");
+        assert!(
+            tiles
+                .iter()
+                .find(|t| tree.name(t.id) == "b")
+                .unwrap()
+                .is_frame()
+        );
     }
 }

@@ -20,14 +20,16 @@ pub fn toast(ctx: &egui::Context, message: &str, since: Instant) -> bool {
         .order(egui::Order::Tooltip)
         .show(ctx, |ui| {
             Frame::new()
-                .fill(p.text)
-                .corner_radius(theme::RADIUS_CONTROL)
-                .inner_margin(Margin::symmetric(16, 8))
+                .fill(p.accent_fill)
+                .corner_radius(p.r_control)
+                .inner_margin(Margin::symmetric(16, 9))
                 .show(ui, |ui| {
                     // One line: an anchored area shrinks to fit, so let the message set the width.
                     ui.add(
                         egui::Label::new(
-                            RichText::new(message).font(theme::medium(12.0)).color(p.bg),
+                            RichText::new(message)
+                                .font(theme::semibold(13.0))
+                                .color(p.accent_fill_text),
                         )
                         .extend(),
                     );

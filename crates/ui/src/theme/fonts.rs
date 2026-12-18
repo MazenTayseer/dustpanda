@@ -1,19 +1,27 @@
 //! The fonts, bundled with every app (SIL Open Font License, see `assets/fonts/OFL-*.txt`):
 //!
-//! - Barlow (Regular, Medium, SemiBold, Bold): all text
-//! - Barlow Condensed Bold: bin plates and labels, set in capitals
-//! - Overpass Mono: sizes, counts, percents and paths, so columns line up
+//! - Hanken Grotesk: all text in Daylight
+//! - Onest: all text in Ember
+//! - Overpass Mono: a fallback for symbols the two lack (arrows, ⌘)
 //!
-//! Overpass Mono, then egui's own fonts, follow each one as fallbacks for other symbols
-//! (arrows, ⌘).
+//! Both theme fonts are variable fonts; each weight used is the same file set to that
+//! weight. Switching themes swaps the whole set (`definitions`).
 
-use egui::{FontData, FontDefinitions, FontFamily, FontId};
+use egui::epaint::text::VariationCoords;
+use egui::{FontData, FontDefinitions, FontFamily, FontId, FontTweak};
 use std::sync::Arc;
+
+/// The font of a theme.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Font {
+    HankenGrotesk,
+    Onest,
+}
 
 const MEDIUM: &str = "medium";
 const SEMIBOLD: &str = "semibold";
 const BOLD: &str = "bold";
-const CONDENSED: &str = "condensed";
+const HEAVY: &str = "heavy";
 
 pub fn regular(size: f32) -> FontId {
     FontId::proportional(size)
@@ -31,51 +39,59 @@ pub fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(BOLD.into()))
 }
 
-/// Barlow Condensed Bold, for plates and labels; pass the text in capitals.
-pub fn condensed(size: f32) -> FontId {
-    FontId::new(size, FontFamily::Name(CONDENSED.into()))
+/// The heaviest weight, for the big totals and screen titles.
+pub fn heavy(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(HEAVY.into()))
 }
 
-/// Overpass Mono, for numbers and paths.
+/// Short labels set apart from the text (column heads, section names): semibold now
+/// that the themes have no condensed face.
+pub fn condensed(size: f32) -> FontId {
+    semibold(size)
+}
+
+/// Numbers and paths: the theme's font, medium, so sizes read firmly in columns.
 pub fn mono(size: f32) -> FontId {
     FontId::monospace(size)
 }
 
-pub(super) fn definitions() -> FontDefinitions {
+pub(super) fn definitions(font: Font) -> FontDefinitions {
+    let (bytes, heaviest): (&'static [u8], f32) = match font {
+        Font::HankenGrotesk => (
+            include_bytes!("../../assets/fonts/HankenGrotesk-Variable.ttf"),
+            800.0,
+        ),
+        Font::Onest => (
+            include_bytes!("../../assets/fonts/Onest-Variable.ttf"),
+            700.0,
+        ),
+    };
     let mut fonts = FontDefinitions::default();
-    let files: [(&str, &'static [u8]); 6] = [
-        (
-            "barlow",
-            include_bytes!("../../assets/fonts/Barlow-Regular.ttf"),
-        ),
-        (
-            "barlow-medium",
-            include_bytes!("../../assets/fonts/Barlow-Medium.ttf"),
-        ),
-        (
-            "barlow-semibold",
-            include_bytes!("../../assets/fonts/Barlow-SemiBold.ttf"),
-        ),
-        (
-            "barlow-bold",
-            include_bytes!("../../assets/fonts/Barlow-Bold.ttf"),
-        ),
-        (
-            "barlow-condensed",
-            include_bytes!("../../assets/fonts/BarlowCondensed-Bold.ttf"),
-        ),
-        (
-            "overpass-mono",
-            include_bytes!("../../assets/fonts/OverpassMono-Regular.ttf"),
-        ),
+    let weights = [
+        ("text-400", 400.0),
+        ("text-500", 500.0),
+        ("text-600", 600.0),
+        ("text-700", 700.0),
+        ("text-heavy", heaviest),
     ];
-    for (name, bytes) in files {
-        fonts
-            .font_data
-            .insert(name.into(), Arc::new(FontData::from_static(bytes)));
+    for (name, weight) in weights {
+        let tweak = FontTweak {
+            coords: VariationCoords::new([(b"wght", weight)]),
+            ..FontTweak::default()
+        };
+        fonts.font_data.insert(
+            name.into(),
+            Arc::new(FontData::from_static(bytes).tweak(tweak)),
+        );
     }
+    fonts.font_data.insert(
+        "overpass-mono".into(),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../../assets/fonts/OverpassMono-Regular.ttf"
+        ))),
+    );
 
-    // Barlow has no arrows or ⌘; Overpass Mono has them, so it comes right after.
+    // Neither font has ⌘; Overpass Mono has it, then egui's own fonts cover the rest.
     let fallback = [
         vec!["overpass-mono".to_string()],
         fonts.families[&FontFamily::Proportional].clone(),
@@ -83,12 +99,12 @@ pub(super) fn definitions() -> FontDefinitions {
     .concat();
     let family = |first: &str| [vec![first.to_string()], fallback.clone()].concat();
     for (family_id, font) in [
-        (FontFamily::Proportional, "barlow"),
-        (FontFamily::Name(MEDIUM.into()), "barlow-medium"),
-        (FontFamily::Name(SEMIBOLD.into()), "barlow-semibold"),
-        (FontFamily::Name(BOLD.into()), "barlow-bold"),
-        (FontFamily::Name(CONDENSED.into()), "barlow-condensed"),
-        (FontFamily::Monospace, "overpass-mono"),
+        (FontFamily::Proportional, "text-400"),
+        (FontFamily::Name(MEDIUM.into()), "text-500"),
+        (FontFamily::Name(SEMIBOLD.into()), "text-600"),
+        (FontFamily::Name(BOLD.into()), "text-700"),
+        (FontFamily::Name(HEAVY.into()), "text-heavy"),
+        (FontFamily::Monospace, "text-500"),
     ] {
         fonts.families.insert(family_id, family(font));
     }

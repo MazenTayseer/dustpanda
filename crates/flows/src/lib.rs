@@ -1,8 +1,9 @@
 //! The parts every Cleaning Kits app shares between finding things and removing them,
 //! drawn with the shared kit and working on a `sweep` scan:
 //!
+//! - `browser`     the welcome screens' folder panel: disks and home as a tree
 //! - `Collector`   the gathered items, waiting in the Trash bin
-//! - `bar`         the cleanup bar's contents: the blue Trash bin, the total, Review
+//! - `bar`         the cleanup bar's contents: the gathered items as chips, the total, Review
 //! - `review`      the review before removing, and the "Delete permanently?" question
 //! - `dialogs`     Settings (the theme), the Full Disk Access help, the plain dialog frame
 //! - `scanning`    the screen shown while a new scan runs
@@ -12,6 +13,7 @@
 //! which the app turns into its own actions.
 
 mod bar;
+mod browser;
 mod collector;
 pub mod dialogs;
 mod review;
@@ -19,6 +21,7 @@ mod scanning;
 mod toast;
 
 pub use bar::bar;
+pub use browser::{Browser, Pick, Root, folders};
 pub use collector::Collector;
 pub use review::{Review, review};
 pub use scanning::scanning;
@@ -26,17 +29,17 @@ pub use toast::toast;
 
 use egui::Color32;
 use kit::theme::ThemeId;
-use sweep::scan::NodeId;
+use sweep::scan::{NodeId, Tree};
 use sweep::system::removal::Removal;
 
 /// What the person did in a shared part.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
-    /// Open the review for these items (the Trash bin's button).
+    /// Open the review for these items (the cleanup bar's button).
     Review(Vec<NodeId>),
-    /// Show this item (a chip in the Trash bin was clicked).
+    /// Show this item (a chip on the cleanup bar was clicked).
     Select(NodeId),
-    /// Take this item out of the Trash bin.
+    /// Take this item out of Cleanup.
     RemoveFromCleanup(NodeId),
     /// Remove these items, to the Trash or permanently (confirmed).
     Remove(Vec<NodeId>, Removal),
@@ -51,10 +54,51 @@ pub enum Event {
 
 /// How the app marks an item in the shared parts.
 pub trait Marks {
-    /// The item's bin (0 to 7) and the color to fill its plate with, when it has one.
-    fn plate(&self, id: NodeId) -> Option<(usize, Color32)>;
+    /// The item's color in the app's charts (its size or age step), when it has one.
+    fn color(&self, id: NodeId) -> Option<Color32>;
     /// A line about the item for the review, under its path (Dev Sweep: how it comes back).
     fn note(&self, _id: NodeId) -> Option<String> {
         None
     }
+    /// The item's name in the bar and the review, when its own name says too little
+    /// (Dev Sweep: "raycaster/target" instead of "target").
+    fn name(&self, _id: NodeId) -> Option<String> {
+        None
+    }
+    /// The item's size, when it stands for more than itself (Leftovers: an app with
+    /// everything it keeps).
+    fn size(&self, _id: NodeId) -> Option<u64> {
+        None
+    }
+    /// The line under the item's name in the review, instead of its path.
+    fn place(&self, _id: NodeId) -> Option<String> {
+        None
+    }
+    /// A warning about the item for the review (Leftovers: "asks for your password").
+    fn caution(&self, _id: NodeId) -> Option<String> {
+        None
+    }
+    /// The review's title and the sentence under it, instead of the general ones.
+    fn review_heading(&self, _ids: &[NodeId]) -> Option<(String, String)> {
+        None
+    }
+    /// What the review's total covers ("in 3 apps, 12 places"), instead of "in 3 items".
+    fn review_count(&self, _ids: &[NodeId]) -> Option<String> {
+        None
+    }
+    /// What removing these items does, when it isn't only moving them to the Trash: the
+    /// cleanup bar's button and the review's (Dev Sweep: "Review & Clear…", "Clear").
+    fn remove_labels(&self, _ids: &[NodeId]) -> Option<(String, String)> {
+        None
+    }
+}
+
+/// The item's size as the app wants it counted.
+pub(crate) fn size_of(marks: &dyn Marks, tree: &Tree, id: NodeId) -> u64 {
+    marks.size(id).unwrap_or_else(|| tree.node(id).size)
+}
+
+/// The item's name as the app wants it shown.
+pub(crate) fn name_of(marks: &dyn Marks, tree: &Tree, id: NodeId) -> String {
+    marks.name(id).unwrap_or_else(|| tree.name(id))
 }

@@ -21,7 +21,7 @@ pub fn dialog(
     let p = theme::palette(ctx);
     let frame = Frame::new()
         .fill(p.bg)
-        .corner_radius(theme::RADIUS_DIALOG)
+        .corner_radius(p.r_dialog)
         .inner_margin(24)
         .shadow(ctx.global_style().visuals.window_shadow);
     let modal = egui::Modal::new(egui::Id::unique(id))
@@ -30,7 +30,7 @@ pub fn dialog(
         .show(ctx, |ui| {
             ui.set_width(520.0);
             ui.spacing_mut().item_spacing.y = 10.0;
-            ui.label(RichText::new(title).font(theme::semibold(18.0)));
+            ui.label(RichText::new(title).font(theme::bold(19.0)));
             content(ui);
             ui.add_space(6.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| buttons(ui));

@@ -32,7 +32,7 @@ pub fn row(ui: &mut Ui, icon: Icon, name: &str, value: &str, current: bool) -> e
     } else {
         egui::Color32::TRANSPARENT
     };
-    painter.rect_filled(rect, theme::RADIUS_CONTROL, fill);
+    painter.rect_filled(rect, p.r_control, fill);
 
     let left = rect.left() + 8.0;
     let y = rect.center().y;

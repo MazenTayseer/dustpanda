@@ -24,7 +24,7 @@ pub fn settings(
     let p = theme::palette(ctx);
     let frame = Frame::new()
         .fill(p.bg)
-        .corner_radius(theme::RADIUS_DIALOG)
+        .corner_radius(p.r_dialog)
         .inner_margin(0)
         .shadow(ctx.global_style().visuals.window_shadow);
     let modal = egui::Modal::new(egui::Id::unique("settings"))
@@ -128,75 +128,83 @@ fn card(ui: &mut Ui, id: ThemeId, selected: bool, width: f32) -> egui::Response 
     } else {
         Stroke::new(1.0, chrome.border)
     };
-    painter.rect_stroke(preview, theme::RADIUS_PANEL, ring, StrokeKind::Outside);
+    painter.rect_stroke(preview, id.palette().r_panel, ring, StrokeKind::Outside);
     painter.text(
         pos2(rect.left() + 2.0, preview.bottom() + 17.0),
         egui::Align2::LEFT_CENTER,
         id.name(),
-        theme::medium(13.0),
-        if selected {
-            chrome.text
-        } else {
-            chrome.text_muted
-        },
+        theme::semibold(14.0),
+        chrome.text,
     );
+    response.clone().on_hover_text(id.blurb());
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-/// A tiny window in a theme's colors: the top bar, the folder list and a treemap.
+/// A tiny window in a theme's colors: the ground, the folder panel, a treemap in the
+/// size colors, and the cleanup bar.
 fn miniature(painter: &egui::Painter, r: Rect, p: &Palette) {
-    painter.rect_filled(r, theme::RADIUS_PANEL, p.bg);
-    // The top bar, on the shell: where you are on the left, the scan button on the right.
-    let radius = theme::RADIUS_PANEL;
+    painter.rect_filled(r, p.r_panel, p.ground);
+    let radius = (p.r_panel / 2).max(1);
+    // The cleanup bar along the bottom, with its button.
     painter.rect_filled(
-        Rect::from_min_size(r.min, vec2(r.width(), 18.0)),
+        Rect::from_min_max(pos2(r.left(), r.bottom() - 18.0), r.max),
         egui::CornerRadius {
-            nw: radius,
-            ne: radius,
-            sw: 0,
-            se: 0,
+            nw: 0,
+            ne: 0,
+            sw: p.r_panel,
+            se: p.r_panel,
         },
         p.shell,
     );
+    let bar = theme::ThemeId::ALL
+        .into_iter()
+        .find(|id| std::ptr::eq(id.palette(), p))
+        .map_or(p, |id| id.shell_palette());
     painter.rect_filled(
-        Rect::from_min_size(r.min + vec2(8.0, 8.0), vec2(26.0, 3.0)),
+        Rect::from_min_size(pos2(r.right() - 34.0, r.bottom() - 13.0), vec2(26.0, 8.0)),
         2,
-        p.shell_muted,
-    );
-    painter.rect_filled(
-        Rect::from_min_size(pos2(r.right() - 26.0, r.top() + 6.0), vec2(18.0, 7.0)),
-        2,
-        p.shell_text,
+        bar.accent_fill,
     );
 
-    // The folder list: a few rows, the second one selected.
+    // The folder panel: a few rows, the second one selected.
+    let panel = Rect::from_min_max(
+        pos2(r.left() + 7.0, r.top() + 14.0),
+        pos2(r.left() + 46.0, r.bottom() - 25.0),
+    );
+    painter.rect_filled(panel, radius, p.bg);
     for (i, width) in [24.0, 20.0, 16.0, 22.0, 14.0].into_iter().enumerate() {
-        let y = r.top() + 27.0 + i as f32 * 11.0;
+        let y = panel.top() + 7.0 + i as f32 * 11.0;
         if i == 1 {
             painter.rect_filled(
-                Rect::from_min_size(pos2(r.left() + 5.0, y - 3.0), vec2(30.0, 9.0)),
+                Rect::from_min_size(pos2(panel.left() + 2.0, y - 3.0), vec2(35.0, 9.0)),
                 2,
                 p.selection,
             );
         }
         painter.rect_filled(
-            Rect::from_min_size(pos2(r.left() + 8.0, y), vec2(width, 3.0)),
+            Rect::from_min_size(pos2(panel.left() + 5.0, y), vec2(width, 3.0)),
             2,
-            p.border_strong,
+            p.text_muted,
         );
     }
 
     // A treemap: a big tile on the left, then two columns of smaller ones.
     let map = Rect::from_min_max(
-        pos2(r.left() + 42.0, r.top() + 25.0),
-        pos2(r.right() - 8.0, r.bottom() - 8.0),
+        pos2(panel.right() + 7.0, r.top() + 14.0),
+        pos2(r.right() - 7.0, r.bottom() - 25.0),
     );
+    let map = if p.map_on_panel {
+        painter.rect_filled(map, radius, p.bg);
+        map.shrink(3.0)
+    } else {
+        map
+    };
     let gap = 2.0;
     let cols = [map.width() * 0.5, map.width() * 0.3, map.width() * 0.2];
     let tile = |x: f32, y: f32, w: f32, h: f32, color: Color32| {
         painter.rect_filled(
             Rect::from_min_size(pos2(x, y), vec2(w - gap, h - gap)),
-            3,
+            p.r_tile.min(2),
             color,
         );
     };
@@ -206,10 +214,10 @@ fn miniature(painter: &egui::Painter, r: Rect, p: &Palette) {
         map.left() + cols[0] + cols[1],
     );
     let h = map.height() + gap;
-    tile(x0, map.top(), cols[0], h, p.data[0]);
-    tile(x1, map.top(), cols[1], h * 0.6, p.data[1]);
-    tile(x1, map.top() + h * 0.6, cols[1], h * 0.4, p.data[3]);
-    tile(x2, map.top(), cols[2], h * 0.45, p.data[2]);
-    tile(x2, map.top() + h * 0.45, cols[2], h * 0.3, p.data[4]);
-    tile(x2, map.top() + h * 0.75, cols[2], h * 0.25, p.data[5]);
+    tile(x0, map.top(), cols[0], h, p.size[5]);
+    tile(x1, map.top(), cols[1], h * 0.6, p.size[4]);
+    tile(x1, map.top() + h * 0.6, cols[1], h * 0.4, p.size[3]);
+    tile(x2, map.top(), cols[2], h * 0.45, p.size[2]);
+    tile(x2, map.top() + h * 0.45, cols[2], h * 0.3, p.size[1]);
+    tile(x2, map.top() + h * 0.75, cols[2], h * 0.25, p.size[0]);
 }

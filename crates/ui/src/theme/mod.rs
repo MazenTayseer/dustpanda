@@ -1,21 +1,20 @@
 //! Colors, fonts and sizes shared by every Cleaning Kits app. A theme is a palette: the
-//! colors of the app and of its charts.
+//! colors of the app and of its charts, its font and its corners.
 //!
-//! - `themes` Light and Dark
+//! - `themes` Daylight and Ember
 //! - `fonts`  the bundled fonts and the sizes used
+//! - `ramp`   the six-step color scales of the charts (size, time untouched)
 
 mod fonts;
+mod ramp;
 mod themes;
 
-pub use fonts::{bold, condensed, medium, mono, regular, semibold};
+pub use fonts::{Font, bold, condensed, heavy, medium, mono, regular, semibold};
+pub use ramp::{AGE_STEPS, Ramp, age_step, size_steps};
 pub use themes::ThemeId;
 
 use egui::{self, Color32, Theme};
 
-/// Corner radii, from small to large: buttons and inputs, panels and menus, dialogs.
-pub const RADIUS_CONTROL: u8 = 4;
-pub const RADIUS_PANEL: u8 = 6;
-pub const RADIUS_DIALOG: u8 = 8;
 /// The height of buttons and other controls.
 pub const CONTROL_HEIGHT: f32 = 36.0;
 
@@ -23,16 +22,20 @@ pub const CONTROL_HEIGHT: f32 = 36.0;
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub dark: bool,
-    /// The shell: the top bar and the cleanup bar, darker than the work area in both themes.
+    /// The theme's font.
+    pub font: Font,
+    /// The cleanup bar along the bottom (navy in Daylight, a panel in Ember).
     pub shell: Color32,
-    /// Controls sitting on the shell (the view switch), and their borders.
+    /// Controls sitting on the bar, and their borders.
     pub shell_raised: Color32,
     pub shell_border: Color32,
     pub shell_text: Color32,
     pub shell_muted: Color32,
+    /// The window itself, under the top bar and between the panels.
+    pub ground: Color32,
     /// Panels, dialogs and lists.
     pub bg: Color32,
-    /// The ground the panels sit on.
+    /// The ground the panels sit on (the same as `ground`).
     pub sidebar: Color32,
     pub sunk: Color32,
     pub border: Color32,
@@ -43,13 +46,15 @@ pub struct Palette {
     /// The accent as text, lines and outlines.
     pub accent: Color32,
     pub accent_text: Color32,
-    /// The accent as a filled shape (Accent buttons, the Trash bin): a saturated blue
-    /// under white text in both themes, where `accent` is lifted for Dark.
+    /// The main action's fill (navy in Daylight, yellow in Ember) and its text.
     pub accent_fill: Color32,
     pub accent_fill_text: Color32,
     pub selection: Color32,
     pub hover: Color32,
+    /// Deleting for good: the button's fill, the text on it, and the color as text.
     pub danger: Color32,
+    pub danger_text: Color32,
+    pub danger_ink: Color32,
     pub warning_bg: Color32,
     pub warning_border: Color32,
     pub caution: Color32,
@@ -62,20 +67,36 @@ pub struct Palette {
     /// Dark text, for labels on light tiles (see `ink_on`).
     pub tm_ink: Color32,
     pub tm_hover: Color32,
-    /// The eight bin colors, for charts: one per category (file type, top folder, ...).
-    pub data: [Color32; 8],
-    /// Files of no particular type.
-    pub other: Color32,
+    /// The outline (and tick badge) of items in Cleanup, on the map.
+    pub got: Color32,
+    /// Whether the map sits on a panel (Daylight) or straight on the window (Ember).
+    pub map_on_panel: bool,
+    /// The sunburst's folder rings, from the inside out: quiet, so the files carry the color.
+    pub folder_ring: [Color32; 3],
+    /// The size ramp, small to big, and the time-untouched ramp, recent to long ago.
+    pub size: [Color32; 6],
+    pub age: [Color32; 6],
+    /// What the two ramps mean, as their legends say.
+    pub size_legend: &'static str,
+    pub age_legend: &'static str,
+    /// Corner radii: buttons and inputs, panels and menus, dialogs, map tiles.
+    pub r_control: u8,
+    pub r_panel: u8,
+    pub r_dialog: u8,
+    pub r_tile: u8,
 }
 
 impl Palette {
-    /// The chart color for category `index` (file type, top folder, ...): one of `data`,
-    /// or `other` past the end.
-    pub fn data_color(&self, index: usize) -> Color32 {
-        self.data.get(index).copied().unwrap_or(self.other)
+    /// What the map is drawn on: the panel in Daylight, the window in Ember.
+    pub fn map_bg(&self) -> Color32 {
+        if self.map_on_panel {
+            self.bg
+        } else {
+            self.ground
+        }
     }
 
-    /// The text color for labels on `fill`: white on dark bins, dark ink on light ones,
+    /// The text color for labels on `fill`: white on dark tiles, dark ink on light ones,
     /// whichever reads better.
     pub fn ink_on(&self, fill: Color32) -> Color32 {
         if contrast(Color32::WHITE, fill) >= contrast(self.tm_ink, fill) {
@@ -118,7 +139,12 @@ const fn alpha(rgb: u32, a: f32) -> Color32 {
 
 /// The shade laid over the window behind a dialog: deep enough to read as "the app is paused".
 pub fn backdrop(p: &Palette) -> Color32 {
-    Color32::from_black_alpha(if p.dark { 150 } else { 100 })
+    if p.dark {
+        Color32::from_black_alpha(150)
+    } else {
+        // Daylight dims toward its own navy rather than gray.
+        Color32::from_rgba_unmultiplied(16, 40, 74, 90)
+    }
 }
 
 /// `a` moved toward `b` by `t` (0 = a, 1 = b).
@@ -145,7 +171,7 @@ fn shell_key() -> egui::Id {
     egui::Id::unique("cleaning-kits-shell")
 }
 
-/// Marks `ui` as part of the shell (the dark top bar, the cleanup bar) for this frame:
+/// Marks `ui` as part of the shell (the cleanup bar) for this frame:
 /// call it first thing in the panel. Text in it takes the shell's colors, and widgets
 /// drawn in it pick the shell palette through `palette_in`.
 pub fn shell(ui: &mut egui::Ui) {
@@ -185,16 +211,20 @@ pub fn palette_in(ui: &egui::Ui) -> &'static Palette {
     }
 }
 
-/// Installs the fonts and the default theme (Light).
+/// Installs the fonts and the default theme (Daylight).
 pub fn install(ctx: &egui::Context) {
-    ctx.set_fonts(fonts::definitions());
     apply(ctx, ThemeId::default());
 }
 
-/// Switches the whole app, egui's own widgets included, to a theme.
+/// Switches the whole app, egui's own widgets and the font included, to a theme.
 pub fn apply(ctx: &egui::Context, id: ThemeId) {
-    ctx.data_mut(|d| d.insert_temp(active_key(), id));
+    let fonts_key = egui::Id::unique("cleaning-kits-font");
     let p = id.palette();
+    if ctx.data(|d| d.get_temp::<Font>(fonts_key)) != Some(p.font) {
+        ctx.set_fonts(fonts::definitions(p.font));
+        ctx.data_mut(|d| d.insert_temp(fonts_key, p.font));
+    }
+    ctx.data_mut(|d| d.insert_temp(active_key(), id));
     let theme = if p.dark { Theme::Dark } else { Theme::Light };
     style(ctx, theme, p);
     ctx.set_theme(theme);
@@ -218,7 +248,7 @@ fn style(ctx: &egui::Context, theme: Theme, p: &Palette) {
 
         let v = &mut style.visuals;
         v.dark_mode = p.dark;
-        v.panel_fill = p.bg;
+        v.panel_fill = p.ground;
         v.window_fill = p.bg;
         v.extreme_bg_color = p.bg;
         v.faint_bg_color = p.sunk;
@@ -227,8 +257,8 @@ fn style(ctx: &egui::Context, theme: Theme, p: &Palette) {
         v.selection.bg_fill = p.selection;
         v.selection.stroke = egui::Stroke::new(1.0, p.accent);
         v.window_stroke = egui::Stroke::NONE;
-        v.window_corner_radius = RADIUS_DIALOG.into();
-        v.menu_corner_radius = RADIUS_PANEL.into();
+        v.window_corner_radius = p.r_dialog.into();
+        v.menu_corner_radius = p.r_panel.into();
         v.popup_shadow = egui::Shadow {
             offset: [0, 12],
             blur: 32,
@@ -247,7 +277,7 @@ fn style(ctx: &egui::Context, theme: Theme, p: &Palette) {
             &mut v.widgets.active,
             &mut v.widgets.open,
         ] {
-            w.corner_radius = RADIUS_CONTROL.into();
+            w.corner_radius = p.r_control.into();
             w.fg_stroke.color = p.text;
         }
         v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, p.border);

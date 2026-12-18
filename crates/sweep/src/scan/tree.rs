@@ -4,12 +4,17 @@
 //! position in that list (its `NodeId`). The UI only ever holds these numbers
 //! and asks for details when it needs them, so it never has to load millions
 //! of entries at once.
+//!
+//! Besides the scanned folder, a tree can hold a few folders from elsewhere on the disk,
+//! scanned along with it ("attached" folders, such as a tool's cache in the home folder).
+//! Each is a top of its own: it has no parent, its full path is kept here, and it does not
+//! count toward the scanned folder's size. Everything else treats it like any other folder.
 
 use crate::scan::file_types::FileType;
 use crate::scan::scanner::ScannedEntry;
 use std::cmp::Reverse;
 use std::ffi::OsStr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub type NodeId = u32;
 
@@ -72,6 +77,8 @@ pub struct Tree {
     pub nodes: Vec<Node>,
     /// Full path of the scanned folder (the root node).
     pub root_path: PathBuf,
+    /// The attached folders: their ids and full paths.
+    attached: Vec<(NodeId, PathBuf)>,
 }
 
 impl Tree {
@@ -83,6 +90,7 @@ impl Tree {
         let mut tree = Tree {
             nodes: Vec::new(),
             root_path,
+            attached: Vec::new(),
         };
         tree.add_entry(scanned, None);
         tree
@@ -127,6 +135,44 @@ impl Tree {
         id
     }
 
+    /// Adds a folder scanned apart from the rest, at `path`, as a top of its own.
+    /// Its name is the last part of `path`.
+    pub fn attach(&mut self, path: PathBuf, mut scanned: ScannedEntry) -> NodeId {
+        if let Some(name) = path.file_name() {
+            scanned.name = name.to_owned();
+        }
+        let id = self.add_entry(scanned, None);
+        self.attached.push((id, path));
+        id
+    }
+
+    /// The attached folders' ids, in the order they were added.
+    pub fn attached(&self) -> impl Iterator<Item = NodeId> + '_ {
+        self.attached.iter().map(|(id, _)| *id)
+    }
+
+    /// The item at `path`: inside the scanned folder or inside an attached one.
+    pub fn find(&self, path: &Path) -> Option<NodeId> {
+        let tops = std::iter::once((Tree::ROOT, self.root_path.as_path()))
+            .chain(self.attached.iter().map(|(id, p)| (*id, p.as_path())));
+        for (top, top_path) in tops {
+            let Ok(rest) = path.strip_prefix(top_path) else {
+                continue;
+            };
+            let mut current = top;
+            for part in rest.components() {
+                let name = part.as_os_str();
+                current = *self
+                    .node(current)
+                    .children
+                    .iter()
+                    .find(|&&c| &*self.node(c).name == name)?;
+            }
+            return Some(current);
+        }
+        None
+    }
+
     pub fn node(&self, id: NodeId) -> &Node {
         &self.nodes[id as usize]
     }
@@ -140,7 +186,7 @@ impl Tree {
         while let Some(parent) = self.node(current).parent {
             current = parent;
         }
-        current == Tree::ROOT
+        current == Tree::ROOT || self.attached.iter().any(|(top, _)| *top == current)
     }
 
     /// The display name. The root shows its full path.
@@ -166,8 +212,14 @@ impl Tree {
 
     /// The full path on disk of a node.
     pub fn path(&self, id: NodeId) -> PathBuf {
-        let mut path = self.root_path.clone();
-        for ancestor in self.ancestors(id).into_iter().skip(1) {
+        let chain = self.ancestors(id);
+        let top = chain[0];
+        let mut path = self
+            .attached
+            .iter()
+            .find(|(t, _)| *t == top)
+            .map_or_else(|| self.root_path.clone(), |(_, p)| p.clone());
+        for ancestor in chain.into_iter().skip(1) {
             path.push(&*self.node(ancestor).name);
         }
         path
@@ -230,7 +282,9 @@ impl Tree {
     /// updates the totals of every folder above it.
     pub fn remove(&mut self, id: NodeId) {
         let Some(parent) = self.node(id).parent else {
-            return; // the root cannot be removed
+            // The root cannot be removed; an attached folder simply leaves the tree.
+            self.attached.retain(|(top, _)| *top != id);
+            return;
         };
         let (size, file_count) = (self.node(id).size, self.node(id).file_count);
         self.nodes[parent as usize].children.retain(|&c| c != id);
@@ -407,5 +461,33 @@ mod tests {
         assert_eq!(totals[FileType::Document.index()].size, 10);
         let sum: u64 = totals.iter().map(|t| t.size).sum();
         assert_eq!(sum, 360);
+    }
+
+    #[test]
+    fn an_attached_folder_has_its_own_path_and_leaves_the_root_alone() {
+        let mut tree = sample();
+        let cache = tree.attach(
+            PathBuf::from("/home/sam/.npm"),
+            dir("ignored", vec![dir("_cacache", vec![file("index", 40)])]),
+        );
+        assert_eq!(tree.name(cache), ".npm");
+        assert_eq!(tree.node(Tree::ROOT).size, 360);
+        let inner = tree.find(Path::new("/home/sam/.npm/_cacache")).unwrap();
+        assert_eq!(tree.path(inner), PathBuf::from("/home/sam/.npm/_cacache"));
+        assert!(tree.contains(inner));
+        assert_eq!(
+            tree.find(Path::new("/data/root/sub")),
+            Some(find(&tree, "sub"))
+        );
+        assert_eq!(tree.find(Path::new("/elsewhere")), None);
+
+        // Removing inside it updates the attached folder, not the scanned one.
+        tree.remove(inner);
+        assert_eq!(tree.node(cache).size, 0);
+        assert_eq!(tree.node(Tree::ROOT).size, 360);
+        // Removing the attached folder itself takes it out of the tree.
+        tree.remove(cache);
+        assert!(!tree.contains(cache));
+        assert_eq!(tree.attached().count(), 0);
     }
 }

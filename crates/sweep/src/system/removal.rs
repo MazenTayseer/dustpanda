@@ -69,6 +69,11 @@ fn removable_path(tree: &Tree, id: NodeId) -> Result<PathBuf, String> {
         return Err("The scanned folder itself can't be removed from here.".into());
     }
     let path = tree.path(id);
+    // Something a probe reported (see `Session::start_scan_with_probe`) has no place on
+    // disk; a relative path would point into whatever the current folder is.
+    if !path.is_absolute() {
+        return Err("That item is not a file, so it can't be removed from here.".into());
+    }
     if let Protection::Blocked(reason) = protection::check_here(&path) {
         return Err(format!("{} can't be removed. {reason}", path.display()));
     }

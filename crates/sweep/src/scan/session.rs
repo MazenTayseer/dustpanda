@@ -100,10 +100,69 @@ impl Session {
 
     /// Starts scanning a folder. The previous result stays until the new one is ready.
     pub fn start_scan(&mut self, path: PathBuf) -> Result<(), String> {
+        self.start_scan_with(path, Vec::new())
+    }
+
+    /// Starts scanning a folder, and with it the folders `extras` from elsewhere on the
+    /// disk, which the tree holds as attached folders (see `Tree::attach`). An extra
+    /// that is missing or unreadable is left out; one inside the folder, or holding it,
+    /// is already part of the scan and is left out too.
+    pub fn start_scan_with(&mut self, path: PathBuf, extras: Vec<PathBuf>) -> Result<(), String> {
+        self.start_scan_with_probe(path, extras, |_| Vec::new())
+    }
+
+    /// Like `start_scan_with`, and once the folders are scanned, runs `probe` on the scan
+    /// thread. What it returns is attached too: entries that stand for things that are
+    /// not files, such as what a tool reports (a Docker image), each under a made-up
+    /// path that is not absolute. Such an entry can't be moved to the Trash or deleted;
+    /// `forget` drops it.
+    pub fn start_scan_with_probe(
+        &mut self,
+        path: PathBuf,
+        extras: Vec<PathBuf>,
+        probe: impl FnOnce(&AtomicBool) -> Vec<(PathBuf, ScannedEntry)> + Send + 'static,
+    ) -> Result<(), String> {
         let root = path.clone();
-        self.spawn(path, None, move |scanned| {
-            Outcome::NewTree(Tree::from_scan(root, scanned))
+        let mut extras: Vec<PathBuf> = extras
+            .into_iter()
+            .filter(|e| !e.starts_with(&path) && !path.starts_with(e))
+            .collect();
+        extras.sort();
+        extras.dedup();
+        self.spawn(path, None, move |scanned, progress, cancel| {
+            let mut tree = Tree::from_scan(root, scanned);
+            for extra in extras {
+                if cancel.load(Ordering::Relaxed) {
+                    break;
+                }
+                if !extra.is_dir() {
+                    continue;
+                }
+                if let Ok(entry) = scanner::scan(&extra, &ScanOptions::default(), progress, cancel)
+                {
+                    tree.attach(extra, entry);
+                }
+            }
+            if !cancel.load(Ordering::Relaxed) {
+                for (key, entry) in probe(cancel) {
+                    debug_assert!(!key.is_absolute(), "a probe entry is not a file");
+                    tree.attach(key, entry);
+                }
+            }
+            Outcome::NewTree(tree)
         })
+    }
+
+    /// Drops an item from the result without touching the disk: something a probe
+    /// reported that has been cleared some other way (by the tool's own command).
+    pub fn forget(&mut self, id: NodeId) {
+        if let Some(tree) = self.tree.as_mut()
+            && tree.contains(id)
+            && id != Tree::ROOT
+        {
+            tree.remove(id);
+            self.changed();
+        }
     }
 
     /// Scans one folder of the current result again.
@@ -119,7 +178,9 @@ impl Session {
             );
         }
         let path = tree.path(id);
-        self.spawn(path, Some(id), move |scanned| Outcome::Folder(id, scanned))
+        self.spawn(path, Some(id), move |scanned, _, _| {
+            Outcome::Folder(id, scanned)
+        })
     }
 
     /// Stops the running scan. The previous result (if any) is kept.
@@ -208,7 +269,7 @@ impl Session {
         &mut self,
         path: PathBuf,
         folder: Option<NodeId>,
-        finish: impl FnOnce(ScannedEntry) -> Outcome + Send + 'static,
+        finish: impl FnOnce(ScannedEntry, &Progress, &AtomicBool) -> Outcome + Send + 'static,
     ) -> Result<(), String> {
         if self.job.is_some() {
             return Err("A scan is already running.".into());
@@ -229,7 +290,13 @@ impl Session {
                     &thread_progress,
                     &thread_cancel,
                 );
-                let _ = send.send(scanned.map(finish));
+                let outcome = scanned.map(|s| finish(s, &thread_progress, &thread_cancel));
+                // Cancelled while the extras were scanned: nothing to hand back.
+                if thread_cancel.load(Ordering::Relaxed) {
+                    let _ = send.send(Err(ScanError::Cancelled));
+                } else {
+                    let _ = send.send(outcome);
+                }
             })
             .map_err(|err| format!("Could not start the scan: {err}"))?;
         self.error = None;
