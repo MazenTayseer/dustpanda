@@ -19,8 +19,8 @@ fn harness(theme_kind: Theme) -> Harness<'static, App> {
         .build_eframe(move |cc| {
             theme::install(&cc.egui_ctx);
             let id = match theme_kind {
-                Theme::Light => theme::ThemeId::Light,
-                Theme::Dark => theme::ThemeId::Dark,
+                Theme::Light => theme::ThemeId::Daylight,
+                Theme::Dark => theme::ThemeId::Ember,
             };
             theme::apply(&cc.egui_ctx, id);
             let mut app = App::default();
@@ -126,7 +126,7 @@ fn a_finished_scan_replaces_the_welcome_screen_and_is_remembered() {
 fn the_results_show_navigation_the_map_switch_and_the_cleanup_bar() {
     let (_folder, mut harness) = scanned(Theme::Light);
     harness.get_by_label("Scan Folder…");
-    harness.get_by_label("Treemap");
+    harness.get_by_label("Map");
     harness.get_by_label("Sunburst");
     harness.get_by_label("Review & Move to Trash…");
     let id = id_of(&harness, "Raw");
@@ -136,6 +136,9 @@ fn the_results_show_navigation_the_map_switch_and_the_cleanup_bar() {
     assert_eq!(harness.state().view.zoom, id_of(&harness, "Movies"));
     act(&mut harness, Action::Back);
     assert_eq!(harness.state().view.zoom, Tree::ROOT);
+    act(&mut harness, Action::Forward);
+    assert_eq!(harness.state().view.zoom, id_of(&harness, "Movies"));
+    act(&mut harness, Action::Back);
     screenshot(&mut harness, "results-light");
 }
 
@@ -269,14 +272,14 @@ fn how_to_allow_access_is_one_click_from_the_first_screen() {
     let mut harness = harness(Theme::Dark);
     harness.run_steps(2);
     harness
-        .get_by_label("How to let Disk Sweep scan protected folders (Full Disk Access)")
+        .get_by_label("How to scan protected folders")
         .click();
     harness.run_steps(3);
     assert!(harness.state().dialog == Some(super::app::Dialog::FullDiskAccess));
 }
 
 #[test]
-fn light_and_dark_can_be_chosen_in_settings() {
+fn daylight_and_ember_can_be_chosen_in_settings() {
     let (_folder, mut harness) = scanned(Theme::Dark);
     act(&mut harness, Action::ShowSettings);
     for id in super::theme::ThemeId::ALL {
@@ -288,9 +291,9 @@ fn light_and_dark_can_be_chosen_in_settings() {
         harness.query_by_label("Map colors").is_none(),
         "map colors are switched in the results header, not here"
     );
-    harness.get_by_label("Light").click();
+    harness.get_by_label("Daylight").click();
     harness.run_steps(3);
-    assert_eq!(harness.state().theme, super::theme::ThemeId::Light);
+    assert_eq!(harness.state().theme, super::theme::ThemeId::Daylight);
     act(&mut harness, Action::CloseDialog);
     act(&mut harness, Action::SetMap(MapView::Sunburst));
     screenshot(&mut harness, "light-sunburst");

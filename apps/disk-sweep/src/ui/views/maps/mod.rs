@@ -12,7 +12,6 @@ pub use treemap::treemap;
 
 use crate::ui::theme::ThemeId;
 use crate::ui::views::View;
-use crate::ui::views::colors::ColorBy;
 use crate::ui::{Action, Scan, format, theme};
 use eframe::egui::{self, Color32, Mesh, Rect, Response, Ui};
 use std::sync::Arc as Shared;
@@ -25,6 +24,9 @@ use sweep::scan::{NodeId, NodeKind};
 pub struct MapCache {
     treemap: Option<TreemapLayout>,
     sunburst: Option<(Key, Vec<Arc>, Shared<Mesh>)>,
+    /// The folder the sunburst showed last, to notice a zoom and play it.
+    sunburst_zoom: Option<NodeId>,
+    sunburst_motion: Option<sunburst::Motion>,
     /// The item a right-click menu is open for.
     menu_target: Option<NodeId>,
 }
@@ -37,8 +39,8 @@ pub(super) struct TreemapLayout {
     pub mesh: Shared<Mesh>,
 }
 
-/// What a layout depends on: the folder, the data version, the area, and the colors.
-pub(super) type Key = (NodeId, u64, [i32; 4], (ThemeId, ColorBy, bool));
+/// What a layout depends on: the folder, the data version, the area, and the theme.
+pub(super) type Key = (NodeId, u64, [i32; 4], ThemeId);
 
 pub(super) fn key(ui: &Ui, view: &View, version: u64, rect: Rect) -> Key {
     let area = [
@@ -47,12 +49,7 @@ pub(super) fn key(ui: &Ui, view: &View, version: u64, rect: Rect) -> Key {
         rect.width() as i32,
         rect.height() as i32,
     ];
-    let look = (
-        theme::active(ui.ctx()),
-        view.color_by,
-        ui.visuals().dark_mode,
-    );
-    (view.zoom, version, area, look)
+    (view.zoom, version, area, theme::active(ui.ctx()))
 }
 
 /// The tile or arc under the pointer.
@@ -93,7 +90,7 @@ pub(super) fn interact(
             let kind = if hit.kind == NodeKind::Dir {
                 format::plural(tree.node(hit.id).file_count, "file")
             } else {
-                theme::type_label(tree.node(hit.id).file_type).to_string()
+                "File".to_string()
             };
             (
                 tree.name(hit.id),

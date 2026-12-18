@@ -1,86 +1,28 @@
-//! The folder list: open folders flattened into rows, with size and share.
+//! The folder list: open folders flattened into rows, each with its size. Clicking a
+//! folder opens it in the map.
 
-use super::colors::ColorBy;
 use super::outline::Row;
 use crate::ui::views::View;
 use crate::ui::widgets;
 use crate::ui::widgets::icons::{self, Icon};
 use crate::ui::{Action, Scan, format, theme};
 use eframe::egui::{self, Align2, Color32, Key, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
-use sweep::scan::{NodeId, NodeKind, SortBy, Tree};
+use sweep::scan::{NodeId, NodeKind, Tree};
 
-const ROW_HEIGHT: f32 = 32.0;
+const ROW_HEIGHT: f32 = 28.0;
 
 pub fn list(ui: &mut Ui, scan: Scan, view: &mut View, actions: &mut Vec<Action>) {
     let Scan { tree, version, .. } = scan;
     let p = theme::palette(ui.ctx());
 
-    // Column headers; Name and Size change the order.
-    let (header, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
-    let cols = columns(header);
-    for (label, sort, rect, align) in [
-        ("Name", SortBy::Name, cols.name, Align2::LEFT_CENTER),
-        ("Size", SortBy::Size, cols.size, Align2::RIGHT_CENTER),
-    ] {
-        let response = ui.interact(rect, ui.scope_id().with(label), Sense::click());
-        let active = view.sort == sort;
-        let color = if active || response.hovered() {
-            p.text
-        } else {
-            p.text_faint
-        };
-        // The active column shows a drawn arrow beside its name: up for A to Z, down for
-        // largest first. The size column's arrow sits left of its right-aligned name.
-        let arrow = if active { 14.0 } else { 0.0 };
-        let galley =
-            ui.painter()
-                .layout_no_wrap(label.to_uppercase(), theme::condensed(12.0), color);
-        let text_x = if align == Align2::LEFT_CENTER {
-            rect.left()
-        } else {
-            rect.right() - galley.size().x
-        };
-        let icon_x = if align == Align2::LEFT_CENTER {
-            text_x + galley.size().x + 2.0
-        } else {
-            text_x - arrow
-        };
-        let text_y = rect.center().y - galley.size().y / 2.0;
-        ui.painter().galley(pos2(text_x, text_y), galley, color);
-        if active {
-            let icon = if sort == SortBy::Name {
-                Icon::SortUp
-            } else {
-                Icon::SortDown
-            };
-            icons::paint(
-                ui.painter(),
-                Rect::from_center_size(
-                    pos2(icon_x + arrow / 2.0, rect.center().y),
-                    Vec2::splat(11.0),
-                ),
-                icon,
-                color,
-            );
-        }
-        if response
-            .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .clicked()
-        {
-            view.sort = sort;
-        }
-    }
+    // The panel's title.
+    let (title, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
     ui.painter().text(
-        pos2(cols.share.right(), header.center().y),
-        Align2::RIGHT_CENTER,
-        "SHARE",
-        theme::condensed(12.0),
-        p.text_faint,
-    );
-    ui.painter().hline(
-        header.x_range(),
-        header.bottom() - 0.5,
-        Stroke::new(1.0, p.border),
+        pos2(title.left() + 14.0, title.center().y + 2.0),
+        Align2::LEFT_CENTER,
+        "Folders",
+        theme::medium(13.0),
+        p.text_muted,
     );
 
     let rows = view.rows(tree, version).to_vec();
@@ -162,19 +104,13 @@ pub fn list(ui: &mut Ui, scan: Scan, view: &mut View, actions: &mut Vec<Action>)
 struct Columns {
     name: Rect,
     size: Rect,
-    share: Rect,
 }
-
-/// A list narrower than this shows the share as a number only, to leave room for names.
-const NARROW: f32 = 440.0;
 
 fn columns(row: Rect) -> Columns {
     let right = row.right() - 16.0;
-    let share_width = if row.width() < NARROW { 48.0 } else { 104.0 };
-    let share = Rect::from_x_y_ranges(right - share_width..=right, row.y_range());
-    let size = Rect::from_x_y_ranges(share.left() - 84.0..=share.left() - 4.0, row.y_range());
+    let size = Rect::from_x_y_ranges(right - 72.0..=right, row.y_range());
     let name = Rect::from_x_y_ranges(row.left() + 16.0..=size.left() - 8.0, row.y_range());
-    Columns { name, size, share }
+    Columns { name, size }
 }
 
 fn node_row(
@@ -193,17 +129,17 @@ fn node_row(
     let node = tree.node(id);
     let (outer, response) =
         ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
-    let rect = outer.shrink2(vec2(6.0, 0.0));
+    let rect = outer.shrink2(vec2(8.0, 0.0));
     let selected = view.selected == Some(id);
     let painter = ui.painter_at(outer);
     if selected {
-        painter.rect_filled(rect, theme::RADIUS_CONTROL, p.selection);
+        painter.rect_filled(rect, p.r_control.min(6), p.selection);
     } else if response.hovered() {
-        painter.rect_filled(rect, theme::RADIUS_CONTROL, p.hover);
+        painter.rect_filled(rect, p.r_control.min(6), p.hover);
     }
 
     let cols = columns(outer);
-    let mut x = rect.left() + 4.0 + depth as f32 * 16.0;
+    let mut x = rect.left() + 2.0 + depth as f32 * 15.0;
     let mid = rect.center().y;
     let is_dir = node.kind == NodeKind::Dir;
 
@@ -214,7 +150,7 @@ fn node_row(
         let color = if toggle.hovered() {
             p.text
         } else {
-            p.text_faint
+            p.text_muted
         };
         icons::paint(
             &painter,
@@ -231,31 +167,39 @@ fn node_row(
             view.outline_changes += 1;
         }
     }
-    x += 22.0;
-    // Items with a bin show its numbered plate in the map's color; the rest a plain icon.
-    let color = scan.coloring.item(id, None);
-    let tinted = scan.coloring.by() == ColorBy::Folder && scan.coloring.branch(id).is_some();
-    let plate_rect = Rect::from_center_size(pos2(x + 10.0, mid), Vec2::splat(20.0));
-    let icon_rect = Rect::from_center_size(plate_rect.center(), Vec2::splat(14.0));
-    match (node.kind, scan.coloring.bin(id)) {
-        (NodeKind::Symlink, _) => icons::paint(&painter, icon_rect, Icon::Link, p.text_muted),
-        (_, Some(bin)) => widgets::paint_plate(&painter, plate_rect, bin, color, p),
-        (NodeKind::Dir, None) => icons::paint(&painter, icon_rect, Icon::Folder, p.text_muted),
-        _ => {
-            painter.rect_filled(
-                Rect::from_center_size(icon_rect.center(), Vec2::splat(10.0)),
-                2,
-                color,
-            );
-        }
+    x += 20.0;
+    // Items in Cleanup show a tick; folders a folder (the scan's top its own icon);
+    // files a square in their size color.
+    let mark = Rect::from_center_size(pos2(x + 8.0, mid), Vec2::splat(14.0));
+    if collected.contains(&id) {
+        widgets::paint_checkbox(&painter, mark, widgets::Tick::On, p);
+    } else if node.kind == NodeKind::Symlink {
+        icons::paint(&painter, mark, Icon::Link, p.text_muted);
+    } else if id == Tree::ROOT {
+        let icon = if tree.root_path.parent().is_none() {
+            Icon::Disk
+        } else if std::env::var_os("HOME")
+            .is_some_and(|h| tree.root_path == std::path::Path::new(&h))
+        {
+            Icon::Home
+        } else {
+            Icon::Folder
+        };
+        icons::paint(&painter, mark, icon, p.text);
+    } else if is_dir {
+        icons::paint(&painter, mark, Icon::Folder, p.text);
+    } else {
+        widgets::paint_swatch(
+            &painter,
+            Rect::from_center_size(mark.center(), Vec2::splat(10.0)),
+            scan.coloring.item(id),
+            p,
+        );
     }
-    x += 28.0;
+    x += 24.0;
 
     // Name, then small labels for special cases.
     let mut badges: Vec<(&str, Color32, Color32)> = Vec::new();
-    if collected.contains(&id) {
-        badges.push(("Cleanup", p.accent, Color32::TRANSPARENT));
-    }
     if node.flags.unreadable {
         badges.push((
             if node.flags.privacy_blocked {
@@ -287,7 +231,12 @@ fn node_row(
     } else {
         tree.name(id)
     };
-    let name = widgets::text_line(&painter, name, theme::regular(14.0), p.text, name_space);
+    let weight = if selected {
+        theme::semibold(13.5)
+    } else {
+        theme::medium(13.5)
+    };
+    let name = widgets::text_line(&painter, name, weight, p.text, name_space);
     let name_width = name.size().x;
     painter.galley(pos2(x, mid - name.size().y / 2.0), name, p.text);
     let mut bx = x + name_width + 6.0;
@@ -316,46 +265,16 @@ fn node_row(
         pos2(cols.size.right(), mid),
         Align2::RIGHT_CENTER,
         format::bytes(node.size),
-        theme::mono(12.0),
+        theme::medium(13.0),
         p.text,
     );
-    let parent_size = node
-        .parent
-        .map_or(node.size, |parent| tree.node(parent).size);
-    let share = if parent_size == 0 {
-        0.0
-    } else {
-        node.size as f64 * 100.0 / parent_size as f64
-    };
-    painter.text(
-        pos2(cols.share.right(), mid),
-        Align2::RIGHT_CENTER,
-        format::percent(share),
-        theme::mono(11.0),
-        p.text_muted,
-    );
-    if outer.width() >= NARROW {
-        let bar = Rect::from_min_size(pos2(cols.share.right() - 92.0, mid - 2.0), vec2(44.0, 4.0));
-        widgets::paint_meter(
-            &painter,
-            bar,
-            share as f32 / 100.0,
-            p.track,
-            if selected {
-                p.accent
-            } else if tinted {
-                color
-            } else {
-                p.text_muted
-            },
-        );
-    }
 
     if response.clicked() || response.secondary_clicked() {
         view.selected = Some(id);
         view.list_has_focus = true;
     }
-    if response.double_clicked() && is_dir {
+    // A folder opens in the map, as in Finder's column view.
+    if response.clicked() && is_dir {
         actions.push(Action::ShowInMap(id));
     }
     crate::ui::cleanup::context_menu(&response, scan, id, actions);

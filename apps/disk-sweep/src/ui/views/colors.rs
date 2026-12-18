@@ -1,141 +1,43 @@
-//! How the maps and the list color items: by the folder they are in, or by file type.
+//! How the maps, the list and the cleanup bar color items: by size. Files (and folders
+//! drawn as a single tile) take the size ramp's color for how big they are, warmer or
+//! hotter for bigger; folders that show what is inside them stay quiet.
 
-use crate::ui::theme::TypeColor as _;
-use crate::ui::theme::{Palette, mix};
+use crate::ui::theme::{Palette, Ramp, size_steps};
 use eframe::egui::Color32;
-use std::collections::HashMap;
-use std::sync::Arc;
-use sweep::scan::{FileType, NodeId, NodeKind, Tree};
+use sweep::scan::{NodeId, Tree};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub enum ColorBy {
-    /// Each folder directly inside the shown folder gets its own hue.
-    #[default]
-    Folder,
-    /// Files are colored by what they are (video, code, ...).
-    Type,
-}
-
-/// For each item directly inside a folder, its position in size order (its "branch").
-pub type Branches = HashMap<NodeId, usize>;
-
-pub fn branches(tree: &Tree, folder: NodeId) -> Branches {
-    tree.node(folder)
-        .children
-        .iter()
-        .enumerate()
-        .map(|(i, &c)| (c, i))
-        .collect()
-}
-
-/// Colors for one view of one folder.
+/// Colors for one scan.
 pub struct Coloring<'a> {
     pub palette: &'static Palette,
     tree: &'a Tree,
-    zoom: NodeId,
-    by: ColorBy,
-    branches: Arc<Branches>,
+    pub ramp: Ramp,
 }
 
 impl<'a> Coloring<'a> {
-    pub fn new(palette: &'static Palette, tree: &'a Tree, zoom: NodeId, by: ColorBy) -> Self {
-        Self::with_branches(palette, tree, zoom, by, Arc::new(branches(tree, zoom)))
-    }
-
-    /// Like `new`, with the branches already worked out (they are kept between frames).
-    pub fn with_branches(
-        palette: &'static Palette,
-        tree: &'a Tree,
-        zoom: NodeId,
-        by: ColorBy,
-        branches: Arc<Branches>,
-    ) -> Self {
+    /// The steps scale with the whole scan, so colors don't change while moving around in it.
+    pub fn new(palette: &'static Palette, tree: &'a Tree) -> Self {
         Coloring {
             palette,
             tree,
-            zoom,
-            by,
-            branches,
+            ramp: size_steps(tree.node(Tree::ROOT).size),
         }
     }
 
-    /// The branch of an item directly inside the shown folder.
-    pub fn branch_of_child(&self, child: NodeId) -> Option<usize> {
-        self.branches.get(&child).copied()
+    /// The size color for `bytes`.
+    pub fn size(&self, bytes: u64) -> Color32 {
+        self.ramp.size_color(self.palette, bytes)
     }
 
-    pub fn by(&self) -> ColorBy {
-        self.by
-    }
-
-    /// Which folder (or file) directly inside the shown folder `id` belongs to, as its
-    /// position in size order, and how many levels below the shown folder `id` is.
-    pub fn branch(&self, id: NodeId) -> Option<(usize, usize)> {
-        let chain = self.tree.ancestors(id);
-        let zoom_at = chain.iter().position(|&c| c == self.zoom)?;
-        let top = *chain.get(zoom_at + 1)?;
-        let branch = self.branch_of_child(top)?;
-        Some((branch, chain.len() - zoom_at - 1))
-    }
-
-    /// The hue of a branch, a little softer for each level deeper (`depth` 1 = directly inside).
-    pub fn branch_color(&self, branch: usize, depth: usize) -> Color32 {
-        let p = self.palette;
-        mix(
-            p.data[branch % p.data.len()],
-            p.bg,
-            (depth.saturating_sub(1) as f32 * 0.14).min(0.45),
-        )
-    }
-
-    /// The background of a folder's frame in the treemap.
-    pub fn frame(&self, branch: Option<usize>) -> Color32 {
-        let p = self.palette;
-        match (self.by, branch) {
-            (ColorBy::Folder, Some(b)) => mix(
-                p.data[b % p.data.len()],
-                p.bg,
-                if p.dark { 0.8 } else { 0.84 },
-            ),
-            _ => p.tm_folder,
-        }
-    }
-
-    /// The bin an item's color comes from (0 to 7), for its numbered plate: its branch's
-    /// when colored by folder, its file type's when colored by type. Folders colored by
-    /// type, and files of no particular type, have none.
-    pub fn bin(&self, id: NodeId) -> Option<usize> {
-        let node = self.tree.node(id);
-        match self.by {
-            ColorBy::Folder => self
-                .branch(id)
-                .map(|(branch, _)| branch % self.palette.data.len()),
-            ColorBy::Type if node.kind == NodeKind::Dir => None,
-            ColorBy::Type => crate::ui::theme::type_bin(node.file_type),
-        }
-    }
-
-    /// The color of an item: its branch's hue, or its file type's color.
-    /// Folders colored by type use the type that takes the most space inside them (`main_type`).
-    pub fn item(&self, id: NodeId, main_type: Option<FileType>) -> Color32 {
-        let node = self.tree.node(id);
-        match self.by {
-            ColorBy::Folder => match self.branch(id) {
-                Some((branch, depth)) => self.branch_color(branch, depth),
-                None => self.palette.text_faint,
-            },
-            ColorBy::Type if node.kind == NodeKind::Dir => {
-                main_type.map_or(self.palette.text_faint, |t| self.palette.type_color(t))
-            }
-            ColorBy::Type => self.palette.type_color(node.file_type),
-        }
+    /// The color of an item: its size's color.
+    pub fn item(&self, id: NodeId) -> Color32 {
+        self.size(self.tree.node(id).size)
     }
 }
 
-/// How the shared Trash bin and review show an item: with its bin plate, in its color.
+/// How the shared cleanup bar and review show an item: in its size color.
 impl flows::Marks for Coloring<'_> {
-    fn plate(&self, id: NodeId) -> Option<(usize, Color32)> {
-        self.bin(id).map(|bin| (bin, self.item(id, None)))
+    fn color(&self, id: NodeId) -> Option<Color32> {
+        Some(self.item(id))
     }
 }
 
@@ -145,6 +47,7 @@ mod tests {
     use crate::ui::theme::ThemeId;
     use std::path::PathBuf;
     use sweep::scan::Flags;
+    use sweep::scan::NodeKind;
     use sweep::scan::scanner::ScannedEntry;
 
     fn entry(name: &str, kind: NodeKind, size: u64, children: Vec<ScannedEntry>) -> ScannedEntry {
@@ -159,26 +62,6 @@ mod tests {
         }
     }
 
-    /// root/ big/ (deep/ (a.mov)), small.txt
-    fn sample() -> Tree {
-        let deep = entry(
-            "deep",
-            NodeKind::Dir,
-            900,
-            vec![entry("a.mov", NodeKind::File, 900, vec![])],
-        );
-        let big = entry("big", NodeKind::Dir, 900, vec![deep]);
-        Tree::from_scan(
-            PathBuf::from("/x"),
-            entry(
-                "root",
-                NodeKind::Dir,
-                1000,
-                vec![big, entry("small.txt", NodeKind::File, 100, vec![])],
-            ),
-        )
-    }
-
     fn id_of(tree: &Tree, name: &str) -> NodeId {
         (0..tree.nodes.len() as NodeId)
             .find(|&id| tree.name(id) == name)
@@ -186,41 +69,22 @@ mod tests {
     }
 
     #[test]
-    fn items_belong_to_the_top_folder_they_are_in() {
-        let tree = sample();
-        let coloring = Coloring::new(ThemeId::Light.palette(), &tree, Tree::ROOT, ColorBy::Folder);
-        assert_eq!(coloring.branch(id_of(&tree, "big")), Some((0, 1)));
-        assert_eq!(coloring.branch(id_of(&tree, "a.mov")), Some((0, 3)));
-        assert_eq!(coloring.branch(id_of(&tree, "small.txt")), Some((1, 1)));
-        assert_eq!(
-            coloring.branch(Tree::ROOT),
-            None,
-            "the shown folder itself has no branch"
+    fn bigger_items_are_warmer() {
+        let tree = Tree::from_scan(
+            PathBuf::from("/x"),
+            entry(
+                "root",
+                NodeKind::Dir,
+                40_000_000_000,
+                vec![
+                    entry("big.mov", NodeKind::File, 31_000_000_000, vec![]),
+                    entry("small.txt", NodeKind::File, 1_000, vec![]),
+                ],
+            ),
         );
-    }
-
-    #[test]
-    fn deeper_items_are_softer_but_keep_their_hue() {
-        let tree = sample();
-        let p = ThemeId::Light.palette();
-        let coloring = Coloring::new(p, &tree, Tree::ROOT, ColorBy::Folder);
-        assert_eq!(coloring.item(id_of(&tree, "big"), None), p.data[0]);
-        assert_ne!(coloring.item(id_of(&tree, "a.mov"), None), p.data[0]);
-        assert_eq!(coloring.item(id_of(&tree, "small.txt"), None), p.data[1]);
-    }
-
-    #[test]
-    fn by_type_files_take_their_type_color() {
-        let tree = sample();
-        let p = ThemeId::Light.palette();
-        let coloring = Coloring::new(p, &tree, Tree::ROOT, ColorBy::Type);
-        assert_eq!(
-            coloring.item(id_of(&tree, "a.mov"), None),
-            p.type_color(FileType::Video)
-        );
-        assert_eq!(
-            coloring.item(id_of(&tree, "big"), Some(FileType::Video)),
-            p.type_color(FileType::Video)
-        );
+        let p = ThemeId::Daylight.palette();
+        let coloring = Coloring::new(p, &tree);
+        assert_eq!(coloring.item(id_of(&tree, "big.mov")), p.size[5]);
+        assert_eq!(coloring.item(id_of(&tree, "small.txt")), p.size[0]);
     }
 }

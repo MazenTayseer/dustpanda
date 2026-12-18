@@ -1,7 +1,7 @@
 # Disk Sweep
 
 A fast disk usage analyzer: scan a folder or a whole disk and see what takes up
-space, as a sortable folder tree next to a treemap or a sunburst. Gather what
+space, as a folder tree next to a map or a sunburst colored by size. Gather what
 you no longer need in the Cleanup bar and move it to the Trash in one go.
 Inspired by QDirStat, WinDirStat, DaisyDisk and SquirrelDisk; all code here is
 written from scratch.
@@ -74,10 +74,12 @@ nothing is removed: Disk Sweep asks first whether to delete it permanently inste
 
 ## Themes and colors
 
-Disk Sweep starts in Light. Settings (the gear at the top right, or ⌘,) switches
-between Light and Dark. The look, fonts (Barlow and Overpass Mono, SIL Open Font
-License) and controls come from the shared Cleaning Kits UI kit in `crates/ui`. The treemap and sunburst can color each top folder in
-its own hue, or color files by type: the "Color by" switch above the map.
+Disk Sweep starts in Daylight (light). Settings (the gear at the top right, or
+⌘,) switches to Ember (dark). The map and the sunburst color files by size, in
+six steps named in the legend above the map: warmer means bigger in Daylight,
+hotter in Ember. The look, fonts (Hanken Grotesk for Daylight and Onest for
+Ember, both under the SIL Open Font License) and controls come from the shared
+Cleaning Kits UI kit in `crates/ui`.
 
 ## Keyboard
 
@@ -112,21 +114,20 @@ src/
   ui/                  the egui interface
     app.rs             app state, screen layout, and what each action does
     screens/           welcome, scanning, results (summary header, selection bar)
-    views/             what is shown (zoom, selection, colors); folder list; maps/ (treemap, sunburst)
+    views/             what is shown (zoom, history, selection, size colors); folder list; maps/ (map, sunburst)
     panels/            toolbar (with its Scan menu), banners
     cleanup/           the right-click menu
     dialogs/           the unreadable-folders list
-    theme.rs           the shared theme, plus which color and name each file type gets
-    mark.rs            the app's mark (the icon, drawn in code)
+    theme.rs           the shared theme
     tests.rs           UI tests
-assets/                app icons (icon.svg is the source; the PNG, ICNS and ICO are rendered from it)
+assets/                app icons (icon.svg is the source, icon-small.svg for 16 to 48 px; the PNG, ICNS and ICO are rendered from them)
 ```
 
 Scanning, the scan result, removal, protected places, disks and the treemap and
 sunburst layouts are shared by every Cleaning Kits app and live in
 `crates/sweep` (with their tests and the command-line scanner example); the
 look comes from the shared UI kit in `crates/ui`, and the cleanup flow (the
-Trash bin bar, the review, Settings and the Full Disk Access help) from
+Cleanup bar, the review, Settings and the Full Disk Access help) from
 `crates/flows`.
 
 The scan stays in one compact list in memory and every item is referred to by

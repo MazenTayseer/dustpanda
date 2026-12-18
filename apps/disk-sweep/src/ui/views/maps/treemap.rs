@@ -1,11 +1,10 @@
 //! The treemap: nested rectangles sized by disk usage.
 
 use super::{Hit, MapCache, TreemapLayout, interact, key};
-use crate::ui::theme::TypeColor as _;
 use crate::ui::views::View;
-use crate::ui::views::colors::{ColorBy, Coloring};
-use crate::ui::{Action, Scan, format, theme};
-use eframe::egui::{self, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
+use crate::ui::views::colors::Coloring;
+use crate::ui::{Action, Scan, format, theme, widgets};
+use eframe::egui::{self, Color32, Mesh, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 use std::sync::Arc as Shared;
 use sweep::layout::treemap;
 use sweep::layout::treemap::{Tile, TileKind};
@@ -47,41 +46,30 @@ pub fn treemap(
     let painter = ui.painter_at(rect);
     let at = |t: &Tile| Rect::from_min_size(rect.min + vec2(t.x, t.y), vec2(t.w, t.h));
 
-    // Big tiles get rounded corners; the rest were put in the mesh.
+    // Big tiles get drawn one by one (rounded, with labels); the rest are in the mesh.
     painter.add(Shape::mesh(mesh.clone()));
     for (t, &color) in tiles
         .iter()
         .zip(colors)
-        .filter(|(t, _)| t.depth > 0 && rounded(t))
+        .filter(|(t, _)| t.depth > 0 && !t.is_frame() && big(t))
     {
-        let r = at(t);
+        let r = at(t).shrink(1.0);
         match t.kind {
-            TileKind::Dir => {
-                painter.rect_filled(r.shrink(1.0), 6, color);
+            TileKind::Group => paint_group(&painter, r, p),
+            _ => {
+                painter.rect_filled(r, p.r_tile, color);
             }
-            TileKind::File => {
-                painter.rect_filled(r.shrink(1.0), 4, color);
-            }
-            TileKind::Group => paint_group(&painter, r.shrink(1.0), p),
         }
     }
-    for (t, &color) in tiles
-        .iter()
-        .zip(colors)
-        .filter(|(t, _)| t.depth > 0 && t.label.is_some())
-    {
-        let fill = if t.kind == TileKind::Group {
-            p.tm_group
-        } else {
-            color
-        };
-        let bin = (t.kind != TileKind::Group)
-            .then(|| scan.coloring.bin(t.id))
-            .flatten();
-        paint_label(&painter, t, at(t), fill, bin, p);
+    for (t, &color) in tiles.iter().zip(colors).filter(|(t, _)| t.depth > 0) {
+        if t.is_frame() {
+            paint_header(&painter, t, at(t), p);
+        } else if t.label.is_some() {
+            paint_label(&painter, t, at(t).shrink(1.0), color, p);
+        }
     }
 
-    // Outlines: collected items, the hovered tile, the selected tile.
+    // Outlines: items in Cleanup (with a tick in the corner), the hovered tile, the selected one.
     let hovered = response
         .hover_pos()
         .and_then(|pos| tile_at(tiles, pos - rect.min.to_vec2()));
@@ -89,33 +77,39 @@ pub fn treemap(
         .iter()
         .filter(|t| t.kind != TileKind::Group && t.depth > 0 && collected.contains(&t.id))
     {
+        let r = frame_rect(t, at(t));
         painter.rect_stroke(
-            at(t).shrink(2.0),
-            4,
-            Stroke::new(2.0, p.accent),
-            egui::StrokeKind::Middle,
+            r.shrink(1.0),
+            p.r_tile,
+            Stroke::new(2.5, p.got),
+            egui::StrokeKind::Inside,
         );
+        if r.width() >= 24.0 && r.height() >= 24.0 {
+            let badge = Rect::from_min_size(r.right_bottom() - vec2(21.0, 21.0), vec2(16.0, 16.0));
+            widgets::paint_tick_badge(&painter, badge, p);
+        }
     }
     if let Some(t) = hovered.map(|i| &tiles[i]).filter(|t| t.depth > 0) {
         painter.rect_stroke(
-            at(t).shrink(1.75),
-            4,
+            frame_rect(t, at(t)).shrink(1.0),
+            p.r_tile,
             Stroke::new(1.5, p.tm_hover),
-            egui::StrokeKind::Middle,
+            egui::StrokeKind::Inside,
         );
     }
     if let Some(t) = selected_tile(tree, tiles, view) {
+        let r = frame_rect(t, at(t));
         painter.rect_stroke(
-            at(t).shrink(2.0),
-            4,
-            Stroke::new(2.0, p.text),
-            egui::StrokeKind::Middle,
+            r,
+            p.r_tile,
+            Stroke::new(3.0, p.text),
+            egui::StrokeKind::Inside,
         );
         painter.rect_stroke(
-            at(t).shrink(4.0),
-            2,
-            Stroke::new(1.0, p.bg),
-            egui::StrokeKind::Middle,
+            r.shrink(3.0),
+            p.r_tile,
+            Stroke::new(1.0, p.map_bg()),
+            egui::StrokeKind::Inside,
         );
     }
 
@@ -142,40 +136,44 @@ pub fn treemap(
     interact(ui, &response, scan, view, cache, hit, actions);
 }
 
-fn rounded(t: &Tile) -> bool {
+/// Tiles big enough to draw one by one, with rounded corners and maybe a label.
+fn big(t: &Tile) -> bool {
     t.w >= 12.0 && t.h >= 12.0
 }
 
-/// The color of each tile. Tiles come parents first, so the folder a tile is in
-/// (directly inside the shown folder) is the last such folder seen.
+/// Folders showing their contents leave a gap around them, so groups read apart.
+const FRAME_GAP: f32 = 4.0;
+
+/// Where a tile's outline goes: inside its gap for folders showing their contents.
+fn frame_rect(t: &Tile, r: Rect) -> Rect {
+    if t.is_frame() {
+        r.shrink(FRAME_GAP - 2.0)
+    } else {
+        r
+    }
+}
+
+/// The color of each tile: solid tiles in their size color, folders showing their
+/// contents in the map's own color (they are drawn as a header over their tiles).
 fn tile_colors(tiles: &[Tile], coloring: &Coloring) -> Vec<Color32> {
     let p = coloring.palette;
-    let mut branch = None;
     tiles
         .iter()
-        .map(|t| {
-            if t.depth == 1 && t.kind != TileKind::Group {
-                branch = coloring.branch_of_child(t.id);
-            }
-            match t.kind {
-                TileKind::Group => p.tm_group,
-                TileKind::Dir => coloring.frame(branch),
-                TileKind::File => match (coloring.by(), branch) {
-                    (ColorBy::Folder, Some(b)) => coloring.branch_color(b, t.depth as usize),
-                    _ => p.type_color(t.file_type),
-                },
-            }
+        .map(|t| match t.kind {
+            TileKind::Group => p.tm_group,
+            _ if t.is_frame() => p.map_bg(),
+            _ => coloring.size(t.size),
         })
         .collect()
 }
 
-/// One mesh with every tile too small to need rounded corners.
+/// One mesh with every solid tile too small to draw one by one.
 fn treemap_mesh(tiles: &[Tile], colors: &[Color32], origin: Pos2) -> Mesh {
     let mut mesh = Mesh::default();
     for (t, &color) in tiles
         .iter()
         .zip(colors)
-        .filter(|(t, _)| t.depth > 0 && !rounded(t))
+        .filter(|(t, _)| t.depth > 0 && !t.is_frame() && !big(t))
     {
         let r = Rect::from_min_size(origin + vec2(t.x, t.y), vec2(t.w, t.h));
         let r = if t.w > 4.0 && t.h > 4.0 {
@@ -188,9 +186,9 @@ fn treemap_mesh(tiles: &[Tile], colors: &[Color32], origin: Pos2) -> Mesh {
     mesh
 }
 
-/// "Small items" tiles: gray with diagonal stripes, so they don't rely on color alone.
+/// "Small items" tiles: quiet, with diagonal stripes, so they don't rely on color alone.
 fn paint_group(painter: &egui::Painter, r: Rect, p: &theme::Palette) {
-    painter.rect_filled(r, 3, p.tm_group);
+    painter.rect_filled(r, p.r_tile, p.tm_group);
     let clip = painter.with_clip_rect(r.intersect(painter.clip_rect()));
     let mut x = r.left() - r.height();
     while x < r.right() {
@@ -202,84 +200,47 @@ fn paint_group(painter: &egui::Painter, r: Rect, p: &theme::Palette) {
     }
 }
 
-/// The tile's name, stenciled in condensed capitals like a bin sign, and its size, in ink
-/// readable on `fill`. Tiles directly inside the shown folder lead with their bin plate
-/// (in reverse: ink square, number in the tile's color); bin signs add the size in large
-/// figures; big file tiles set the name on a backing.
-fn paint_label(
-    painter: &egui::Painter,
-    t: &Tile,
-    r: Rect,
-    fill: Color32,
-    bin: Option<usize>,
-    p: &theme::Palette,
-) {
+/// A folder's header above its tiles: the name in bold, then its size.
+fn paint_header(painter: &egui::Painter, t: &Tile, r: Rect, p: &theme::Palette) {
     let Some(label) = &t.label else { return };
-    let ink = p.ink_on(fill);
-    let is_dir = t.kind == TileKind::Dir;
-    let sign = t.is_sign();
-    let mut at = r.min + vec2(9.0, if sign { 7.0 } else { 5.0 });
-    if let Some(bin) = bin.filter(|_| t.depth == 1 && r.width() >= 64.0) {
-        let side = if sign { 18.0 } else { 14.0 };
-        let plate = Rect::from_min_size(pos2(r.left() + 6.0, at.y), Vec2::splat(side));
-        let plate = plate.translate(vec2(0.0, if sign { -1.0 } else { 0.5 }));
-        painter.rect_filled(plate, 3, ink);
-        painter.text(
-            plate.center() + vec2(0.0, 0.5),
-            egui::Align2::CENTER_CENTER,
-            format!("{:02}", bin + 1),
-            theme::condensed((side * 0.66).round()),
-            fill,
-        );
-        at.x = plate.right() + 5.0;
-    }
-    let max = r.right() - 9.0 - at.x;
-    if max < 12.0 {
+    let max = r.width() - 2.0 * FRAME_GAP;
+    if max < 16.0 {
         return;
     }
-    let upper = label.to_uppercase();
-    let name_font = theme::condensed(if sign { 15.0 } else { 13.0 });
-    let name = crate::ui::widgets::text_line(painter, upper.as_str(), name_font, ink, max);
+    let at = pos2(r.left() + FRAME_GAP, r.top() + 4.0);
+    let name = widgets::text_line(painter, label.as_str(), theme::bold(13.0), p.text, max);
     let name_width = name.size().x;
-    let fits_whole = name.text() == upper;
-    if !is_dir && t.depth > 1 && r.height() >= 26.0 {
-        let backing = if ink == Color32::WHITE {
-            Color32::from_black_alpha(56)
-        } else {
-            Color32::from_white_alpha(110)
-        };
-        painter.rect_filled(
-            Rect::from_min_size(at - vec2(4.0, 1.0), name.size() + vec2(8.0, 2.0)),
-            2,
-            backing,
-        );
+    let whole = name.text() == label.as_str();
+    painter.galley(at, name, p.text);
+    let size = painter.layout_no_wrap(format::bytes(t.size), theme::regular(13.0), p.text_muted);
+    if whole && name_width + 5.0 + size.size().x <= max {
+        painter.galley(pos2(at.x + name_width + 5.0, at.y), size, p.text_muted);
     }
+}
+
+/// A solid tile's name and size, in ink readable on `fill`: large on big tiles.
+fn paint_label(painter: &egui::Painter, t: &Tile, r: Rect, fill: Color32, p: &theme::Palette) {
+    let Some(label) = &t.label else { return };
+    let ink = p.ink_on(fill);
+    let large = r.width() >= 120.0 && r.height() >= 80.0;
+    let pad = if large { 10.0 } else { 6.0 };
+    let max = r.width() - 2.0 * pad;
+    if max < 14.0 || r.height() < 16.0 {
+        return;
+    }
+    let (name_font, size_font) = if large {
+        (theme::semibold(15.0), theme::heavy(20.0))
+    } else {
+        (theme::medium(12.0), theme::regular(12.0))
+    };
+    let at = r.min + vec2(pad, if large { 8.0 } else { 4.0 });
+    let name = widgets::text_line(painter, label.as_str(), name_font, ink, max);
+    let name_height = name.size().y;
     painter.galley(at, name, ink);
-    let size = format::bytes(t.size);
-    if sign {
-        // The sign: the bin's size in large figures under its name.
-        let galley =
-            crate::ui::widgets::text_line(painter, size, theme::bold(20.0), ink, r.width() - 18.0);
-        painter.galley(r.min + vec2(7.0, 22.0), galley, ink);
-    } else if is_dir {
-        // The size sits after the name in the header when it fits.
-        let muted = ink.gamma_multiply(0.75);
-        let galley = painter.layout_no_wrap(size, theme::mono(10.0), muted);
-        if fits_whole && name_width + 10.0 + galley.size().x <= max {
-            painter.galley(pos2(at.x + name_width + 10.0, r.top() + 7.0), galley, muted);
-        }
-    } else if r.height() >= 38.0 {
-        let big = t.depth == 1 && r.height() >= 64.0 && r.width() >= 96.0;
-        let (font, ink) = if big {
-            (theme::bold(20.0), ink)
-        } else {
-            (theme::mono(11.0), ink.gamma_multiply(0.85))
-        };
-        painter.galley(
-            r.min + vec2(9.0, if big { 22.0 } else { 23.0 }),
-            crate::ui::widgets::text_line(painter, size, font, ink, r.width() - 18.0),
-            ink,
-        );
+    let size_at = at + vec2(0.0, name_height + if large { 0.0 } else { -1.0 });
+    let size = widgets::text_line(painter, format::bytes(t.size), size_font, ink, max);
+    if size_at.y + size.size().y <= r.bottom() - 2.0 {
+        painter.galley(size_at, size, ink);
     }
 }
 

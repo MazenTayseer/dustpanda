@@ -7,14 +7,14 @@ pub mod maps;
 mod outline;
 
 use crate::ui::theme::Palette;
-use colors::{Branches, ColorBy, Coloring};
+use colors::Coloring;
 use outline::{Outline, Row};
-use std::sync::Arc;
 
-use sweep::scan::{NodeId, SortBy, Tree, TypeTotal};
+use sweep::scan::{NodeId, SortBy, Tree};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum MapView {
+    /// The map of nested rectangles (saved as "Treemap", its name before).
     Treemap,
     #[default]
     Sunburst,
@@ -22,20 +22,19 @@ pub enum MapView {
 
 /// What the user is looking at in the current scan.
 pub struct View {
-    /// The folder the map shows, and the folders shown before it (for Back).
+    /// The folder the map shows, the folders shown before it (for Back), and those
+    /// gone back from (for Forward).
     pub zoom: NodeId,
     history: Vec<NodeId>,
+    forward: Vec<NodeId>,
     pub selected: Option<NodeId>,
     pub map: MapView,
-    pub color_by: ColorBy,
     pub sort: SortBy,
     outline: Outline,
     /// The list rows, rebuilt only when something they depend on changes.
     rows: Vec<Row>,
     rows_key: Option<(u64, u64, SortBy)>,
     outline_changes: u64,
-    totals: Option<((NodeId, u64), Vec<TypeTotal>)>,
-    branches: Option<((NodeId, u64), Arc<Branches>)>,
     /// Set when the selection changed outside the list, so the list scrolls to it.
     scroll_to_selection: bool,
     list_has_focus: bool,
@@ -46,16 +45,14 @@ impl Default for View {
         View {
             zoom: Tree::ROOT,
             history: Vec::new(),
+            forward: Vec::new(),
             selected: None,
             map: MapView::default(),
-            color_by: ColorBy::Folder,
             sort: SortBy::Size,
             outline: Outline::new(),
             rows: Vec::new(),
             rows_key: None,
             outline_changes: 0,
-            totals: None,
-            branches: None,
             scroll_to_selection: false,
             list_has_focus: false,
         }
@@ -63,11 +60,10 @@ impl Default for View {
 }
 
 impl View {
-    /// A new scan: every id changed, so start again from the top (keeping the map style and colors).
+    /// A new scan: every id changed, so start again from the top (keeping the map style).
     pub fn reset(&mut self) {
         *self = View {
             map: self.map,
-            color_by: self.color_by,
             ..View::default()
         };
     }
@@ -76,18 +72,41 @@ impl View {
         !self.history.is_empty()
     }
 
+    pub fn can_go_forward(&self) -> bool {
+        !self.forward.is_empty()
+    }
+
+    /// Shows `id` in the map, and opens it in the folder list.
     pub fn zoom_to(&mut self, id: NodeId) {
         if id != self.zoom {
             self.history.push(self.zoom);
-            self.history.truncate(50);
+            if self.history.len() > 50 {
+                self.history.remove(0);
+            }
+            self.forward.clear();
             self.zoom = id;
         }
     }
 
     pub fn back(&mut self) {
         if let Some(previous) = self.history.pop() {
+            self.forward.push(self.zoom);
             self.zoom = previous;
         }
+    }
+
+    pub fn forward(&mut self) {
+        if let Some(next) = self.forward.pop() {
+            self.history.push(self.zoom);
+            self.zoom = next;
+        }
+    }
+
+    /// Opens a folder in the list without moving the map (for opening the shown folder).
+    pub fn expand(&mut self, tree: &Tree, id: NodeId) {
+        self.outline.reveal(tree, id, self.sort);
+        self.outline.expanded.insert(id);
+        self.outline_changes += 1;
     }
 
     pub fn up(&mut self, tree: &Tree) {
@@ -110,38 +129,15 @@ impl View {
             self.zoom = Tree::ROOT;
         }
         self.history.retain(|&id| tree.contains(id));
+        self.forward.retain(|&id| tree.contains(id));
         if self.selected.is_some_and(|id| !tree.contains(id)) {
             self.selected = None;
         }
     }
 
-    /// How to color the shown folder's items now.
-    pub fn coloring<'a>(
-        &mut self,
-        tree: &'a Tree,
-        version: u64,
-        palette: &'static Palette,
-    ) -> Coloring<'a> {
-        let key = (self.zoom, version);
-        if self.branches.as_ref().is_none_or(|(k, _)| *k != key) {
-            self.branches = Some((key, Arc::new(colors::branches(tree, self.zoom))));
-        }
-        let branches = self.branches.as_ref().unwrap().1.clone();
-        Coloring::with_branches(palette, tree, self.zoom, self.color_by, branches)
-    }
-
-    pub fn type_totals(&mut self, tree: &Tree, version: u64) -> &[TypeTotal] {
-        let key = (self.zoom, version);
-        if self.totals.as_ref().is_none_or(|(k, _)| *k != key) {
-            let mut totals: Vec<TypeTotal> = tree
-                .type_totals(self.zoom)
-                .into_iter()
-                .filter(|t| t.size > 0)
-                .collect();
-            totals.sort_by_key(|t| std::cmp::Reverse(t.size));
-            self.totals = Some((key, totals));
-        }
-        &self.totals.as_ref().unwrap().1
+    /// How to color the scan's items.
+    pub fn coloring<'a>(&self, tree: &'a Tree, palette: &'static Palette) -> Coloring<'a> {
+        Coloring::new(palette, tree)
     }
 
     fn rows(&mut self, tree: &Tree, version: u64) -> &[Row] {

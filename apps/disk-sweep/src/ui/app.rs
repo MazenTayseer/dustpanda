@@ -4,14 +4,13 @@ use crate::ui::dialogs;
 use crate::ui::panels::{banners, toolbar};
 use crate::ui::screens::{results, welcome};
 use crate::ui::theme::ThemeId;
-use crate::ui::views::colors::{ColorBy, Coloring};
+use crate::ui::views::colors::Coloring;
 use crate::ui::views::folder_list;
 use crate::ui::views::maps::{self, MapCache};
 use crate::ui::views::{MapView, View};
-use crate::ui::widgets::{self, Kind};
 use crate::ui::window_buttons::WindowButtons;
 use crate::ui::{format, theme};
-use eframe::egui::{self, Align, Frame, Layout, Margin, RichText, Ui};
+use eframe::egui::{self, Align, Frame, Layout, Margin, Ui};
 use flows::{Collector, Review};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -89,10 +88,10 @@ pub enum Action {
     SetTheme(ThemeId),
     ShowSettings,
     SetMap(MapView),
-    SetColorBy(ColorBy),
     Select(NodeId),
     ShowInMap(NodeId),
     Back,
+    Forward,
     ZoomOut,
     Rescan(NodeId),
     Reveal(NodeId),
@@ -148,6 +147,10 @@ pub(super) struct App {
     pub(super) maps: MapCache,
     pub(super) collector: Collector,
     pub(super) review: Option<Review>,
+    /// The folders on the welcome screen's left, opened as the person browses.
+    pub(super) browser: welcome::Browser,
+    /// Whether the selected item may be removed, worked out once per selection.
+    protection: std::cell::RefCell<Option<(NodeId, u64, sweep::system::protection::Protection)>>,
     pub(super) dialog: Option<Dialog>,
     /// A problem with an action (the scan's own problems are in the session).
     pub(super) error: Option<String>,
@@ -165,7 +168,6 @@ impl eframe::App for App {
         let settings = Settings {
             theme_id: self.theme,
             map: self.view.map,
-            color_by: self.view.color_by,
             recent: self.recent.clone(),
         };
         eframe::set_value(storage, eframe::APP_KEY, &settings);
@@ -176,28 +178,14 @@ impl eframe::App for App {
         self.update_state(&ctx);
         let mut actions = Vec::new();
         let p = theme::palette(&ctx);
-        let has_result = self.session.summary().is_some();
         let new_scan = self.session.status().filter(|s| s.is_new_scan);
         let scanning = self.session.is_scanning();
-        // The results sit in rounded panels on a slightly different background.
-        let results_shown = has_result && new_scan.is_none();
-        let backdrop = if results_shown { p.sidebar } else { p.bg };
+        let protection = self.protection_of_selected();
 
-        // The top bar and the cleanup bar are the shell: dark slate in both themes.
         frame::top_bar(ui, self.window_buttons.as_ref(), |ui, inset| {
             ui.add_space(inset);
-            if let Some(status) = &new_scan {
-                let shell = theme::palette_in(ui);
-                ui.label(RichText::new("Scanning").color(shell.text_muted));
-                ui.label(RichText::new(file_name(&status.path)).font(theme::semibold(15.0)));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add_space(16.0);
-                    if widgets::button(ui, "Cancel", Kind::Normal, true).clicked() {
-                        actions.push(Action::CancelScan);
-                    }
-                });
-            } else if let Some(tree) = self.session.tree() {
-                toolbar::show(
+            match (self.session.tree(), &new_scan) {
+                (Some(tree), None) => toolbar::show(
                     ui,
                     tree,
                     &self.view,
@@ -205,12 +193,16 @@ impl eframe::App for App {
                     &self.places,
                     &self.recent,
                     &mut actions,
-                );
-            } else {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add_space(12.0);
-                    toolbar::settings_button(ui, &mut actions);
-                });
+                ),
+                _ => {
+                    if let Some(status) = &new_scan {
+                        toolbar::path(ui, &self.places, &status.path);
+                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_space(12.0);
+                        toolbar::settings_button(ui, &mut actions);
+                    });
+                }
             }
         });
 
@@ -224,11 +216,12 @@ impl eframe::App for App {
 
         if let (Some(tree), None) = (self.session.tree(), &new_scan) {
             frame::cleanup_bar(ui, |ui| {
-                let coloring = self.view.coloring(tree, self.session.version(), p);
+                let coloring = self.view.coloring(tree, p);
                 let mut events = Vec::new();
                 flows::bar(
                     ui,
                     "Add files and folders you no longer need, then move them to the Trash together.",
+                    "item",
                     tree,
                     &coloring,
                     &self.collector,
@@ -240,86 +233,120 @@ impl eframe::App for App {
         }
 
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(backdrop))
+            .frame(Frame::new().fill(p.ground))
             .show(ui, |ui| {
-                if let Some(status) = &new_scan {
-                    flows::scanning(ui, status);
-                } else if let (Some(tree), Some(summary)) =
-                    (self.session.tree(), self.session.summary())
-                {
-                    let version = self.session.version();
-                    let collected = self.collector.ids();
-                    let coloring = self.view.coloring(tree, version, p);
-                    let scan = Scan {
-                        tree,
-                        version,
-                        collected: &collected,
-                        scanning,
-                        coloring: &coloring,
-                    };
-                    results::header(
-                        ui,
-                        tree,
-                        summary,
-                        &mut self.view,
-                        version,
-                        self.session.last_duration(),
-                        self.places.volume_of(&summary.root_path),
-                        &mut actions,
-                    );
-                    egui::Panel::left("list")
-                        .resizable(true)
-                        .default_size(460.0)
-                        .size_range(320.0..=(ui.available_width() - 360.0).max(320.0))
-                        .show_separator_line(false)
-                        .frame(Frame::new().inner_margin(Margin {
-                            left: PANEL_GAP,
-                            right: PANEL_GAP / 2,
-                            top: 0,
-                            bottom: PANEL_GAP,
-                        }))
-                        .show(ui, |ui| {
-                            frame::rounded_panel(ui, Margin::symmetric(2, 4), |ui| {
+                let results = match (self.session.tree(), self.session.summary()) {
+                    (Some(tree), Some(summary)) if new_scan.is_none() => Some((tree, summary)),
+                    _ => None,
+                };
+                // The folder panel on the left: the scan's folders, or places to scan.
+                egui::Panel::left("folders")
+                    .resizable(true)
+                    .default_size(330.0)
+                    .size_range(280.0..=(ui.available_width() - 480.0).max(280.0))
+                    .show_separator_line(false)
+                    .frame(Frame::new().inner_margin(Margin {
+                        left: PANEL_GAP,
+                        right: PANEL_GAP / 2,
+                        top: 0,
+                        bottom: PANEL_GAP,
+                    }))
+                    .show(ui, |ui| {
+                        frame::rounded_panel(ui, Margin::symmetric(0, 4), |ui| {
+                            if let Some((tree, _)) = results {
+                                let collected = self.collector.ids();
+                                let coloring = self.view.coloring(tree, p);
+                                let scan = Scan {
+                                    tree,
+                                    version: self.session.version(),
+                                    collected: &collected,
+                                    scanning,
+                                    coloring: &coloring,
+                                };
                                 egui::Panel::bottom("selection")
                                     .frame(Frame::new())
+                                    .show_separator_line(false)
                                     .show(ui, |ui| {
-                                        results::selection_bar(ui, scan, &self.view, &mut actions)
+                                        results::selection_bar(
+                                            ui,
+                                            scan,
+                                            &self.view,
+                                            protection.as_ref(),
+                                            &mut actions,
+                                        )
                                     });
                                 folder_list::list(ui, scan, &mut self.view, &mut actions);
-                            });
+                            } else {
+                                welcome::folders(ui, &mut self.browser, &self.places, &mut actions);
+                            }
                         });
-                    egui::CentralPanel::default()
-                        .frame(Frame::new().inner_margin(Margin {
-                            left: PANEL_GAP / 2,
-                            right: PANEL_GAP,
-                            top: 0,
-                            bottom: PANEL_GAP,
-                        }))
-                        .show(ui, |ui| {
-                            frame::rounded_panel(ui, Margin::same(14), |ui| match self.view.map {
-                                MapView::Treemap => maps::treemap(
-                                    ui,
-                                    scan,
-                                    &self.view,
-                                    &mut self.maps,
-                                    &mut actions,
-                                ),
-                                MapView::Sunburst => maps::sunburst(
-                                    ui,
-                                    scan,
-                                    &self.view,
-                                    &mut self.maps,
-                                    &mut actions,
-                                ),
+                    });
+                egui::CentralPanel::default()
+                    .frame(Frame::new().inner_margin(Margin {
+                        left: PANEL_GAP / 2,
+                        right: PANEL_GAP,
+                        top: 0,
+                        bottom: PANEL_GAP,
+                    }))
+                    .show(ui, |ui| {
+                        if let Some(status) = &new_scan {
+                            frame::rounded_panel(ui, Margin::same(0), |ui| {
+                                if flows::scanning(ui, status) {
+                                    actions.push(Action::CancelScan);
+                                }
                             });
-                        });
-                } else {
-                    welcome::show(ui, &self.places, &self.recent, now_secs(), &mut actions);
-                }
+                        } else if let Some((tree, summary)) = results {
+                            let version = self.session.version();
+                            let collected = self.collector.ids();
+                            let coloring = self.view.coloring(tree, p);
+                            let scan = Scan {
+                                tree,
+                                version,
+                                collected: &collected,
+                                scanning,
+                                coloring: &coloring,
+                            };
+                            ui.add_space(4.0);
+                            egui::Frame::new()
+                                .inner_margin(Margin::symmetric(4, 0))
+                                .show(ui, |ui| {
+                                    results::header(
+                                        ui,
+                                        scan,
+                                        summary,
+                                        &self.view,
+                                        self.session.last_duration(),
+                                        self.places.volume_of(&summary.root_path),
+                                        &mut actions,
+                                    );
+                                });
+                            ui.add_space(10.0);
+                            let mut map = |ui: &mut Ui, actions: &mut Vec<Action>| match self
+                                .view
+                                .map
+                            {
+                                MapView::Treemap => {
+                                    maps::treemap(ui, scan, &self.view, &mut self.maps, actions)
+                                }
+                                MapView::Sunburst => {
+                                    maps::sunburst(ui, scan, &self.view, &mut self.maps, actions)
+                                }
+                            };
+                            if p.map_on_panel {
+                                frame::rounded_panel(ui, Margin::same(6), |ui| {
+                                    map(ui, &mut actions)
+                                });
+                            } else {
+                                map(ui, &mut actions);
+                            }
+                        } else {
+                            welcome::show(ui, &self.places, &self.recent, now_secs(), &mut actions);
+                        }
+                    });
             });
 
         if let (Some(review), Some(tree)) = (&mut self.review, self.session.tree()) {
-            let coloring = self.view.coloring(tree, self.session.version(), p);
+            let coloring = self.view.coloring(tree, p);
             let mut events = Vec::new();
             flows::review(&ctx, tree, &coloring, review, &mut events);
             actions.extend(events.into_iter().map(Action::from));
@@ -330,7 +357,7 @@ impl eframe::App for App {
                 Dialog::Settings => flows::dialogs::settings(
                     &ctx,
                     "Disk Sweep",
-                    "Colors for the whole app, including the treemap and sunburst.",
+                    "Colors and type for the whole app, including the map and the sunburst.",
                     self.theme,
                     self.places.full_disk_access,
                     &mut events,
@@ -354,7 +381,7 @@ impl eframe::App for App {
 }
 
 /// What is remembered between launches.
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct Settings {
     theme_id: ThemeId,
@@ -362,19 +389,7 @@ struct Settings {
     /// install opens on the Sunburst once and then remembers the user's choice.
     #[serde(rename = "map_view")]
     map: MapView,
-    color_by: ColorBy,
     recent: Vec<RecentScan>,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        Settings {
-            theme_id: ThemeId::default(),
-            map: MapView::default(),
-            color_by: ColorBy::Folder,
-            recent: Vec::new(),
-        }
-    }
 }
 
 impl App {
@@ -390,7 +405,6 @@ impl App {
             window_buttons: WindowButtons::new(cc),
             ..App::default()
         };
-        app.view.color_by = settings.color_by;
         app.view.map = settings.map;
         app
     }
@@ -484,14 +498,19 @@ impl App {
             }
             Action::ShowSettings => self.dialog = Some(Dialog::Settings),
             Action::SetMap(map) => self.view.map = map,
-            Action::SetColorBy(by) => self.view.color_by = by,
             Action::Select(id) => {
                 if let Some(tree) = tree {
                     self.view.select_and_reveal(tree, id);
                 }
             }
-            Action::ShowInMap(id) => self.view.zoom_to(id),
+            Action::ShowInMap(id) => {
+                self.view.zoom_to(id);
+                if let Some(tree) = tree {
+                    self.view.expand(tree, id);
+                }
+            }
             Action::Back => self.view.back(),
+            Action::Forward => self.view.forward(),
             Action::ZoomOut => {
                 if let Some(tree) = tree {
                     self.view.up(tree);
@@ -544,6 +563,23 @@ impl App {
             }
             Action::HideAccessBanner => self.hide_access_banner = true,
         }
+    }
+
+    /// Whether the selected item may be removed (checked once per selection, since the
+    /// check lists the disks).
+    fn protection_of_selected(&self) -> Option<sweep::system::protection::Protection> {
+        let tree = self.session.tree()?;
+        let id = self.view.selected.filter(|&id| tree.contains(id))?;
+        let version = self.session.version();
+        let mut cache = self.protection.borrow_mut();
+        if cache
+            .as_ref()
+            .is_none_or(|(i, v, _)| *i != id || *v != version)
+        {
+            let level = sweep::system::protection::check_here(&tree.path(id));
+            *cache = Some((id, version, level));
+        }
+        cache.as_ref().map(|(_, _, level)| level.clone())
     }
 
     fn ask_to_remove(&mut self, ids: &[NodeId], delete: bool) {
