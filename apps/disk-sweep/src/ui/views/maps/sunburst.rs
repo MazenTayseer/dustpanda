@@ -640,12 +640,23 @@ fn paint_list(
     }
 }
 
-/// Files in their size color; folders in quiet rings, a shade per level.
+/// Files, and folders on the outer ring (whose insides aren't drawn), in their size color;
+/// the folders inside in quiet rings, a shade per level.
 fn arc_color(arc: &Arc, scan: Scan, p: &theme::Palette) -> Color32 {
     match arc.kind {
         ArcKind::Group => p.tm_group,
-        ArcKind::Dir => p.folder_ring[(arc.depth as usize).saturating_sub(1).min(2)],
-        ArcKind::File => scan.coloring.size(arc.size),
+        _ if in_size_color(arc) => scan.coloring.size(arc.size),
+        _ => p.folder_ring[(arc.depth as usize).saturating_sub(1).min(2)],
+    }
+}
+
+/// Whether the arc shows its size color: a file, or a folder on the outer ring, which
+/// stands for everything in it.
+fn in_size_color(arc: &Arc) -> bool {
+    match arc.kind {
+        ArcKind::File => true,
+        ArcKind::Dir => arc.depth >= RINGS,
+        ArcKind::Group => false,
     }
 }
 
@@ -661,7 +672,7 @@ fn paint_label(
 ) {
     let (r0, r1) = g.radii(arc.depth);
     let at = g.point((arc.start + arc.end) / 2.0, (r0 + r1) / 2.0);
-    let ink = if arc.kind == ArcKind::Dir {
+    let ink = if arc.kind == ArcKind::Dir && !in_size_color(arc) {
         p.text
     } else {
         p.ink_on(fill)

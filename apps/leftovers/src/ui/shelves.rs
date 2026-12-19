@@ -2,7 +2,7 @@
 //! Each app is a block on its shelf, as tall as the space it takes (with a floor so a
 //! small one stays readable), largest at the bottom, in its age color.
 
-use super::app::{Action, Selected, Shown};
+use super::screen::{Action, Selected, Shown};
 use crate::inventory::Entry;
 use eframe::egui::{self, Align2, Rect, Sense, Ui, pos2, vec2};
 use kit::format;

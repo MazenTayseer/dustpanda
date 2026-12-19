@@ -1,6 +1,8 @@
 //! The egui interface.
 //!
-//! - `app`      the app state, the screen layout, and what each action does
+//! - `screen`   Disk Sweep's screen: its state, its layout, and what each action does
+//!   (shared with the Cleaning Kits hub)
+//! - `app`      the standalone window around the screen: top bar, cleanup bar, saving
 //! - `screens`  welcome, scanning, and the results around the list and map
 //! - `views`    what is shown (zoom, selection) and its views: folder list, map, sunburst
 //! - `panels`   toolbar (and its menu of places), banners
@@ -13,6 +15,7 @@ mod app;
 mod cleanup;
 mod dialogs;
 mod panels;
+mod screen;
 mod screens;
 #[cfg(test)]
 mod tests;
@@ -22,7 +25,9 @@ mod views;
 pub(crate) use kit::{format, widgets, window_buttons};
 
 use app::App;
-pub(crate) use app::{Action, MAC, Places, REVEAL_LABEL, RecentScan, Scan, file_name};
+pub(crate) use screen::{Action, MAC, Places, REVEAL_LABEL, RecentScan, Scan, file_name};
+pub use screen::{Screen, ScreenSettings};
+pub use views::MapView;
 
 /// Opens the main window and runs until it is closed.
 pub fn run() -> eframe::Result {

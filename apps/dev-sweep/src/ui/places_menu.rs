@@ -1,7 +1,7 @@
 //! The menu under the arrow of "Scan Folder…": the places and recent scans, for jumping to
 //! another scan without going back to the start screen.
 
-use super::app::{Action, Places, RecentScan};
+use super::screen::{Action, Places, RecentScan};
 use eframe::egui::Ui;
 use kit::format;
 use kit::widgets::icons::Icon;

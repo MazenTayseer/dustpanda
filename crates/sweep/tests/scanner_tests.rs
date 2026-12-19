@@ -289,7 +289,7 @@ fn other_volumes_are_not_entered() {
 #[test]
 #[ignore]
 fn trashing_moves_the_file_and_updates_totals() {
-    use sweep::system::removal::trash_node;
+    use sweep::system::removal::{Removal, remove_node};
     let dir = tempfile::tempdir().unwrap();
     let doomed = dir.path().join("disksweep-test-file-to-trash.bin");
     write_file(&doomed, 300_000);
@@ -300,13 +300,13 @@ fn trashing_moves_the_file_and_updates_totals() {
     let freed = tree.node(id).size;
 
     // The scanned folder itself is refused.
-    assert!(trash_node(&mut tree, Tree::ROOT).is_err());
+    assert!(remove_node(&mut tree, Tree::ROOT, Removal::Trash).is_err());
 
-    trash_node(&mut tree, id).unwrap();
+    remove_node(&mut tree, id, Removal::Trash).unwrap();
     assert!(!doomed.exists(), "file is still there");
     assert!(!tree.contains(id));
     assert_eq!(tree.node(Tree::ROOT).size, before - freed);
     assert_eq!(tree.node(Tree::ROOT).file_count, 1);
     // Trashing it again fails cleanly.
-    assert!(trash_node(&mut tree, id).is_err());
+    assert!(remove_node(&mut tree, id, Removal::Trash).is_err());
 }

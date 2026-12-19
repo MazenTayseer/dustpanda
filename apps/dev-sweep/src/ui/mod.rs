@@ -1,6 +1,8 @@
 //! The egui interface.
 //!
-//! - `app`          the app state, the screen layout and what each action does
+//! - `screen`       Dev Sweep's screen: its state, its layout and what each action does
+//!   (shared with the Cleaning Kits hub)
+//! - `app`          the standalone window around the screen: top bar, cleanup bar, saving
 //! - `welcome`      the first screen: the folder panel, places to look in, recent scans
 //! - `results`      the header over the map, the details strip, "nothing to clear"
 //! - `list`         the folder panel of a scan: projects and their build folders
@@ -12,6 +14,7 @@ mod list;
 mod map;
 mod places_menu;
 mod results;
+mod screen;
 mod welcome;
 
 #[cfg(test)]
@@ -19,6 +22,7 @@ mod tests;
 
 pub use app::App;
 use kit::theme;
+pub use screen::{Probe, Screen, ScreenSettings, SortBy};
 use std::path::{Path, PathBuf};
 
 /// Opens the main window and runs until it is closed. A folder given on the command line

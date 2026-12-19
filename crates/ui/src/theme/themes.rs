@@ -11,9 +11,10 @@ use egui::Color32;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum ThemeId {
     /// Saved settings from before the two themes were redrawn said "Light" and "Dark".
-    #[default]
     #[serde(alias = "Light")]
     Daylight,
+    /// The theme an app opens in until another is picked.
+    #[default]
     #[serde(alias = "Dark")]
     Ember,
 }

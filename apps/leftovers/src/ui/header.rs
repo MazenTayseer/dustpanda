@@ -1,7 +1,7 @@
 //! The header over the map (the figure, a line about it, and the age legend), what shows
 //! while the apps are looked through, and what shows when a list is empty.
 
-use super::app::{Action, Shown};
+use super::screen::{Action, Shown};
 use crate::inventory::Tab;
 use eframe::egui::{self, Align2, Rect, RichText, Sense, Ui, pos2, vec2};
 use kit::format;

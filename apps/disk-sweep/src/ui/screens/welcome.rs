@@ -55,7 +55,7 @@ pub fn show(
 ) {
     let p = theme::palette(ui.ctx());
     // The footer: dropping, and how to reach protected folders.
-    egui::Panel::bottom("welcome-footer")
+    egui::Panel::bottom("disk-welcome-footer")
         .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 10)))
         .show_separator_line(false)
         .show(ui, |ui| {

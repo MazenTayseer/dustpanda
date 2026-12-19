@@ -2,7 +2,7 @@
 //! list of what goes with it (each with a tick box to leave it), and a banner while the
 //! app is open, since its files are in use until it quits.
 
-use super::app::{Action, Selected, Shown};
+use super::screen::{Action, Selected, Shown};
 use crate::find::{Domain, Kind as PieceKind};
 use crate::inventory::Entry;
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2};

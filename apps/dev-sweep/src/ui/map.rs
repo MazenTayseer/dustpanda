@@ -2,7 +2,7 @@
 //! junk and colored by how long it has been unused; with one open, its folders. Tiles in
 //! Cleanup carry a tick; the selected one is ringed.
 
-use super::app::{Action, Scan, Selected};
+use super::screen::{Action, Scan, Selected};
 use crate::report::Tab;
 use crate::rules::Section;
 use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};

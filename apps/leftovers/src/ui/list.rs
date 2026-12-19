@@ -2,10 +2,10 @@
 //! first (each with a tick box, its tile, how long unopened and its age color) and, under
 //! an open one, its pieces. Under the list: the details strip for what is selected.
 
-use super::app::{Action, Selected, Shown};
+use super::screen::{Action, Selected, Shown};
 use crate::find::{Domain, Kind as PieceKind};
 use crate::inventory::{Entry, Piece, Tab};
-use eframe::egui::{self, Align2, Color32, Rect, RichText, Sense, Ui, pos2, vec2};
+use eframe::egui::{self, Align2, Rect, RichText, Sense, Ui, pos2, vec2};
 use kit::widgets::icons::{self, Icon};
 use kit::widgets::{self, Kind, Tick};
 use kit::{format, theme};
@@ -109,7 +109,7 @@ fn app_row(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>)
     let p = shown.palette;
     let open = shown.view.expanded.contains(&anchor);
     let selected = shown.view.selected == Some(Selected::App(anchor));
-    let (rect, response) = row_frame(ui, selected, &entry.name);
+    let (rect, response) = widgets::list_row(ui, ROW_HEIGHT, selected, &entry.name);
     let painter = ui.painter();
     let y = rect.center().y;
     let x = rect.left() + 14.0;
@@ -145,15 +145,12 @@ fn app_row(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>)
     } else {
         Tick::Off
     };
-    if checkbox(
-        ui,
-        pos2(x + 26.0, y),
-        ("app", anchor),
-        tick,
-        &format!("{} in Cleanup", entry.name),
-        "Add to Cleanup",
-        "Take back out of Cleanup",
-    ) {
+    let words = widgets::TickWords {
+        label: &format!("{} in Cleanup", entry.name),
+        tick: "Add to Cleanup",
+        untick: "Take back out of Cleanup",
+    };
+    if widgets::tick_box(ui, pos2(x + 26.0, y), ("app", anchor), tick, &words) {
         actions.push(Action::ToggleCleanup(anchor));
     }
     let tile = Rect::from_center_size(pos2(x + 48.0, y), vec2(18.0, 18.0));
@@ -203,7 +200,7 @@ fn piece_row(ui: &mut Ui, shown: &Shown, entry: &Entry, piece: Piece, actions: &
     let tree = &shown.inventory.tree;
     let name = tree.name(piece.id);
     let selected = shown.view.selected == Some(Selected::Piece(piece.id));
-    let (rect, response) = row_frame(ui, selected, &name);
+    let (rect, response) = widgets::list_row(ui, ROW_HEIGHT, selected, &name);
     let painter = ui.painter();
     let y = rect.center().y;
     let x = rect.left() + 14.0 + INDENT;
@@ -215,14 +212,16 @@ fn piece_row(ui: &mut Ui, shown: &Shown, entry: &Entry, piece: Piece, actions: &
         let check = Rect::from_center_size(pos2(x + 26.0, y), vec2(16.0, 16.0));
         widgets::paint_checkbox(painter, check, Tick::On, p);
         painter.rect_filled(check, 3, p.bg.gamma_multiply(0.45));
-    } else if checkbox(
+    } else if widgets::tick_box(
         ui,
         pos2(x + 26.0, y),
         ("piece", piece.id),
         tick,
-        &format!("Remove {name} with the app"),
-        "Remove it with the app",
-        "Leave it when the app is removed",
+        &widgets::TickWords {
+            label: &format!("Remove {name} with the app"),
+            tick: "Remove it with the app",
+            untick: "Leave it when the app is removed",
+        },
     ) {
         actions.push(Action::ToggleLeftOut(piece.id));
     }
@@ -251,48 +250,6 @@ fn piece_row(ui: &mut Ui, shown: &Shown, entry: &Entry, piece: Piece, actions: &
     if response.clicked() {
         actions.push(Action::Select(Selected::Piece(piece.id)));
     }
-}
-
-/// A row's space, its hover and selection fill; clicking it selects.
-fn row_frame(ui: &mut Ui, selected: bool, label: &str) -> (Rect, egui::Response) {
-    let p = theme::palette(ui.ctx());
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
-    response
-        .widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, label));
-    let fill = if selected {
-        p.selection
-    } else if response.hovered() {
-        p.hover
-    } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter()
-        .rect_filled(rect.shrink2(vec2(8.0, 0.0)), p.r_control, fill);
-    (rect, response)
-}
-
-/// A tick box centered on `at`. Returns whether it was clicked.
-fn checkbox(
-    ui: &Ui,
-    at: egui::Pos2,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    tick: Tick,
-    label: &str,
-    tick_hint: &str,
-    untick_hint: &str,
-) -> bool {
-    let p = theme::palette(ui.ctx());
-    let rect = Rect::from_center_size(at, vec2(16.0, 16.0));
-    let on = tick == Tick::On;
-    let hint = if on { untick_hint } else { tick_hint };
-    let response = ui
-        .interact(rect.expand(4.0), ui.scope_id().with(id), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(hint);
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, label));
-    widgets::paint_checkbox(ui.painter(), rect, tick, p);
-    response.clicked()
 }
 
 /// The strip under the list: what is selected, where it is, and what can be done with it.
@@ -360,24 +317,7 @@ pub fn details(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
         .inner_margin(egui::Margin::symmetric(side as i8, 0))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
-            ui.horizontal(|ui| {
-                ui.set_width(width);
-                let size_text = format::bytes(size);
-                let size_width = ui
-                    .painter()
-                    .layout_no_wrap(size_text.clone(), theme::bold(16.0), p.text)
-                    .size()
-                    .x;
-                ui.scope(|ui| {
-                    ui.set_max_width(width - size_width - 12.0);
-                    ui.add(
-                        egui::Label::new(RichText::new(name).font(theme::bold(16.0))).truncate(),
-                    );
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(size_text).font(theme::bold(16.0)));
-                });
-            });
+            widgets::name_and_size(ui, name, size, width);
             for line in lines {
                 let is_path = line.starts_with('/') || line.starts_with('~');
                 let label = egui::Label::new(

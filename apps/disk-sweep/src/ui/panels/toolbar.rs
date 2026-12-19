@@ -9,7 +9,19 @@ use crate::ui::{Action, Places, RecentScan, file_name};
 use eframe::egui::{self, Align, Layout, RectAlign, Ui};
 use sweep::scan::Tree;
 
-/// The bar above the results.
+/// Back and forward, at the start of a standalone window's bar.
+pub fn nav(ui: &mut Ui, view: &View, actions: &mut Vec<Action>) {
+    ui.spacing_mut().item_spacing.x = 2.0;
+    if widgets::icon_button(ui, Icon::Back, "Back", false, view.can_go_back()).clicked() {
+        actions.push(Action::Back);
+    }
+    if widgets::icon_button(ui, Icon::Forward, "Forward", false, view.can_go_forward()).clicked() {
+        actions.push(Action::Forward);
+    }
+    ui.add_space(12.0);
+}
+
+/// The bar above the results, after `nav` in a standalone window.
 pub fn show(
     ui: &mut Ui,
     tree: &Tree,
@@ -20,13 +32,6 @@ pub fn show(
     actions: &mut Vec<Action>,
 ) {
     ui.spacing_mut().item_spacing.x = 2.0;
-    if widgets::icon_button(ui, Icon::Back, "Back", false, view.can_go_back()).clicked() {
-        actions.push(Action::Back);
-    }
-    if widgets::icon_button(ui, Icon::Forward, "Forward", false, view.can_go_forward()).clicked() {
-        actions.push(Action::Forward);
-    }
-    ui.add_space(12.0);
 
     // Where the map is: the folders above the scan, then the scan's own folders down to
     // the shown one. Click one of the scan's folders to go back up to it.
@@ -85,8 +90,12 @@ pub fn settings_button(ui: &mut Ui, actions: &mut Vec<Action>) {
 }
 
 /// The path while a scan runs: the folder being scanned and the folders above it.
-pub fn path(ui: &mut Ui, places: &Places, path: &std::path::Path) {
-    ui.add_space(70.0);
+/// The scanned path while a new scan runs, where it will be once there are results (past
+/// back and forward when `nav`).
+pub fn path(ui: &mut Ui, places: &Places, path: &std::path::Path, nav: bool) {
+    if nav {
+        ui.add_space(70.0);
+    }
     widgets::breadcrumbs(ui, &widgets::path_parts(path, &disk_name(places)));
 }
 

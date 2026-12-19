@@ -7,9 +7,11 @@ use super::{Action, App, theme};
 use eframe::egui::{self, Theme};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use flows::Screen as _;
 use std::fs;
 use std::time::{Duration, Instant};
 use sweep::scan::tree::{NodeId, Tree};
+use testkit::MemoryStorage;
 
 fn harness(theme_kind: Theme) -> Harness<'static, App> {
     Harness::builder()
@@ -23,26 +25,18 @@ fn harness(theme_kind: Theme) -> Harness<'static, App> {
                 Theme::Dark => theme::ThemeId::Ember,
             };
             theme::apply(&cc.egui_ctx, id);
-            let mut app = App::default();
-            app.theme = id;
-            app
+            App::default()
         })
 }
 
-/// Saves a picture of the window when screenshots were asked for.
-fn screenshot(harness: &mut Harness<'_, App>, name: &str) {
-    let Some(dir) = std::env::var_os("DISKSWEEP_SCREENSHOTS") else {
-        return;
-    };
-    let image = harness.render().expect("render the window");
-    image
-        .save(std::path::Path::new(&dir).join(format!("{name}.png")))
-        .expect("save the screenshot");
+/// Saves a picture of the window when screenshots were asked for (`DISKSWEEP_SCREENSHOTS`).
+fn screenshot<State>(harness: &mut Harness<'_, State>, name: &str) {
+    testkit::screenshot(harness, "DISKSWEEP_SCREENSHOTS", name);
 }
 
 /// A small folder with files of different types in a few folders.
 fn sample_folder() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = temp_dir();
     let files: &[(&str, usize)] = &[
         ("Movies/trip.mov", 900_000),
         ("Movies/wedding.mov", 600_000),
@@ -69,14 +63,17 @@ fn sample_folder() -> tempfile::TempDir {
 fn scanned(theme_kind: Theme) -> (tempfile::TempDir, Harness<'static, App>) {
     let folder = sample_folder();
     let mut harness = harness(theme_kind);
-    harness.state_mut().start_scan(folder.path().to_path_buf());
+    harness
+        .state_mut()
+        .screen
+        .start_scan(folder.path().to_path_buf());
     harness.step();
     finish_scan(&mut harness);
     (folder, harness)
 }
 
 fn id_of(harness: &Harness<'_, App>, name: &str) -> NodeId {
-    let tree = harness.state().session.tree().unwrap();
+    let tree = harness.state().screen.session.tree().unwrap();
     (0..tree.nodes.len() as NodeId)
         .find(|&id| tree.contains(id) && tree.name(id) == name)
         .unwrap()
@@ -84,14 +81,14 @@ fn id_of(harness: &Harness<'_, App>, name: &str) -> NodeId {
 
 fn act(harness: &mut Harness<'_, App>, action: Action) {
     let ctx = harness.ctx.clone();
-    harness.state_mut().apply(&ctx, action);
+    harness.state_mut().screen.apply(&ctx, action);
     harness.run_steps(3);
 }
 
 /// Steps the app until the running scan has finished.
 fn finish_scan(harness: &mut Harness<'_, App>) {
     let deadline = Instant::now() + Duration::from_secs(20);
-    while harness.state().session.is_scanning() {
+    while harness.state().screen.session.is_scanning() {
         harness.step();
         assert!(Instant::now() < deadline, "scan did not finish");
         std::thread::sleep(Duration::from_millis(5));
@@ -112,12 +109,15 @@ fn the_welcome_screen_offers_a_folder_picker_and_the_home_folder() {
 fn a_finished_scan_replaces_the_welcome_screen_and_is_remembered() {
     let folder = sample_folder();
     let mut harness = harness(Theme::Light);
-    harness.state_mut().start_scan(folder.path().to_path_buf());
+    harness
+        .state_mut()
+        .screen
+        .start_scan(folder.path().to_path_buf());
     harness.step();
     finish_scan(&mut harness);
 
     assert!(harness.query_by_label("Choose a Folder…").is_none());
-    let recent = &harness.state().recent;
+    let recent = &harness.state().screen.recent;
     assert_eq!(recent.len(), 1);
     assert_eq!(recent[0].path, folder.path());
 }
@@ -133,11 +133,11 @@ fn the_results_show_navigation_the_map_switch_and_the_cleanup_bar() {
     act(&mut harness, Action::Select(id));
     let id = id_of(&harness, "Movies");
     act(&mut harness, Action::ShowInMap(id));
-    assert_eq!(harness.state().view.zoom, id_of(&harness, "Movies"));
+    assert_eq!(harness.state().screen.view.zoom, id_of(&harness, "Movies"));
     act(&mut harness, Action::Back);
-    assert_eq!(harness.state().view.zoom, Tree::ROOT);
+    assert_eq!(harness.state().screen.view.zoom, Tree::ROOT);
     act(&mut harness, Action::Forward);
-    assert_eq!(harness.state().view.zoom, id_of(&harness, "Movies"));
+    assert_eq!(harness.state().screen.view.zoom, id_of(&harness, "Movies"));
     act(&mut harness, Action::Back);
     screenshot(&mut harness, "results-light");
 }
@@ -162,7 +162,7 @@ fn collected_items_show_in_the_bar_and_in_the_review() {
     );
     harness.get_by_label("Remove Downloads from Cleanup");
 
-    let items = harness.state().collector.items().to_vec();
+    let items = harness.state().screen.collector.items().to_vec();
     act(&mut harness, Action::AskToRemove(items));
     harness.get_by_label("in 2 items");
     assert!(
@@ -228,7 +228,7 @@ fn deleting_permanently_asks_once_more_and_cancel_goes_back() {
     );
     harness.get_by_label("Remove “backup.zip”?");
     assert!(
-        harness.state().session.tree().unwrap().contains(id),
+        harness.state().screen.session.tree().unwrap().contains(id),
         "nothing was deleted"
     );
 }
@@ -241,7 +241,7 @@ fn delete_permanently_removes_the_file() {
     harness.get_by_label("Delete Permanently").click();
     harness.run_steps(3);
     assert!(!folder.path().join("Downloads/setup.dmg").exists());
-    assert!(!harness.state().session.tree().unwrap().contains(id));
+    assert!(!harness.state().screen.session.tree().unwrap().contains(id));
 }
 
 #[test]
@@ -250,11 +250,11 @@ fn an_item_that_cannot_go_to_the_trash_is_only_deleted_after_asking() {
     let id = id_of(&harness, "setup.dmg");
     // What a failed move to the Trash leads to (a drive with no Trash, say).
     let review = flows::Review::after_trash_failed(
-        harness.state().session.tree().unwrap(),
+        harness.state().screen.session.tree().unwrap(),
         &[id],
         "Could not move setup.dmg to the Trash: no Trash on this volume".into(),
     );
-    harness.state_mut().review = Some(review);
+    harness.state_mut().screen.review = Some(review);
     harness.run_steps(3);
     harness.get_by_label("“setup.dmg” can't go to the Trash");
     screenshot(&mut harness, "trash-failed");
@@ -263,7 +263,7 @@ fn an_item_that_cannot_go_to_the_trash_is_only_deleted_after_asking() {
     harness.get_by_label("Delete Permanently").click();
     harness.run_steps(3);
     assert!(!folder.path().join("Downloads/setup.dmg").exists());
-    assert!(!harness.state().session.tree().unwrap().contains(id));
+    assert!(!harness.state().screen.session.tree().unwrap().contains(id));
 }
 
 #[cfg(target_os = "macos")]
@@ -275,7 +275,7 @@ fn how_to_allow_access_is_one_click_from_the_first_screen() {
         .get_by_label("How to scan protected folders")
         .click();
     harness.run_steps(3);
-    assert!(harness.state().dialog == Some(super::app::Dialog::FullDiskAccess));
+    assert!(harness.state().screen.dialog == Some(super::screen::Dialog::FullDiskAccess));
 }
 
 #[test]
@@ -293,7 +293,7 @@ fn daylight_and_ember_can_be_chosen_in_settings() {
     );
     harness.get_by_label("Daylight").click();
     harness.run_steps(3);
-    assert_eq!(harness.state().theme, super::theme::ThemeId::Daylight);
+    assert_eq!(theme::active(&harness.ctx), super::theme::ThemeId::Daylight);
     act(&mut harness, Action::CloseDialog);
     act(&mut harness, Action::SetMap(MapView::Sunburst));
     screenshot(&mut harness, "light-sunburst");
@@ -309,7 +309,7 @@ fn the_scan_menu_lists_places_and_recent_scans() {
     screenshot(&mut harness, "scan-menu");
     harness.get_by_label("Clear Recent").click();
     harness.run_steps(3);
-    assert!(harness.state().recent.is_empty());
+    assert!(harness.state().screen.recent.is_empty());
     assert!(
         harness.query_by_label("Locations").is_none(),
         "the menu closes"
@@ -323,7 +323,7 @@ fn command_comma_opens_settings_from_any_screen() {
     harness.get_by_label("Settings (⌘,)");
     harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
     harness.run_steps(3);
-    assert!(harness.state().dialog == Some(super::app::Dialog::Settings));
+    assert!(harness.state().screen.dialog == Some(super::screen::Dialog::Settings));
 }
 
 #[cfg(unix)]
@@ -335,15 +335,79 @@ fn unreadable_folders_link_from_the_summary_line() {
     fs::create_dir(&locked).unwrap();
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
     let mut harness = harness(Theme::Dark);
-    harness.state_mut().start_scan(folder.path().to_path_buf());
+    harness
+        .state_mut()
+        .screen
+        .start_scan(folder.path().to_path_buf());
     harness.step();
     finish_scan(&mut harness);
     harness.run_steps(3);
     screenshot(&mut harness, "unreadable-header");
     harness.get_by_label("1 unreadable folder").click();
     harness.run_steps(3);
-    let opened = harness.state().dialog == Some(super::app::Dialog::Unreadable);
+    let opened = harness.state().screen.dialog == Some(super::screen::Dialog::Unreadable);
     // Unlock it again so the temporary folder can be cleaned up.
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
     assert!(opened, "the link opens the list of unreadable folders");
+}
+
+fn temp_dir() -> tempfile::TempDir {
+    testkit::temp_dir(env!("CARGO_PKG_NAME"))
+}
+
+#[test]
+fn the_theme_map_and_recent_scans_survive_a_restart() {
+    // Daylight, since Ember is what a fresh install has anyway.
+    let (folder, mut harness) = scanned(Theme::Dark);
+    act(&mut harness, Action::SetTheme(theme::ThemeId::Daylight));
+    act(&mut harness, Action::SetMap(MapView::Treemap));
+    let mut storage = MemoryStorage::default();
+    eframe::App::save(harness.state_mut(), &mut storage);
+    let saved = eframe::Storage::get_string(&storage, eframe::APP_KEY).unwrap();
+    for field in ["theme_id", "map_view", "recent"] {
+        assert!(
+            saved.contains(field),
+            "{field} is saved under its old name: {saved}"
+        );
+    }
+
+    let storage: &'static MemoryStorage = Box::leak(Box::new(storage));
+    let reopened = Harness::builder()
+        .with_size(egui::vec2(1200.0, 780.0))
+        .build_eframe(move |cc| {
+            theme::install(&cc.egui_ctx);
+            cc.storage = Some(storage);
+            App::new(cc)
+        });
+    assert_eq!(theme::active(&reopened.ctx), theme::ThemeId::Daylight);
+    assert_eq!(reopened.state().screen.view.map, MapView::Treemap);
+    assert_eq!(reopened.state().screen.recent[0].path, folder.path());
+}
+
+/// Where the welcome screen's folder panel puts its "Choose a Folder…" button when the screen is drawn on `surface`.
+fn folder_button_left(surface: kit::frame::Surface) -> f32 {
+    let mut harness = Harness::builder()
+        .with_size(egui::vec2(1200.0, 780.0))
+        .wgpu()
+        .build_ui_state(
+            move |ui, screen: &mut super::Screen| {
+                theme::apply(ui.ctx(), theme::ThemeId::Daylight);
+                screen.poll(ui.ctx());
+                screen.body(ui, surface);
+                screen.apply_queued(ui.ctx());
+            },
+            super::Screen::default(),
+        );
+    harness.run_steps(2);
+    if surface == kit::frame::Surface::Card {
+        screenshot(&mut harness, "card");
+    }
+    harness.get_by_label("Choose a Folder…").rect().left()
+}
+
+#[test]
+fn on_a_card_the_screen_drops_the_gaps_between_its_panels() {
+    let panels = folder_button_left(kit::frame::Surface::Panels);
+    let card = folder_button_left(kit::frame::Surface::Card);
+    assert_eq!(panels - card, f32::from(kit::frame::PANEL_GAP));
 }

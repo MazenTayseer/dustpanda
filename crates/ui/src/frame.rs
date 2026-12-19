@@ -103,6 +103,90 @@ pub fn rounded_panel(ui: &mut Ui, margin: Margin, add: impl FnOnce(&mut Ui)) {
         });
 }
 
+/// Where a screen's parts are drawn: as rounded panels on the window's ground (a
+/// standalone app), or as flat panes inside one card (the Cleaning Kits hub, where the
+/// card is the only rounded shape).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Surface {
+    #[default]
+    Panels,
+    Card,
+}
+
+impl Surface {
+    /// Around the panel on a screen's left (the folders, the apps): the gaps to the
+    /// window's edges and to the main panel, or none in a card (a line divides them).
+    pub fn side_margin(self) -> Margin {
+        match self {
+            Surface::Panels => Margin {
+                left: PANEL_GAP,
+                right: PANEL_GAP / 2,
+                top: 0,
+                bottom: PANEL_GAP,
+            },
+            Surface::Card => Margin::ZERO,
+        }
+    }
+
+    /// Around a screen's main area (the map and its header): the gaps between rounded
+    /// panels, or padding inside the card.
+    pub fn main_margin(self) -> Margin {
+        match self {
+            Surface::Panels => Margin {
+                left: PANEL_GAP / 2,
+                right: PANEL_GAP,
+                top: 0,
+                bottom: PANEL_GAP,
+            },
+            Surface::Card => Margin {
+                left: PANEL_GAP,
+                right: PANEL_GAP,
+                top: 12,
+                bottom: PANEL_GAP,
+            },
+        }
+    }
+
+    /// Whether side-by-side parts are split by a line (panes in a card are; rounded
+    /// panels have a gap instead).
+    pub const fn divides(self) -> bool {
+        matches!(self, Surface::Card)
+    }
+}
+
+/// The hub's card: one rounded shape holding a screen's panes (bordered in dark themes,
+/// where the card's fill alone barely shows on the ground).
+pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    let p = theme::palette(ui.ctx());
+    let stroke = if p.dark {
+        egui::Stroke::new(1.0, p.border)
+    } else {
+        egui::Stroke::NONE
+    };
+    Frame::new()
+        .fill(p.bg)
+        .corner_radius(p.r_panel.saturating_add(6))
+        .stroke(stroke)
+        .show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
+            add(ui);
+        });
+}
+
+/// One part of a screen (a list, a map), filling the space it is given: a rounded panel
+/// on `Surface::Panels`, a flat pane on `Surface::Card`.
+pub fn pane(ui: &mut Ui, surface: Surface, margin: Margin, add: impl FnOnce(&mut Ui)) {
+    match surface {
+        Surface::Panels => rounded_panel(ui, margin, add),
+        Surface::Card => {
+            Frame::new().inner_margin(margin).show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                add(ui);
+            });
+        }
+    }
+}
+
 /// Dragging the empty parts of the top bar moves the window (the title bar is hidden on
 /// macOS), and a double click zooms it.
 ///

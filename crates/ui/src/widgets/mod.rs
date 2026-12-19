@@ -3,6 +3,7 @@
 pub mod icons;
 pub mod menu;
 pub mod places;
+mod rows;
 
 use crate::theme::{self, Palette};
 use egui::{
@@ -10,6 +11,7 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 use icons::Icon;
+pub use rows::{TickWords, list_row, name_and_size, tick_box};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

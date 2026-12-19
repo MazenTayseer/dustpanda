@@ -2,7 +2,7 @@
 //! there is to clear, and the age legend), the details strip under the list, and what
 //! shows when there is nothing to clear.
 
-use super::app::{Action, Scan, Selected};
+use super::screen::{Action, Scan, Selected};
 use crate::report::Tab;
 use crate::rules::{Kind as JunkKind, Section};
 use crate::tools::How;
@@ -393,24 +393,7 @@ pub fn selection_bar(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
         .inner_margin(egui::Margin::symmetric(side as i8, 0))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 3.0;
-            ui.horizontal(|ui| {
-                ui.set_width(width);
-                let size_text = format::bytes(size);
-                let size_width = ui
-                    .painter()
-                    .layout_no_wrap(size_text.clone(), theme::bold(16.0), p.text)
-                    .size()
-                    .x;
-                ui.scope(|ui| {
-                    ui.set_max_width(width - size_width - 12.0);
-                    ui.add(
-                        egui::Label::new(RichText::new(name).font(theme::bold(16.0))).truncate(),
-                    );
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(RichText::new(size_text).font(theme::bold(16.0)));
-                });
-            });
+            widgets::name_and_size(ui, name, size, width);
             for line in lines {
                 let is_path = line.starts_with('/') || line.starts_with('~');
                 let (font, color) = if warm.as_ref() == Some(&line) {

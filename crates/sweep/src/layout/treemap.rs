@@ -308,7 +308,6 @@ fn place_row(areas: &[f64], row_area: f64, space: Rect, out: &mut [Rect]) -> Rec
 mod tests {
     use super::*;
     use crate::scan::scanner::ScannedEntry;
-    use crate::scan::tree::Flags;
     use std::path::PathBuf;
 
     const EPS: f64 = 1e-6;
@@ -426,36 +425,12 @@ mod tests {
 
     // ----- Layout of a whole tree -----
 
-    fn file(name: &str, size: u64) -> ScannedEntry {
-        ScannedEntry {
-            name: name.into(),
-            kind: NodeKind::File,
-            size,
-            file_count: 1,
-            modified: 0,
-            flags: Flags::default(),
-            children: Vec::new(),
-        }
-    }
-
-    fn dir(name: &str, children: Vec<ScannedEntry>) -> ScannedEntry {
-        ScannedEntry {
-            name: name.into(),
-            kind: NodeKind::Dir,
-            size: children.iter().map(|c| c.size).sum(),
-            file_count: children.iter().map(|c| c.file_count).sum(),
-            modified: 0,
-            flags: Flags::default(),
-            children,
-        }
-    }
-
     #[test]
     fn tiny_items_are_grouped() {
         // One big file and 1000 tiny ones in a 100 x 100 area.
-        let mut children = vec![file("big.mov", 1_000_000)];
-        children.extend((0..1000).map(|i| file(&format!("tiny{i}.txt"), 10)));
-        let tree = Tree::from_scan(PathBuf::from("/x"), dir("root", children));
+        let mut children = vec![ScannedEntry::file("big.mov", 1_000_000)];
+        children.extend((0..1000).map(|i| ScannedEntry::file(&format!("tiny{i}.txt"), 10)));
+        let tree = Tree::from_scan(PathBuf::from("/x"), ScannedEntry::dir("root", children));
         let tiles = layout(&tree, Tree::ROOT, 100.0, 100.0);
 
         assert_eq!(tiles.len(), 3, "root + big file + one group");
@@ -469,13 +444,22 @@ mod tests {
     fn nested_folders_fit_inside_their_parent() {
         let tree = Tree::from_scan(
             PathBuf::from("/x"),
-            dir(
+            ScannedEntry::dir(
                 "root",
                 vec![
-                    dir("a", vec![file("a1.jpg", 400), file("a2.jpg", 300)]),
-                    dir(
+                    ScannedEntry::dir(
+                        "a",
+                        vec![
+                            ScannedEntry::file("a1.jpg", 400),
+                            ScannedEntry::file("a2.jpg", 300),
+                        ],
+                    ),
+                    ScannedEntry::dir(
                         "b",
-                        vec![file("b1.rs", 200), dir("c", vec![file("c1.zip", 100)])],
+                        vec![
+                            ScannedEntry::file("b1.rs", 200),
+                            ScannedEntry::dir("c", vec![ScannedEntry::file("c1.zip", 100)]),
+                        ],
                     ),
                 ],
             ),

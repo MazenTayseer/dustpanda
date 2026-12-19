@@ -254,6 +254,7 @@ Each theme has its own corners (`r_control`, `r_panel`, `r_dialog`, `r_tile`): D
 
 Where they live:
 - `crates/ui/src/widgets/mod.rs`: buttons (`button`, `button_sized`, `button_wide`, `split_button`, `icon_button`), segmented controls, `paint_checkbox` with `Tick`, `paint_tick_badge`, `paint_swatch`, `paint_usage`, `paint_legend`, `breadcrumbs` and `path_parts`, `link`, `text_line`.
+- `crates/ui/src/widgets/rows.rs`: a selectable list's rows (`list_row`), their tick boxes (`tick_box` with `TickWords`), and the name-and-size line that heads a selection's details (`name_and_size`).
 - `crates/ui/src/widgets/places.rs`: place cards, recent-scan rows, section labels.
 - `crates/ui/src/frame.rs`: the top bar, the Cleanup bar, rounded panels.
 - `crates/flows`: what every app shares: the folder browser, the Cleanup bar's contents, the review and "Delete permanently?" dialogs, Settings, the Full Disk Access help, the scanning panel and the toast. They report `flows::Event`s; apps describe items through `flows::Marks` (chart color, an optional note, an optional display name).

@@ -2,16 +2,23 @@
 //! projects (each with a tick box, how long untouched and its age color) and, under an
 //! open project, its build folders. On the Tool caches side: the tools and their caches.
 
-use super::app::{Action, Scan, Selected, SortBy};
+use super::screen::{Action, Scan, Selected, SortBy};
 use crate::report::Tab;
 use crate::rules::Section;
-use eframe::egui::{self, Align, Align2, Color32, Layout, Rect, Sense, Ui, pos2, vec2};
+use eframe::egui::{self, Align, Align2, Layout, Rect, Sense, Ui, pos2, vec2};
 use kit::widgets::icons::{self, Icon};
 use kit::widgets::{self, Kind, Tick, menu};
 use kit::{format, theme};
 use sweep::scan::NodeId;
 
 const ROW_HEIGHT: f32 = 28.0;
+
+/// What the tick box on each row says.
+const CLEANUP_TICK: widgets::TickWords = widgets::TickWords {
+    label: "In Cleanup",
+    tick: "Add to Cleanup",
+    untick: "Take back out of Cleanup",
+};
 const INDENT: f32 = 16.0;
 const MONTH: u64 = 30 * 86_400;
 
@@ -234,7 +241,7 @@ fn root_row(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
         Tab::Caches => "Tool caches".to_string(),
     };
     let selected = scan.view.selected.is_none();
-    let (rect, response) = row_frame(ui, selected, &name);
+    let (rect, response) = widgets::list_row(ui, ROW_HEIGHT, selected, &name);
     let painter = ui.painter();
     let y = rect.center().y;
     let x = rect.left() + 14.0;
@@ -342,7 +349,7 @@ fn project_row(ui: &mut Ui, scan: &Scan, rank: usize, actions: &mut Vec<Action>)
     let all_kept = clearable.is_empty() && project.kept > 0;
     let name = scan.group_name(rank);
     let selected = scan.view.selected == Some(Selected::Project(project.id));
-    let (rect, response) = row_frame(ui, selected, &name);
+    let (rect, response) = widgets::list_row(ui, ROW_HEIGHT, selected, &name);
     let painter = ui.painter();
     let y = rect.center().y;
     let x = rect.left() + 14.0 + INDENT;
@@ -369,7 +376,13 @@ fn project_row(ui: &mut Ui, scan: &Scan, rank: usize, actions: &mut Vec<Action>)
     );
     if all_kept {
         lock(painter, pos2(x + 26.0, y), p);
-    } else if checkbox(ui, pos2(x + 26.0, y), ("project", project.id), tick, p) {
+    } else if widgets::tick_box(
+        ui,
+        pos2(x + 26.0, y),
+        ("project", project.id),
+        tick,
+        &CLEANUP_TICK,
+    ) {
         actions.push(Action::ToggleCleanup(Selected::Project(project.id)));
     }
 
@@ -421,7 +434,7 @@ fn folder_row(ui: &mut Ui, scan: &Scan, index: usize, actions: &mut Vec<Action>)
     let finding = &scan.side().findings[index];
     let name = scan.folder_name(finding.id);
     let selected = scan.view.selected == Some(Selected::Folder(finding.id));
-    let (rect, response) = row_frame(ui, selected, &name);
+    let (rect, response) = widgets::list_row(ui, ROW_HEIGHT, selected, &name);
     let painter = ui.painter();
     let y = rect.center().y;
     let x = rect.left() + 14.0 + 2.0 * INDENT;
@@ -434,7 +447,13 @@ fn folder_row(ui: &mut Ui, scan: &Scan, index: usize, actions: &mut Vec<Action>)
     let ink = if finding.kept { p.text_muted } else { p.text };
     if finding.kept {
         lock(painter, pos2(x + 26.0, y), p);
-    } else if checkbox(ui, pos2(x + 26.0, y), ("folder", finding.id), tick, p) {
+    } else if widgets::tick_box(
+        ui,
+        pos2(x + 26.0, y),
+        ("folder", finding.id),
+        tick,
+        &CLEANUP_TICK,
+    ) {
         actions.push(Action::ToggleCleanup(Selected::Folder(finding.id)));
     }
     let size = painter.text(
@@ -487,48 +506,6 @@ fn lock(painter: &egui::Painter, at: egui::Pos2, p: &theme::Palette) {
         Icon::Lock,
         p.text_muted,
     );
-}
-
-/// A row's space, its hover and selection fill; clicking it selects.
-fn row_frame(ui: &mut Ui, selected: bool, label: &str) -> (Rect, egui::Response) {
-    let p = theme::palette(ui.ctx());
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
-    response
-        .widget_info(|| egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, label));
-    let fill = if selected {
-        p.selection
-    } else if response.hovered() {
-        p.hover
-    } else {
-        Color32::TRANSPARENT
-    };
-    ui.painter()
-        .rect_filled(rect.shrink2(vec2(8.0, 0.0)), p.r_control, fill);
-    (rect, response)
-}
-
-/// The Cleanup tick box centered on `at`. Returns whether it was clicked.
-fn checkbox(
-    ui: &Ui,
-    at: egui::Pos2,
-    id: impl std::hash::Hash + std::fmt::Debug,
-    tick: Tick,
-    p: &theme::Palette,
-) -> bool {
-    let rect = Rect::from_center_size(at, vec2(16.0, 16.0));
-    let response = ui
-        .interact(rect.expand(4.0), ui.scope_id().with(id), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(match tick {
-            Tick::On => "Take back out of Cleanup",
-            _ => "Add to Cleanup",
-        });
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::CheckBox, true, tick == Tick::On, "In Cleanup")
-    });
-    widgets::paint_checkbox(ui.painter(), rect, tick, p);
-    response.clicked()
 }
 
 #[cfg(test)]

@@ -121,41 +121,22 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
     use sweep::scan::scanner::ScannedEntry;
-    use sweep::scan::tree::{Flags, NodeKind};
-
-    fn file(name: &str, size: u64) -> ScannedEntry {
-        ScannedEntry {
-            name: name.into(),
-            kind: NodeKind::File,
-            size,
-            file_count: 1,
-            modified: 0,
-            flags: Flags::default(),
-            children: vec![],
-        }
-    }
-
-    fn dir(name: &str, children: Vec<ScannedEntry>) -> ScannedEntry {
-        ScannedEntry {
-            name: name.into(),
-            kind: NodeKind::Dir,
-            size: children.iter().map(|c| c.size).sum(),
-            file_count: children.iter().map(|c| c.file_count).sum(),
-            modified: 0,
-            flags: Flags::default(),
-            children,
-        }
-    }
 
     fn sample() -> Tree {
         Tree::from_scan(
             PathBuf::from("/x"),
-            dir(
+            ScannedEntry::dir(
                 "root",
                 vec![
-                    dir("movies", vec![file("a.mov", 900), file("b.mov", 100)]),
-                    file("zeta.txt", 500),
-                    file("alpha.txt", 50),
+                    ScannedEntry::dir(
+                        "movies",
+                        vec![
+                            ScannedEntry::file("a.mov", 900),
+                            ScannedEntry::file("b.mov", 100),
+                        ],
+                    ),
+                    ScannedEntry::file("zeta.txt", 500),
+                    ScannedEntry::file("alpha.txt", 50),
                 ],
             ),
         )
@@ -227,9 +208,9 @@ mod tests {
     #[test]
     fn big_folders_show_a_page_at_a_time() {
         let children = (0..PAGE_SIZE + 20)
-            .map(|i| file(&format!("f{i}"), 1000 - i as u64))
+            .map(|i| ScannedEntry::file(&format!("f{i}"), 1000 - i as u64))
             .collect();
-        let tree = Tree::from_scan(PathBuf::from("/x"), dir("root", children));
+        let tree = Tree::from_scan(PathBuf::from("/x"), ScannedEntry::dir("root", children));
         let mut outline = Outline::new();
         let rows = outline.rows(&tree, SortBy::Size);
         assert_eq!(rows.len(), 1 + PAGE_SIZE + 1);

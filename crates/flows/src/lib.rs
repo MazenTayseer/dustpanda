@@ -4,7 +4,10 @@
 //! - `browser`     the welcome screens' folder panel: disks and home as a tree
 //! - `Collector`   the gathered items, waiting in the Trash bin
 //! - `bar`         the cleanup bar's contents: the gathered items as chips, the total, Review
+//!   (and `basket`, the hub's bar for several apps' items)
 //! - `review`      the review before removing, and the "Delete permanently?" question
+//! - `Screen`      one app's screen as a window holds it (the standalone app, or the hub),
+//!   and `standalone`, one frame of the standalone app's window
 //! - `dialogs`     Settings (the theme), the Full Disk Access help, the plain dialog frame
 //! - `scanning`    the screen shown while a new scan runs
 //! - `toast`       a short message above the cleanup bar
@@ -18,13 +21,15 @@ mod collector;
 pub mod dialogs;
 mod review;
 mod scanning;
+mod screen;
 mod toast;
 
-pub use bar::bar;
+pub use bar::{bar, basket};
 pub use browser::{Browser, Pick, Root, folders};
 pub use collector::Collector;
-pub use review::{Review, review};
+pub use review::{Part, Review, review, review_parts};
 pub use scanning::scanning;
+pub use screen::{Picks, Screen, standalone};
 pub use toast::toast;
 
 use egui::Color32;

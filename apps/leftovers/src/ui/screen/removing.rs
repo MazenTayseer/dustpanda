@@ -1,7 +1,7 @@
 //! Removing apps: everything each keeps but what is left out, with what needs the
 //! password removed in one go, and only what is really gone counted.
 
-use super::{App, Selected};
+use super::{Screen, Selected};
 use crate::find::Domain;
 use crate::system;
 use kit::format;
@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use sweep::scan::NodeId;
 use sweep::system::removal::{self, Removal};
 
-impl App {
+impl Screen {
     /// Removes apps with everything they keep (but the pieces left out). A running app is
     /// skipped; pieces only an administrator may change are removed together, asking
     /// for the password once.

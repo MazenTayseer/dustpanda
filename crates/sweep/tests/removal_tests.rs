@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use sweep::scan::scanner::{Progress, ScanOptions, scan};
 use sweep::scan::{NodeId, Tree};
-use sweep::system::removal::delete_node;
+use sweep::system::removal::{Removal, remove_node};
 
 fn scan_tree(root: &Path) -> Tree {
     let scanned = scan(
@@ -35,7 +35,7 @@ fn deleting_a_file_removes_it_from_disk_and_from_the_scan() {
 
     let id = id_of(&tree, "old.zip");
     let size = tree.node(id).size;
-    delete_node(&mut tree, id).unwrap();
+    remove_node(&mut tree, id, Removal::Delete).unwrap();
 
     assert!(!dir.path().join("old.zip").exists());
     assert!(dir.path().join("keep.txt").exists());
@@ -52,7 +52,7 @@ fn deleting_a_folder_removes_everything_inside_it() {
     let mut tree = scan_tree(dir.path());
 
     let id = id_of(&tree, "cache");
-    delete_node(&mut tree, id).unwrap();
+    remove_node(&mut tree, id, Removal::Delete).unwrap();
 
     assert!(!dir.path().join("cache").exists());
     assert_eq!(tree.node(Tree::ROOT).file_count, 0);
@@ -68,7 +68,7 @@ fn deleting_a_symlink_never_touches_what_it_points_to() {
     let mut tree = scan_tree(dir.path());
 
     let id = id_of(&tree, "link");
-    delete_node(&mut tree, id).unwrap();
+    remove_node(&mut tree, id, Removal::Delete).unwrap();
 
     assert!(!dir.path().join("link").exists());
     assert!(outside.path().join("precious.txt").exists());
@@ -80,7 +80,7 @@ fn the_scanned_folder_itself_is_never_deleted() {
     fs::write(dir.path().join("a.txt"), b"a").unwrap();
     let mut tree = scan_tree(dir.path());
 
-    assert!(delete_node(&mut tree, Tree::ROOT).is_err());
+    assert!(remove_node(&mut tree, Tree::ROOT, Removal::Delete).is_err());
     assert!(dir.path().join("a.txt").exists());
 }
 
@@ -92,6 +92,10 @@ fn an_item_already_gone_from_disk_is_reported() {
     fs::remove_file(dir.path().join("gone.txt")).unwrap();
 
     let id = id_of(&tree, "gone.txt");
-    let error = delete_node(&mut tree, id).unwrap_err();
-    assert!(error.contains("no longer exists"), "{error}");
+    let error = remove_node(&mut tree, id, Removal::Delete).unwrap_err();
+    assert!(
+        error.message.contains("no longer exists"),
+        "{}",
+        error.message
+    );
 }

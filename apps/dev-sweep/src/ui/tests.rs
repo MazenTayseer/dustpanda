@@ -2,8 +2,9 @@
 //!
 //! Set `DEVSWEEP_SCREENSHOTS=<folder>` to also save a picture of each screen there.
 
-use super::app::now_secs;
-use super::app::{Action, App, Selected, SortBy};
+use super::app::App;
+use super::screen::now_secs;
+use super::screen::{Action, Selected, SortBy};
 use crate::report::Tab;
 use crate::rules::Section;
 use crate::tools::{self, ToolItem};
@@ -16,6 +17,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant, SystemTime};
 use sweep::scan::NodeId;
 use sweep::system::removal::Removal;
+use testkit::MemoryStorage;
 
 fn harness(theme_kind: Theme) -> Harness<'static, App> {
     Harness::builder()
@@ -29,21 +31,13 @@ fn harness(theme_kind: Theme) -> Harness<'static, App> {
                 Theme::Dark => theme::ThemeId::Ember,
             };
             theme::apply(&cc.egui_ctx, id);
-            let mut app = App::default();
-            app.theme = id;
-            app
+            App::default()
         })
 }
 
-/// Saves a picture of the window when screenshots were asked for.
+/// Saves a picture of the window when screenshots were asked for (`DEVSWEEP_SCREENSHOTS`).
 fn screenshot(harness: &mut Harness<'_, App>, name: &str) {
-    let Some(dir) = std::env::var_os("DEVSWEEP_SCREENSHOTS") else {
-        return;
-    };
-    let image = harness.render().expect("render the window");
-    image
-        .save(std::path::Path::new(&dir).join(format!("{name}.png")))
-        .expect("save the screenshot");
+    testkit::screenshot(harness, "DEVSWEEP_SCREENSHOTS", name);
 }
 
 const DAY: u64 = 86_400;
@@ -59,7 +53,7 @@ type Project = (
 
 /// A projects folder: projects of different ages, each with build folders.
 fn sample_folder() -> tempfile::TempDir {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = temp_dir();
     // (project, its project file, its build folders and their sizes, days untouched)
     let projects: &[Project] = &[
         (
@@ -151,7 +145,7 @@ fn write_aged(path: std::path::PathBuf, size: usize, days: u64) {
 
 /// A home folder with tool caches of different ages.
 fn sample_home() -> tempfile::TempDir {
-    let home = tempfile::tempdir().unwrap();
+    let home = temp_dir();
     // (a file in a cache, its size, days since it was last changed)
     let caches: &[(&str, usize, u64)] = &[
         (".gradle/caches/modules-2/files.bin", 900_000, 800),
@@ -239,9 +233,12 @@ fn scanned(theme_kind: Theme) -> (Scanned, Harness<'static, App>) {
     let folder = sample_folder();
     let home = sample_home();
     let mut harness = harness(theme_kind);
-    harness.state_mut().caches_home = Some(home.path().to_path_buf());
-    harness.state_mut().probe = Some(fake_probe);
-    harness.state_mut().start_scan(folder.path().to_path_buf());
+    harness.state_mut().screen.caches_home = Some(home.path().to_path_buf());
+    harness.state_mut().screen.probe = Some(fake_probe);
+    harness
+        .state_mut()
+        .screen
+        .start_scan(folder.path().to_path_buf());
     harness.step();
     finish_scan(&mut harness);
     (
@@ -254,7 +251,7 @@ fn scanned(theme_kind: Theme) -> (Scanned, Harness<'static, App>) {
 }
 
 fn id_of(harness: &Harness<'_, App>, name: &str) -> NodeId {
-    let tree = harness.state().session.tree().unwrap();
+    let tree = harness.state().screen.session.tree().unwrap();
     (0..tree.nodes.len() as NodeId)
         .find(|&id| tree.contains(id) && tree.name(id) == name)
         .unwrap()
@@ -262,14 +259,14 @@ fn id_of(harness: &Harness<'_, App>, name: &str) -> NodeId {
 
 fn act(harness: &mut Harness<'_, App>, action: Action) {
     let ctx = harness.ctx.clone();
-    harness.state_mut().apply(&ctx, action);
+    harness.state_mut().screen.apply(&ctx, action);
     harness.run_steps(3);
 }
 
 /// Steps the app until the running scan has finished.
 fn finish_scan(harness: &mut Harness<'_, App>) {
     let deadline = Instant::now() + Duration::from_secs(20);
-    while harness.state().session.is_scanning() {
+    while harness.state().screen.session.is_scanning() {
         harness.step();
         assert!(Instant::now() < deadline, "scan did not finish");
         std::thread::sleep(Duration::from_millis(5));
@@ -305,7 +302,7 @@ fn ticked_projects_go_to_cleanup_and_show_in_the_bar() {
     let raycaster = id_of(&harness, "raycaster");
     act(&mut harness, Action::Select(Selected::Project(raycaster)));
     harness.get_by_label("Remove from Cleanup");
-    assert_eq!(harness.state().cleanup_len(), 4);
+    assert_eq!(harness.state().screen.cleanup_len(), 4);
     screenshot(&mut harness, "results-daylight");
 }
 
@@ -315,13 +312,13 @@ fn a_build_folder_opens_its_project_in_the_map_and_back_returns() {
     let folder = id_of(&harness, ".next");
     act(&mut harness, Action::Select(Selected::Folder(folder)));
     let atlas = id_of(&harness, "atlas");
-    assert_eq!(harness.state().view.opened, Some(atlas));
+    assert_eq!(harness.state().screen.view.opened, Some(atlas));
     harness.get_by_label("Add to Cleanup");
     screenshot(&mut harness, "project-ember");
     act(&mut harness, Action::Back);
-    assert_eq!(harness.state().view.opened, None);
+    assert_eq!(harness.state().screen.view.opened, None);
     act(&mut harness, Action::Forward);
-    assert_eq!(harness.state().view.opened, Some(atlas));
+    assert_eq!(harness.state().screen.view.opened, Some(atlas));
 }
 
 #[test]
@@ -336,12 +333,15 @@ fn biggest_first_and_the_bulk_menu() {
 
 #[test]
 fn a_folder_without_build_folders_says_there_is_nothing_to_clear() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = temp_dir();
     fs::write(dir.path().join("notes.txt"), b"hello").unwrap();
-    let home = tempfile::tempdir().unwrap();
+    let home = temp_dir();
     let mut harness = harness(Theme::Light);
-    harness.state_mut().caches_home = Some(home.path().to_path_buf());
-    harness.state_mut().start_scan(dir.path().to_path_buf());
+    harness.state_mut().screen.caches_home = Some(home.path().to_path_buf());
+    harness
+        .state_mut()
+        .screen
+        .start_scan(dir.path().to_path_buf());
     harness.step();
     finish_scan(&mut harness);
     harness.get_by_label("Nothing to clear");
@@ -357,9 +357,9 @@ fn the_tool_caches_tab_groups_caches_by_tool_oldest_first() {
     harness.get_by_label_contains("in projects");
     harness.get_by_label_contains("in tool caches").click();
     harness.run_steps(3);
-    assert_eq!(harness.state().view.tab, Tab::Caches);
+    assert_eq!(harness.state().screen.view.tab, Tab::Caches);
 
-    let app = harness.state();
+    let app = &harness.state().screen;
     let (_, report) = app.report.as_ref().unwrap();
     let tools: Vec<_> = report
         .caches
@@ -405,7 +405,7 @@ fn the_tool_caches_tab_groups_caches_by_tool_oldest_first() {
         &mut harness,
         Action::ToggleCleanup(Selected::Project(raycaster)),
     );
-    assert_eq!(harness.state().cleanup_len(), 3);
+    assert_eq!(harness.state().screen.cleanup_len(), 3);
     act(&mut harness, Action::Select(Selected::Project(gradle_id)));
     harness.get_by_label("Remove from Cleanup");
     harness.get_by_label_contains("Shared by every project that uses Gradle");
@@ -417,11 +417,11 @@ fn a_cache_picked_from_the_other_tab_switches_to_it() {
     let (_scanned, mut harness) = scanned(Theme::Dark);
     let npm = id_of(&harness, "_cacache");
     act(&mut harness, Action::Select(Selected::Folder(npm)));
-    assert_eq!(harness.state().view.tab, Tab::Caches);
+    assert_eq!(harness.state().screen.view.tab, Tab::Caches);
     harness.get_by_label("Add to Cleanup");
     act(&mut harness, Action::Back);
     act(&mut harness, Action::SetTab(Tab::Projects));
-    assert_eq!(harness.state().view.tab, Tab::Projects);
+    assert_eq!(harness.state().screen.view.tab, Tab::Projects);
     act(&mut harness, Action::SetTab(Tab::Caches));
     screenshot(&mut harness, "caches-ember");
 }
@@ -457,7 +457,7 @@ fn the_tool_caches_tab_has_sections_and_shows_each_model_by_name() {
     harness.get_by_label("LM Studio");
 
     // "Every cache but AI models" leaves the models out: they only come back by downloading.
-    let side = &harness.state().report.as_ref().unwrap().1.caches;
+    let side = &harness.state().screen.report.as_ref().unwrap().1.caches;
     let every = side.rebuildable();
     // Not the 2 Ollama models, the Hugging Face and LM Studio ones, the iOS runtime,
     // nor the 2 kept items.
@@ -469,7 +469,7 @@ fn the_tool_caches_tab_has_sections_and_shows_each_model_by_name() {
 fn docker_simulators_and_ollama_show_what_clears_and_what_is_kept() {
     let (_scanned, mut harness) = scanned(Theme::Light);
     act(&mut harness, Action::SetTab(Tab::Caches));
-    let report = &harness.state().report.as_ref().unwrap().1;
+    let report = &harness.state().screen.report.as_ref().unwrap().1;
     let caches = &report.caches;
     let rank = |tool: &str| {
         caches
@@ -488,7 +488,7 @@ fn docker_simulators_and_ollama_show_what_clears_and_what_is_kept() {
         caches
             .findings
             .iter()
-            .find(|f| report.row_name(harness.state().session.tree().unwrap(), f) == name)
+            .find(|f| report.row_name(harness.state().screen.session.tree().unwrap(), f) == name)
             .unwrap()
             .id
     };
@@ -504,12 +504,12 @@ fn docker_simulators_and_ollama_show_what_clears_and_what_is_kept() {
         &mut harness,
         Action::ToggleCleanup(Selected::Project(docker_id)),
     );
-    assert_eq!(harness.state().cleanup_len(), 3);
+    assert_eq!(harness.state().screen.cleanup_len(), 3);
     act(
         &mut harness,
         Action::ToggleCleanup(Selected::Folder(volumes)),
     );
-    assert_eq!(harness.state().cleanup_len(), 3);
+    assert_eq!(harness.state().screen.cleanup_len(), 3);
 
     // A kept item says why, and has no way into Cleanup.
     act(&mut harness, Action::Select(Selected::Folder(volumes)));
@@ -551,16 +551,17 @@ fn a_cancelled_scan_leaves_the_tools_of_the_result_shown() {
     fn nothing(_: &std::path::Path, _: &AtomicBool) -> Vec<ToolItem> {
         Vec::new()
     }
-    harness.state_mut().probe = Some(nothing);
+    harness.state_mut().screen.probe = Some(nothing);
     harness
         .state_mut()
+        .screen
         .start_scan(scanned._folder.path().to_path_buf());
     act(&mut harness, Action::CancelScan);
     // Something changes in the result, so the report is made again.
     let npm = id_of(&harness, "_cacache");
-    harness.state_mut().session.forget(npm);
+    harness.state_mut().screen.session.forget(npm);
     harness.run_steps(3);
-    let report = &harness.state().report.as_ref().unwrap().1;
+    let report = &harness.state().screen.report.as_ref().unwrap().1;
     assert!(
         report
             .caches
@@ -575,8 +576,8 @@ fn docker_items_clear_with_its_command_and_an_ollama_model_goes_to_the_trash() {
     let (scanned, mut harness) = scanned(Theme::Light);
     act(&mut harness, Action::SetTab(Tab::Caches));
     let (docker, llama) = {
-        let report = &harness.state().report.as_ref().unwrap().1;
-        let tree = harness.state().session.tree().unwrap();
+        let report = &harness.state().screen.report.as_ref().unwrap().1;
+        let tree = harness.state().screen.session.tree().unwrap();
         let docker = report
             .caches
             .groups
@@ -601,7 +602,7 @@ fn docker_items_clear_with_its_command_and_an_ollama_model_goes_to_the_trash() {
     // The bar says that some of it is cleared by a tool, not moved to the Trash.
     harness.get_by_label("Review & Clear…");
 
-    let ids = harness.state().collector.items().to_vec();
+    let ids = harness.state().screen.collector.items().to_vec();
     act(&mut harness, Action::AskToRemove(ids.clone()));
     harness.get_by_label_contains("Docker clears its items with its own command");
     screenshot(&mut harness, "review-clear-daylight");
@@ -609,15 +610,15 @@ fn docker_items_clear_with_its_command_and_an_ollama_model_goes_to_the_trash() {
 
     act(&mut harness, Action::Remove(ids, Removal::Delete));
     for _ in 0..100 {
-        if harness.state().clearing.is_none() {
+        if harness.state().screen.clearing.is_none() {
             break;
         }
         std::thread::sleep(Duration::from_millis(20));
         harness.run_steps(1);
     }
     harness.run_steps(2);
-    assert!(harness.state().clearing.is_none());
-    let report = &harness.state().report.as_ref().unwrap().1;
+    assert!(harness.state().screen.clearing.is_none());
+    let report = &harness.state().screen.report.as_ref().unwrap().1;
     let docker = report
         .caches
         .groups
@@ -636,6 +637,42 @@ fn docker_items_clear_with_its_command_and_an_ollama_model_goes_to_the_trash() {
             .exists()
     );
     assert!(models.join("blobs/sha256-c0de").exists());
-    assert_eq!(harness.state().cleanup_len(), 0);
+    assert_eq!(harness.state().screen.cleanup_len(), 0);
     harness.get_by_label_contains("Cleared 4 items");
+}
+
+fn temp_dir() -> tempfile::TempDir {
+    testkit::temp_dir(env!("CARGO_PKG_NAME"))
+}
+
+#[test]
+fn the_theme_sort_and_recent_scans_survive_a_restart() {
+    // Daylight and Size, since Ember and Age are what a fresh install has anyway.
+    let (scanned, mut harness) = scanned(Theme::Dark);
+    act(&mut harness, Action::SetTheme(theme::ThemeId::Daylight));
+    act(&mut harness, Action::SetSort(SortBy::Size));
+    let mut storage = MemoryStorage::default();
+    eframe::App::save(harness.state_mut(), &mut storage);
+    let saved = eframe::Storage::get_string(&storage, eframe::APP_KEY).unwrap();
+    for field in ["theme_id", "sort", "recent"] {
+        assert!(
+            saved.contains(field),
+            "{field} is saved under its old name: {saved}"
+        );
+    }
+
+    let storage: &'static MemoryStorage = Box::leak(Box::new(storage));
+    let reopened = Harness::builder()
+        .with_size(egui::vec2(1200.0, 780.0))
+        .build_eframe(move |cc| {
+            theme::install(&cc.egui_ctx);
+            cc.storage = Some(storage);
+            App::new(cc, None)
+        });
+    assert_eq!(theme::active(&reopened.ctx), theme::ThemeId::Daylight);
+    assert!(reopened.state().screen.view.sort == SortBy::Size);
+    assert_eq!(
+        reopened.state().screen.settings().recent[0].path,
+        scanned._folder.path()
+    );
 }

@@ -16,6 +16,7 @@ plist = "1.10.5"
 rayon = "1.12"
 
 [dev-dependencies]
+testkit.workspace = true
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
 tempfile = "3.27.0"
 

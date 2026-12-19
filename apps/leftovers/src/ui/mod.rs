@@ -1,6 +1,8 @@
 //! The egui interface.
 //!
-//! - `app`      the app state, the screen layout and what each action does
+//! - `screen`   Leftovers' screen: its state, its layout and what each action does
+//!   (shared with the Cleaning Kits hub)
+//! - `app`      the standalone window around the screen: top bar, cleanup bar, saving
 //! - `list`     the app panel: Installed and Already removed, search, the apps and their
 //!   pieces, and the details strip under it
 //! - `shelves`  the map of every app: a shelf per age, each app a block sized by its space
@@ -12,6 +14,7 @@ mod app;
 mod header;
 mod list;
 mod opened;
+mod screen;
 mod shelves;
 
 #[cfg(test)]
@@ -20,6 +23,7 @@ mod tests;
 pub use app::App;
 use eframe::egui::{self, Align2, Color32, Rect, pos2};
 use kit::theme;
+pub use screen::{Screen, ScreenSettings};
 use std::path::PathBuf;
 
 /// Opens the main window and runs until it is closed. An app given on the command line

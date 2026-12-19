@@ -61,44 +61,22 @@ mod tests {
     use super::*;
     use std::path::PathBuf;
     use sweep::scan::scanner::ScannedEntry;
-    use sweep::scan::tree::{Flags, NodeKind};
-
-    fn file(name: &str, size: u64) -> ScannedEntry {
-        ScannedEntry {
-            name: name.into(),
-            kind: NodeKind::File,
-            size,
-            file_count: 1,
-            modified: 0,
-            flags: Flags::default(),
-            children: vec![],
-        }
-    }
-
-    fn dir(name: &str, children: Vec<ScannedEntry>) -> ScannedEntry {
-        ScannedEntry {
-            name: name.into(),
-            kind: NodeKind::Dir,
-            size: children.iter().map(|c| c.size).sum(),
-            file_count: children.iter().map(|c| c.file_count).sum(),
-            modified: 0,
-            flags: Flags::default(),
-            children,
-        }
-    }
 
     /// root/ downloads/ (old.zip 600, setup.dmg 300), movie.mov 1000
     fn sample() -> Tree {
         Tree::from_scan(
             PathBuf::from("/x"),
-            dir(
+            ScannedEntry::dir(
                 "root",
                 vec![
-                    dir(
+                    ScannedEntry::dir(
                         "downloads",
-                        vec![file("old.zip", 600), file("setup.dmg", 300)],
+                        vec![
+                            ScannedEntry::file("old.zip", 600),
+                            ScannedEntry::file("setup.dmg", 300),
+                        ],
                     ),
-                    file("movie.mov", 1000),
+                    ScannedEntry::file("movie.mov", 1000),
                 ],
             ),
         )

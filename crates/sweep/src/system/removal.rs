@@ -34,17 +34,9 @@ impl RemoveError {
     }
 }
 
-/// Moves an item to the Trash and removes it from the scan.
-pub fn trash_node(tree: &mut Tree, id: NodeId) -> Result<(), String> {
-    remove_node(tree, id, Removal::Trash).map_err(|e| e.message)
-}
-
-/// Deletes an item permanently (folders with everything inside) and removes it from the scan.
-/// A symlink is removed itself; what it points to is never touched.
-pub fn delete_node(tree: &mut Tree, id: NodeId) -> Result<(), String> {
-    remove_node(tree, id, Removal::Delete).map_err(|e| e.message)
-}
-
+/// Removes an item, to the Trash or permanently (folders with everything inside), and
+/// takes it out of the scan. A symlink is removed itself; what it points to is never
+/// touched.
 pub fn remove_node(tree: &mut Tree, id: NodeId, how: Removal) -> Result<(), RemoveError> {
     let path = removable_path(tree, id).map_err(RemoveError::refused)?;
     match how {

@@ -19,6 +19,8 @@ crates/sweep  scanning, the scan result, removal, protected places, disks, treem
 crates/flows  shared between finding and removing: the folder browser, the Cleanup
               bar, the review, Settings and Full Disk Access dialogs, the scanning
               screen, the toast
+crates/testkit  for the apps' window tests only: named temporary folders, settings
+              kept in memory, screenshots
 website/   the project website
 DESIGN.md  the shared look (Daylight and Ember): colors, type, components, rules
 ```

@@ -3,11 +3,15 @@
 use crate::ui::widgets::{self, Kind};
 use crate::ui::{Action, format, theme};
 use eframe::egui::{self, Align, Frame, Layout, Margin, RichText, Stroke, Ui};
+use kit::frame::Surface;
 use sweep::scan::Session;
 
 /// Problems and notices: an error, folders macOS kept from the scan, a folder being rescanned.
+/// Under the top bar they span the window; in a card (the hub) they are rounded strips
+/// inset from its edges.
 pub fn banners(
     ui: &mut Ui,
+    surface: Surface,
     session: &Session,
     error: Option<&str>,
     hide_access_banner: bool,
@@ -21,13 +25,22 @@ pub fn banners(
             } else {
                 (p.sunk, p.border)
             };
-            egui::Panel::top(id.to_string())
-                .frame(
-                    Frame::new()
-                        .fill(fill)
-                        .inner_margin(Margin::symmetric(16, 8))
-                        .stroke(Stroke::new(1.0, line)),
-                )
+            let frame = Frame::new()
+                .fill(fill)
+                .inner_margin(Margin::symmetric(16, 8))
+                .stroke(Stroke::new(1.0, line));
+            let frame = match surface {
+                Surface::Panels => frame,
+                Surface::Card => frame.corner_radius(p.r_control).outer_margin(Margin {
+                    left: 12,
+                    right: 12,
+                    top: 12,
+                    bottom: 0,
+                }),
+            };
+            egui::Panel::top(format!("disk-{id}"))
+                .frame(frame)
+                .show_separator_line(surface == Surface::Panels)
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

@@ -354,39 +354,21 @@ impl Tree {
 mod tests {
     use super::*;
 
-    fn file(name: &str, size: u64) -> ScannedEntry {
-        ScannedEntry {
-            name: name.into(),
-            kind: NodeKind::File,
-            size,
-            file_count: 1,
-            modified: 0,
-            flags: Flags::default(),
-            children: Vec::new(),
-        }
-    }
-
-    fn dir(name: &str, children: Vec<ScannedEntry>) -> ScannedEntry {
-        ScannedEntry {
-            name: name.into(),
-            kind: NodeKind::Dir,
-            size: children.iter().map(|c| c.size).sum(),
-            file_count: children.iter().map(|c| c.file_count).sum(),
-            modified: 0,
-            flags: Flags::default(),
-            children,
-        }
-    }
-
     fn sample() -> Tree {
         // root/
         //   small.txt (10)
         //   sub/ (big.mov 300, b.rs 50)
-        let root = dir(
+        let root = ScannedEntry::dir(
             "root",
             vec![
-                file("small.txt", 10),
-                dir("sub", vec![file("b.rs", 50), file("big.mov", 300)]),
+                ScannedEntry::file("small.txt", 10),
+                ScannedEntry::dir(
+                    "sub",
+                    vec![
+                        ScannedEntry::file("b.rs", 50),
+                        ScannedEntry::file("big.mov", 300),
+                    ],
+                ),
             ],
         );
         Tree::from_scan(PathBuf::from("/data/root"), root)
@@ -444,7 +426,10 @@ mod tests {
         let mut tree = sample();
         let sub = find(&tree, "sub");
         let old_child = find(&tree, "b.rs");
-        tree.replace_contents(sub, dir("sub", vec![file("new.txt", 5)]));
+        tree.replace_contents(
+            sub,
+            ScannedEntry::dir("sub", vec![ScannedEntry::file("new.txt", 5)]),
+        );
         assert!(!tree.contains(old_child));
         assert_eq!(tree.node(sub).size, 5);
         assert_eq!(tree.node(Tree::ROOT).size, 15);
@@ -468,7 +453,13 @@ mod tests {
         let mut tree = sample();
         let cache = tree.attach(
             PathBuf::from("/home/sam/.npm"),
-            dir("ignored", vec![dir("_cacache", vec![file("index", 40)])]),
+            ScannedEntry::dir(
+                "ignored",
+                vec![ScannedEntry::dir(
+                    "_cacache",
+                    vec![ScannedEntry::file("index", 40)],
+                )],
+            ),
         );
         assert_eq!(tree.name(cache), ".npm");
         assert_eq!(tree.node(Tree::ROOT).size, 360);

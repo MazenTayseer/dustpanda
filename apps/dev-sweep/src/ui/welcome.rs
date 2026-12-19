@@ -1,7 +1,7 @@
 //! The first screen: the folder panel on the left to browse to any folder, and on the
 //! right the places build folders usually are and recent scans, each a click from a scan.
 
-use super::app::{Action, Places, RecentScan};
+use super::screen::{Action, Places, RecentScan};
 use eframe::egui::{self, RichText, Ui};
 use kit::widgets;
 use kit::widgets::icons::Icon;
@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 
 pub use flows::Browser;
 
-const MAX_WIDTH: f32 = 800.0;
+/// The longest line of the welcome text, for reading; the rows use the full width.
+const TEXT_WIDTH: f32 = 800.0;
 
 /// The folder panel: the home folder, opened on the projects folder when there is one.
 pub fn folders(ui: &mut Ui, browser: &mut Browser, places: &Places, actions: &mut Vec<Action>) {
@@ -43,11 +44,11 @@ pub fn show(
 ) {
     let p = theme::palette(ui.ctx());
     // The footer: dropping, and how to reach protected folders.
-    egui::Panel::bottom("welcome-footer")
+    egui::Panel::bottom("dev-welcome-footer")
         .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 10)))
         .show_separator_line(false)
         .show(ui, |ui| {
-            let width = (ui.available_width() - 32.0).min(MAX_WIDTH);
+            let width = (ui.available_width() - 32.0).max(0.0);
             ui.horizontal(|ui| {
                 ui.add_space(16.0);
                 ui.set_max_width(width + 16.0);
@@ -65,7 +66,7 @@ pub fn show(
             });
         });
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        let width = (ui.available_width() - 32.0).min(MAX_WIDTH);
+        let width = (ui.available_width() - 32.0).max(0.0);
         let side = 16.0;
         let indent = |ui: &mut Ui| ui.add_space(side);
         ui.add_space(10.0);
@@ -75,6 +76,7 @@ pub fn show(
                 ui.set_max_width(width);
                 ui.spacing_mut().item_spacing.y = 6.0;
                 ui.label(RichText::new("Clear what your build tools rebuild").font(theme::heavy(36.0)));
+                ui.set_max_width(width.min(TEXT_WIDTH));
                 ui.label(
                     RichText::new("Dev Sweep finds dependency and build folders (node_modules, target, .venv, DerivedData…) and groups them by project, so you can clear the ones you no longer work on. They come back the next time you build.")
                         .font(theme::regular(15.0))

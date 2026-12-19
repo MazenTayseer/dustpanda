@@ -17,6 +17,11 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 kit = { package = "cleaning-kits-ui", path = "crates/ui" }
 sweep = { package = "cleaning-kits-sweep", path = "crates/sweep" }
 flows = { package = "cleaning-kits-flows", path = "crates/flows" }
+testkit = { package = "cleaning-kits-testkit", path = "crates/testkit" }
+# The apps, as libraries for the hub.
+disksweep = { path = "apps/disk-sweep" }
+devsweep = { path = "apps/dev-sweep" }
+leftovers = { path = "apps/leftovers" }
 
 # Profiles only work in the workspace root, so Disk Sweep's release settings live here.
 [profile.release]

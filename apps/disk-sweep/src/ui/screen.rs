@@ -1,0 +1,704 @@
+//! Disk Sweep's screen: its state, its layout, and what each action does.
+
+use crate::ui::dialogs;
+use crate::ui::panels::{banners, toolbar};
+use crate::ui::screens::{results, welcome};
+use crate::ui::theme::ThemeId;
+use crate::ui::views::colors::Coloring;
+use crate::ui::views::folder_list;
+use crate::ui::views::maps::{self, MapCache};
+use crate::ui::views::{MapView, View};
+use crate::ui::{format, theme};
+use eframe::egui::{self, Align, Frame, Layout, Margin, Ui};
+use flows::{Collector, Review};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use sweep::scan::{NodeId, Session, Tree};
+use sweep::system::platform;
+use sweep::system::removal::Removal;
+use sweep::system::volumes::{self, Volume};
+
+/// macOS draws the window buttons over the top-left corner of the page.
+pub(crate) use kit::frame::MAC;
+use kit::frame::{self, Surface};
+
+pub use kit::frame::REVEAL_LABEL;
+
+/// A folder scanned before, shown in the Scan Folder menu and on the welcome screen.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct RecentScan {
+    pub path: PathBuf,
+    pub total_size: u64,
+    /// When it was scanned, in seconds since 1970.
+    pub scanned_at: u64,
+}
+
+/// The disks and the home folder.
+#[derive(Default)]
+pub struct Places {
+    pub volumes: Vec<Volume>,
+    pub home: Option<PathBuf>,
+    /// macOS: whether the app has Full Disk Access (see `platform::full_disk_access`).
+    pub full_disk_access: Option<bool>,
+    loaded: bool,
+}
+
+impl Places {
+    fn refresh(&mut self) {
+        self.volumes = volumes::list();
+        self.home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from);
+        self.full_disk_access = platform::full_disk_access();
+        self.loaded = true;
+    }
+
+    /// The disk that holds `path`: the one with the longest mount point that contains it.
+    pub fn volume_of(&self, path: &Path) -> Option<&Volume> {
+        self.volumes
+            .iter()
+            .filter(|v| path.starts_with(&v.mount_point))
+            .max_by_key(|v| v.mount_point.len())
+    }
+}
+
+/// What the views of a finished scan read each frame.
+#[derive(Clone, Copy)]
+pub struct Scan<'a> {
+    pub tree: &'a Tree,
+    /// Goes up whenever the data changes, so kept layouts know to refresh.
+    pub version: u64,
+    /// Items in the cleanup collector, marked in the list and the maps.
+    pub collected: &'a HashSet<NodeId>,
+    /// While a scan runs, actions that change the data are turned off.
+    pub scanning: bool,
+    /// How items of the shown folder are colored.
+    pub coloring: &'a Coloring<'a>,
+}
+
+/// Something the user asked for, collected while drawing and carried out afterwards.
+#[derive(Clone)]
+pub enum Action {
+    Scan(PathBuf),
+    ChooseFolder,
+    CancelScan,
+    ClearRecent,
+    SetTheme(ThemeId),
+    ShowSettings,
+    SetMap(MapView),
+    Select(NodeId),
+    ShowInMap(NodeId),
+    Back,
+    Forward,
+    ZoomOut,
+    Rescan(NodeId),
+    Reveal(NodeId),
+    CopyPath(NodeId),
+    ToggleCleanup(NodeId),
+    RemoveFromCleanup(NodeId),
+    /// Review items, then choose the Trash or deleting permanently.
+    AskToRemove(Vec<NodeId>),
+    /// Ask "Delete permanently?" straight away.
+    AskToDelete(Vec<NodeId>),
+    Remove(Vec<NodeId>, Removal),
+    CancelRemoval,
+    ShowUnreadable,
+    ShowFullDiskAccess,
+    OpenFullDiskAccessSettings,
+    CloseDialog,
+    DismissError,
+    HideAccessBanner,
+}
+
+/// What the shared parts (`flows`) report, as Disk Sweep actions.
+impl From<flows::Event> for Action {
+    fn from(event: flows::Event) -> Self {
+        use flows::Event;
+        match event {
+            Event::Review(ids) => Action::AskToRemove(ids),
+            Event::Select(id) => Action::Select(id),
+            Event::RemoveFromCleanup(id) => Action::RemoveFromCleanup(id),
+            Event::Remove(ids, how) => Action::Remove(ids, how),
+            Event::CancelRemoval => Action::CancelRemoval,
+            Event::SetTheme(id) => Action::SetTheme(id),
+            Event::ShowFullDiskAccess => Action::ShowFullDiskAccess,
+            Event::OpenFullDiskAccessSettings => Action::OpenFullDiskAccessSettings,
+            Event::CloseDialog => Action::CloseDialog,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Dialog {
+    Settings,
+    Unreadable,
+    FullDiskAccess,
+}
+
+/// Disk Sweep's screen: the scan, what is shown and picked, and everything drawn from it.
+/// The standalone app (`App`) puts it in its own window; the Cleaning Kits hub puts the
+/// same screen in its card.
+#[derive(Default)]
+pub struct Screen {
+    pub(super) session: Session,
+    pub(super) places: Places,
+    pub(super) recent: Vec<RecentScan>,
+    pub(super) view: View,
+    pub(super) maps: MapCache,
+    pub(super) collector: Collector,
+    pub(super) review: Option<Review>,
+    /// The folders on the welcome screen's left, opened as the person browses.
+    pub(super) browser: welcome::Browser,
+    /// Whether the selected item may be removed, worked out once per selection.
+    protection: Option<(NodeId, u64, sweep::system::protection::Protection)>,
+    pub(super) dialog: Option<Dialog>,
+    /// A problem with an action (the scan's own problems are in the session).
+    pub(super) error: Option<String>,
+    pub(super) hide_access_banner: bool,
+    /// A short message at the bottom of the window, and when it appeared.
+    pub(super) toast: Option<(String, Instant)>,
+    /// To notice when the window comes back into focus (e.g. after plugging in a disk).
+    pub(super) was_focused: bool,
+    /// What the person did while this frame was drawn. The window must call
+    /// `apply_queued` after drawing, every frame.
+    queued: Vec<Action>,
+}
+
+/// What the screen remembers between launches (the window keeps the theme).
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ScreenSettings {
+    pub map: MapView,
+    pub recent: Vec<RecentScan>,
+}
+
+impl Screen {
+    pub fn new(settings: ScreenSettings) -> Self {
+        let mut screen = Screen {
+            recent: settings.recent,
+            ..Screen::default()
+        };
+        screen.view.map = settings.map;
+        screen
+    }
+
+    pub fn settings(&self) -> ScreenSettings {
+        ScreenSettings {
+            map: self.view.map,
+            recent: self.recent.clone(),
+        }
+    }
+
+    /// The banners under the top bar: errors, and the Full Disk Access reminder. On a
+    /// card (the hub) `body` draws them itself, inside the card.
+    pub fn banners(&mut self, ui: &mut Ui) {
+        self.banners_on(ui, Surface::Panels);
+    }
+
+    fn banners_on(&mut self, ui: &mut Ui, surface: Surface) {
+        let mut actions = Vec::new();
+        banners::banners(
+            ui,
+            surface,
+            &self.session,
+            self.error.as_deref(),
+            self.hide_access_banner,
+            &mut actions,
+        );
+        self.queued.extend(actions);
+    }
+
+    /// The scan data changed: a new scan (everything is new) or a rescan / move to the Trash.
+    fn data_changed(&mut self, new_scan: bool) {
+        if new_scan {
+            self.view.reset();
+            self.collector.clear();
+            self.maps = MapCache::default();
+            self.hide_access_banner = false;
+            if let Some(summary) = self.session.summary() {
+                let scan = RecentScan {
+                    path: summary.root_path.clone(),
+                    total_size: summary.total_size,
+                    scanned_at: now_secs(),
+                };
+                self.recent.retain(|r| r.path != scan.path);
+                self.recent.insert(0, scan);
+                self.recent.truncate(8);
+            }
+        } else if let Some(tree) = self.session.tree() {
+            self.view.forget_missing(tree);
+            self.collector.prune(tree);
+        }
+    }
+
+    pub(super) fn apply(&mut self, ctx: &egui::Context, action: Action) {
+        let tree = self.session.tree();
+        match action {
+            Action::Scan(path) => self.start_scan(path),
+            Action::ChooseFolder => {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_title("Choose a folder to scan")
+                    .pick_folder()
+                {
+                    self.start_scan(path);
+                }
+            }
+            Action::CancelScan => self.session.cancel(),
+            Action::ClearRecent => self.recent.clear(),
+            Action::SetTheme(id) => theme::apply(ctx, id),
+            Action::ShowSettings => self.dialog = Some(Dialog::Settings),
+            Action::SetMap(map) => self.view.map = map,
+            Action::Select(id) => {
+                if let Some(tree) = tree {
+                    self.view.select_and_reveal(tree, id);
+                }
+            }
+            Action::ShowInMap(id) => {
+                self.view.zoom_to(id);
+                if let Some(tree) = tree {
+                    self.view.expand(tree, id);
+                }
+            }
+            Action::Back => self.view.back(),
+            Action::Forward => self.view.forward(),
+            Action::ZoomOut => {
+                if let Some(tree) = tree {
+                    self.view.up(tree);
+                }
+            }
+            Action::Rescan(id) => {
+                if let Err(message) = self.session.rescan(id) {
+                    self.error = Some(message);
+                }
+            }
+            Action::Reveal(id) => {
+                if let Some(tree) = tree
+                    && let Err(err) = platform::reveal_in_file_manager(&tree.path(id))
+                {
+                    self.error = Some(format!("Could not show {}: {err}", tree.path(id).display()));
+                }
+            }
+            Action::CopyPath(id) => {
+                if let Some(tree) = tree {
+                    ctx.copy_text(tree.path(id).display().to_string());
+                    self.show_message("Path copied");
+                }
+            }
+            Action::ToggleCleanup(id) => {
+                let Some(tree) = self.session.tree() else {
+                    return;
+                };
+                if self.collector.items().contains(&id) {
+                    self.collector.remove(&[id]);
+                } else if let Some(message) = self.collector.add(tree, id) {
+                    self.show_message(&message);
+                }
+            }
+            Action::RemoveFromCleanup(id) => self.collector.remove(&[id]),
+            Action::AskToRemove(ids) => self.ask_to_remove(&ids, false),
+            Action::AskToDelete(ids) => self.ask_to_remove(&ids, true),
+            Action::Remove(ids, how) => self.remove(&ids, how),
+            Action::CancelRemoval => self.review = None,
+            Action::ShowUnreadable => self.dialog = Some(Dialog::Unreadable),
+            Action::ShowFullDiskAccess => self.dialog = Some(Dialog::FullDiskAccess),
+            Action::OpenFullDiskAccessSettings => {
+                if let Err(err) = platform::open_full_disk_access_settings() {
+                    self.error = Some(err.to_string());
+                }
+            }
+            Action::CloseDialog => self.dialog = None,
+            Action::DismissError => {
+                self.error = None;
+                self.session.clear_error();
+            }
+            Action::HideAccessBanner => self.hide_access_banner = true,
+        }
+    }
+
+    /// Whether the selected item may be removed (checked once per selection, since the
+    /// check lists the disks).
+    fn protection_of_selected(&mut self) -> Option<sweep::system::protection::Protection> {
+        let tree = self.session.tree()?;
+        let id = self.view.selected.filter(|&id| tree.contains(id))?;
+        let version = self.session.version();
+        let cache = &mut self.protection;
+        if cache
+            .as_ref()
+            .is_none_or(|(i, v, _)| *i != id || *v != version)
+        {
+            let level = sweep::system::protection::check_here(&tree.path(id));
+            *cache = Some((id, version, level));
+        }
+        cache.as_ref().map(|(_, _, level)| level.clone())
+    }
+
+    fn ask_to_remove(&mut self, ids: &[NodeId], delete: bool) {
+        // Items can be taken out of the collector from the review only when they came from it.
+        let from_collector = ids == self.collector.items();
+        self.review = self
+            .session
+            .tree()
+            .map(|tree| Review::new(tree, ids, from_collector, delete));
+    }
+
+    fn remove(&mut self, ids: &[NodeId], how: Removal) {
+        self.review = None;
+        let (mut moved, mut freed, mut failures) = (Vec::new(), 0, Vec::new());
+        let (mut untrashable, mut trash_error) = (Vec::new(), None);
+        for &id in ids {
+            match self.session.remove(id, how) {
+                Ok(size) => {
+                    moved.push(id);
+                    freed += size;
+                }
+                Err(err) if err.trash_failed => {
+                    untrashable.push(id);
+                    trash_error.get_or_insert(err.message);
+                }
+                Err(err) => failures.push(err.message),
+            }
+        }
+        // Never delete for good without asking: offer it in its own question.
+        if let (Some(reason), Some(tree)) = (trash_error, self.session.tree()) {
+            self.review = Some(Review::after_trash_failed(tree, &untrashable, reason));
+        }
+        if !moved.is_empty() {
+            self.collector.remove(&moved);
+            self.data_changed(false);
+            // Deleting frees space right away; show the disk's new free space.
+            self.places.refresh();
+            let items = format::plural(moved.len() as u64, "item");
+            self.show_message(&match how {
+                Removal::Trash => format!("Moved {items} to the Trash · {}", format::bytes(freed)),
+                Removal::Delete => format!("Deleted {items} · {} freed", format::bytes(freed)),
+            });
+        }
+        if !failures.is_empty() {
+            self.error = Some(failures.join(" "));
+        }
+    }
+
+    pub fn start_scan(&mut self, path: PathBuf) {
+        if let Err(message) = self.session.start_scan(path) {
+            self.show_message(&message);
+        }
+    }
+
+    fn show_message(&mut self, message: &str) {
+        self.toast = Some((message.to_string(), Instant::now()));
+    }
+}
+
+/// "/Users/me/Documents" -> "Documents" (and "/" stays "/").
+pub fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+/// How a window drives the screen (the standalone app's, or the Cleaning Kits hub's).
+impl flows::Screen for Screen {
+    /// Things to do every frame before drawing, shown or not: pick up scan results and
+    /// refresh the disks. Every screen a window holds is polled.
+    fn poll(&mut self, ctx: &egui::Context) {
+        debug_assert!(
+            self.queued.is_empty(),
+            "the last frame's actions were not carried out (call `apply_queued`)"
+        );
+        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
+        if !self.places.loaded || (focused && !self.was_focused) {
+            self.places.refresh();
+        }
+        self.was_focused = focused;
+
+        let scans_before = self.session.scan_count();
+        if self.session.poll() {
+            self.data_changed(self.session.scan_count() > scans_before);
+        }
+        if self.session.is_scanning() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
+    /// The keyboard and dropped files: only the screen shown takes them.
+    fn handle_input(&mut self, ctx: &egui::Context) {
+        // Dropping a folder onto the window scans it.
+        let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
+        if let Some(path) = dropped {
+            self.start_scan(path);
+        }
+
+        // ⌘, opens the settings, as in every Mac app.
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
+            self.dialog = Some(Dialog::Settings);
+        }
+
+        // ⌘⌫ (Ctrl+Backspace elsewhere) reviews the selection; ⌥⌘⌫ asks to delete it permanently.
+        let delete_key = ctx.input_mut(|i| {
+            i.consume_key(
+                egui::Modifiers::COMMAND | egui::Modifiers::ALT,
+                egui::Key::Backspace,
+            )
+        });
+        let trash_key =
+            ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Backspace));
+        if let Some(id) = self.view.selected.filter(|&id| {
+            (trash_key || delete_key) && id != Tree::ROOT && !self.session.is_scanning()
+        }) {
+            self.review = self
+                .session
+                .tree()
+                .map(|tree| Review::new(tree, &[id], false, delete_key));
+        }
+    }
+
+    /// The bar's contents, right of the window buttons: back and forward, where you
+    /// are, and the scan menu (just the path and Settings while a new scan runs).
+    /// The top bar's contents; `surface` is the body's (a card has no back and forward).
+    fn toolbar(&mut self, ui: &mut Ui, surface: Surface) {
+        let nav = surface == Surface::Panels;
+        let new_scan = self.session.status().filter(|s| s.is_new_scan);
+        let scanning = self.session.is_scanning();
+        let mut actions = Vec::new();
+        match (self.session.tree(), &new_scan) {
+            (Some(tree), None) => {
+                if nav {
+                    toolbar::nav(ui, &self.view, &mut actions);
+                }
+                toolbar::show(
+                    ui,
+                    tree,
+                    &self.view,
+                    scanning,
+                    &self.places,
+                    &self.recent,
+                    &mut actions,
+                );
+            }
+            _ => {
+                if let Some(status) = &new_scan {
+                    toolbar::path(ui, &self.places, &status.path, nav);
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add_space(12.0);
+                    toolbar::settings_button(ui, &mut actions);
+                });
+            }
+        }
+        self.queued.extend(actions);
+    }
+
+    /// Whether there are results to gather from, so the cleanup bar is shown.
+    fn has_results(&self) -> bool {
+        let new_scan = self.session.status().is_some_and(|s| s.is_new_scan);
+        self.session.tree().is_some() && !new_scan
+    }
+
+    fn busy(&self) -> bool {
+        self.session.is_scanning()
+    }
+
+    /// The cleanup bar's contents: the gathered items and the button that reviews them.
+    /// Draws nothing while there are no results (the window checks `has_results` first;
+    /// this guards against a window that doesn't).
+    fn cleanup_bar(&mut self, ui: &mut Ui) {
+        let Some(tree) = self.session.tree().filter(|_| self.has_results()) else {
+            return;
+        };
+        let coloring = self.view.coloring(tree, theme::palette(ui.ctx()));
+        let mut events = Vec::new();
+        flows::bar(
+            ui,
+            "Add files and folders you no longer need, then move them to the Trash together.",
+            "item",
+            tree,
+            &coloring,
+            &self.collector,
+            self.session.is_scanning(),
+            &mut events,
+        );
+        self.queued.extend(events.into_iter().map(Action::from));
+    }
+
+    /// The screen's content: the folder panel on the left and the map, the welcome
+    /// screen, or the scan's progress. `surface` says whether its parts are rounded
+    /// panels (the standalone window) or panes in one card (the hub).
+    fn body(&mut self, ui: &mut Ui, surface: Surface) {
+        let p = theme::palette(ui.ctx());
+        let new_scan = self.session.status().filter(|s| s.is_new_scan);
+        let scanning = self.session.is_scanning();
+        let protection = self.protection_of_selected();
+        let mut actions = Vec::new();
+        if surface == Surface::Card {
+            self.banners_on(ui, surface);
+        }
+        let results = match (self.session.tree(), self.session.summary()) {
+            (Some(tree), Some(summary)) if new_scan.is_none() => Some((tree, summary)),
+            _ => None,
+        };
+        // The folder panel on the left: the scan's folders, or places to scan.
+        egui::Panel::left("disk-folders")
+            .resizable(true)
+            .default_size(330.0)
+            .size_range(280.0..=(ui.available_width() - 480.0).max(280.0))
+            .show_separator_line(surface.divides())
+            .frame(Frame::new().inner_margin(surface.side_margin()))
+            .show(ui, |ui| {
+                frame::pane(ui, surface, Margin::symmetric(0, 4), |ui| {
+                    if let Some((tree, _)) = results {
+                        let collected = self.collector.ids();
+                        let coloring = self.view.coloring(tree, p);
+                        let scan = Scan {
+                            tree,
+                            version: self.session.version(),
+                            collected: &collected,
+                            scanning,
+                            coloring: &coloring,
+                        };
+                        egui::Panel::bottom("disk-selection")
+                            .frame(Frame::new())
+                            .show_separator_line(false)
+                            .show(ui, |ui| {
+                                results::selection_bar(
+                                    ui,
+                                    scan,
+                                    &self.view,
+                                    protection.as_ref(),
+                                    &mut actions,
+                                )
+                            });
+                        folder_list::list(ui, scan, &mut self.view, &mut actions);
+                    } else {
+                        welcome::folders(ui, &mut self.browser, &self.places, &mut actions);
+                    }
+                });
+            });
+        egui::CentralPanel::default()
+            .frame(Frame::new().inner_margin(surface.main_margin()))
+            .show(ui, |ui| {
+                if let Some(status) = &new_scan {
+                    frame::pane(ui, surface, Margin::same(0), |ui| {
+                        if flows::scanning(ui, status) {
+                            actions.push(Action::CancelScan);
+                        }
+                    });
+                } else if let Some((tree, summary)) = results {
+                    let version = self.session.version();
+                    let collected = self.collector.ids();
+                    let coloring = self.view.coloring(tree, p);
+                    let scan = Scan {
+                        tree,
+                        version,
+                        collected: &collected,
+                        scanning,
+                        coloring: &coloring,
+                    };
+                    ui.add_space(4.0);
+                    egui::Frame::new()
+                        .inner_margin(Margin::symmetric(4, 0))
+                        .show(ui, |ui| {
+                            results::header(
+                                ui,
+                                scan,
+                                summary,
+                                &self.view,
+                                self.session.last_duration(),
+                                self.places.volume_of(&summary.root_path),
+                                &mut actions,
+                            );
+                        });
+                    ui.add_space(10.0);
+                    let mut map = |ui: &mut Ui, actions: &mut Vec<Action>| match self.view.map {
+                        MapView::Treemap => {
+                            maps::treemap(ui, scan, &self.view, &mut self.maps, actions)
+                        }
+                        MapView::Sunburst => {
+                            maps::sunburst(ui, scan, &self.view, &mut self.maps, actions)
+                        }
+                    };
+                    if p.map_on_panel {
+                        frame::pane(ui, surface, Margin::same(6), |ui| map(ui, &mut actions));
+                    } else {
+                        map(ui, &mut actions);
+                    }
+                } else {
+                    welcome::show(ui, &self.places, &self.recent, now_secs(), &mut actions);
+                }
+            });
+        self.queued.extend(actions);
+    }
+
+    /// What floats over the window: the review, the dialogs and the toast.
+    fn overlays(&mut self, ctx: &egui::Context) {
+        let p = theme::palette(ctx);
+        let mut actions = Vec::new();
+        if let (Some(review), Some(tree)) = (&mut self.review, self.session.tree()) {
+            let coloring = self.view.coloring(tree, p);
+            let mut events = Vec::new();
+            flows::review(
+                ctx,
+                egui::Id::unique(env!("CARGO_PKG_NAME")),
+                tree,
+                &coloring,
+                review,
+                &mut events,
+            );
+            actions.extend(events.into_iter().map(Action::from));
+        }
+        if let Some(dialog) = self.dialog {
+            let mut events = Vec::new();
+            match dialog {
+                Dialog::Settings => flows::dialogs::settings(
+                    ctx,
+                    "Disk Sweep",
+                    "Colors and type for the whole app, including the map and the sunburst.",
+                    theme::active(ctx),
+                    self.places.full_disk_access,
+                    &mut events,
+                ),
+                Dialog::Unreadable => dialogs::unreadable(ctx, self.session.tree(), &mut actions),
+                Dialog::FullDiskAccess => {
+                    flows::dialogs::full_disk_access(ctx, "Disk Sweep", &mut events)
+                }
+            }
+            actions.extend(events.into_iter().map(Action::from));
+        }
+        flows::toast(
+            ctx,
+            egui::Id::unique(env!("CARGO_PKG_NAME")),
+            &mut self.toast,
+        );
+        self.queued.extend(actions);
+    }
+
+    /// Carries out what the person did while the frame was drawn.
+    fn apply_queued(&mut self, ctx: &egui::Context) {
+        for action in std::mem::take(&mut self.queued) {
+            self.apply(ctx, action);
+        }
+    }
+
+    fn picks(&self, ctx: &egui::Context, f: &mut dyn FnMut(Option<flows::Picks<'_>>)) {
+        let Some(tree) = self.session.tree().filter(|_| self.has_results()) else {
+            return f(None);
+        };
+        let coloring = self.view.coloring(tree, theme::palette(ctx));
+        f(Some(flows::Picks {
+            tree,
+            marks: &coloring,
+            collector: &self.collector,
+        }));
+    }
+
+    fn handle(&mut self, event: flows::Event) {
+        self.queued.push(Action::from(event));
+    }
+}

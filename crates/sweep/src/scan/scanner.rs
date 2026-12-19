@@ -37,6 +37,35 @@ pub struct ScannedEntry {
     pub children: Vec<ScannedEntry>,
 }
 
+/// Entries made by hand, to build a tree without scanning (tests, examples).
+impl ScannedEntry {
+    /// A file of `size` bytes.
+    pub fn file(name: &str, size: u64) -> Self {
+        ScannedEntry {
+            name: name.into(),
+            kind: NodeKind::File,
+            size,
+            file_count: 1,
+            modified: 0,
+            flags: Flags::default(),
+            children: Vec::new(),
+        }
+    }
+
+    /// A folder holding `children`, as big as they are together.
+    pub fn dir(name: &str, children: Vec<ScannedEntry>) -> Self {
+        ScannedEntry {
+            name: name.into(),
+            kind: NodeKind::Dir,
+            size: children.iter().map(|c| c.size).sum(),
+            file_count: children.iter().map(|c| c.file_count).sum(),
+            modified: 0,
+            flags: Flags::default(),
+            children,
+        }
+    }
+}
+
 /// Live counters the UI can show while a scan runs. Safe to read from any thread.
 #[derive(Default)]
 pub struct Progress {
