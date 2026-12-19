@@ -1,0 +1,401 @@
+//! Tests that run the hub headless (egui_kittest).
+//!
+//! Set `HUB_SCREENSHOTS=<folder>` to also save a picture of each screen there.
+
+use super::{App, Section};
+use eframe::egui::{self, Theme};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
+use flows::{Event, Screen};
+use kit::theme;
+use std::fs;
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
+use sweep::scan::NodeId;
+use testkit::MemoryStorage;
+
+fn harness(theme_kind: Theme) -> Harness<'static, App> {
+    Harness::builder()
+        .with_size(egui::vec2(1300.0, 800.0))
+        .with_theme(theme_kind)
+        .wgpu()
+        .build_eframe(move |cc| {
+            theme::install(&cc.egui_ctx);
+            let id = match theme_kind {
+                Theme::Light => theme::ThemeId::Daylight,
+                Theme::Dark => theme::ThemeId::Ember,
+            };
+            theme::apply(&cc.egui_ctx, id);
+            // Leftovers' screen has no places here, so it never reads this computer's apps.
+            App::default()
+        })
+}
+
+/// Saves a picture of the window when screenshots were asked for (`HUB_SCREENSHOTS`).
+fn screenshot(harness: &mut Harness<'_, App>, name: &str) {
+    testkit::screenshot(harness, "HUB_SCREENSHOTS", name);
+}
+
+fn temp_dir() -> tempfile::TempDir {
+    testkit::temp_dir(env!("CARGO_PKG_NAME"))
+}
+
+fn write(root: &Path, files: &[(&str, usize)]) {
+    for (path, size) in files {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, vec![0u8; *size]).unwrap();
+    }
+}
+
+/// Dev Sweep's tools, made up: none of them has anything.
+fn no_tools(_: &Path, _: &AtomicBool) -> Vec<devsweep::tools::ToolItem> {
+    Vec::new()
+}
+
+/// Steps the hub until `done` says so (or fails after a while).
+fn wait(harness: &mut Harness<'_, App>, what: &str, done: impl Fn(&App) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done(harness.state()) {
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        harness.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    harness.run_steps(3);
+}
+
+/// The id of the item called `name` in a section's scan.
+fn id_in(harness: &Harness<'_, App>, section: Section, name: &str) -> NodeId {
+    let app = harness.state();
+    let screen: &dyn Screen = match section {
+        Section::Disk => &app.disk,
+        Section::Dev => &app.dev,
+        Section::Apps => &app.apps,
+    };
+    let mut found = None;
+    screen.picks(&harness.ctx, &mut |picks| {
+        let tree = picks.expect("the section has results").tree;
+        found =
+            (0..tree.nodes.len() as NodeId).find(|&id| tree.contains(id) && tree.name(id) == name);
+    });
+    found.unwrap_or_else(|| panic!("no {name} in {section:?}"))
+}
+
+/// Selects `name` in a section (as the basket's chips do) and adds it to Cleanup with the
+/// section's own button.
+fn pick(harness: &mut Harness<'_, App>, section: Section, name: &str) {
+    harness.get_by_label(section.label()).click();
+    harness.run_steps(2);
+    let id = id_in(harness, section, name);
+    let ctx = harness.ctx.clone();
+    let screen = harness.state_mut().screen(section);
+    screen.handle(Event::Select(id));
+    // Carried out as a window does at the end of its frame.
+    screen.apply_queued(&ctx);
+    harness.run_steps(2);
+    harness.get_by_label("Add to Cleanup").click();
+    harness.run_steps(3);
+}
+
+/// The window with `files` scanned in Explore Disk.
+fn disk_scanned(files: &Path) -> Harness<'static, App> {
+    let mut harness = harness(Theme::Light);
+    harness.state_mut().disk.start_scan(files.to_path_buf());
+    wait(&mut harness, "the scan", |app| app.disk.has_results());
+    harness
+}
+
+/// The window with `files` scanned in Explore Disk and `code` in Dev Cleanup (whose
+/// tools are looked for in `home`, finding none).
+fn both_scanned(files: &Path, code: &Path, home: &Path) -> Harness<'static, App> {
+    let mut harness = harness(Theme::Light);
+    let app = harness.state_mut();
+    app.disk.start_scan(files.to_path_buf());
+    app.dev.look_for_tools_in(home.to_path_buf(), no_tools);
+    app.dev.start_scan(code.to_path_buf());
+    wait(&mut harness, "both scans", |app| {
+        app.disk.has_results() && app.dev.has_results()
+    });
+    harness
+}
+
+/// A folder with one project, atlas, and its big node_modules.
+fn atlas_project() -> tempfile::TempDir {
+    let code = temp_dir();
+    write(
+        code.path(),
+        &[
+            ("atlas/package.json", 100),
+            ("atlas/node_modules/react.js", 900_000),
+        ],
+    );
+    code
+}
+
+#[test]
+fn the_rail_switches_between_the_three_sections() {
+    for (theme_kind, name) in [(Theme::Light, "daylight"), (Theme::Dark, "ember")] {
+        let mut harness = harness(theme_kind);
+        harness.run_steps(3);
+        assert_eq!(harness.state().section, Section::Disk);
+        harness.get_by_label_contains("Scan Home");
+        screenshot(&mut harness, &format!("disk-{name}"));
+
+        harness.get_by_label("Dev Cleanup").click();
+        harness.run_steps(3);
+        assert_eq!(harness.state().section, Section::Dev);
+        harness.get_by_label("Clear what your build tools rebuild");
+        screenshot(&mut harness, &format!("dev-{name}"));
+
+        harness.get_by_label("Uninstall Apps").click();
+        harness.run_steps(3);
+        assert_eq!(harness.state().section, Section::Apps);
+        screenshot(&mut harness, &format!("apps-{name}"));
+    }
+}
+
+#[test]
+fn picks_from_two_sections_wait_in_one_basket_and_are_removed_together() {
+    let files = temp_dir();
+    write(
+        files.path(),
+        &[("Downloads/backup.zip", 380_000), ("notes.txt", 9_000)],
+    );
+    let code = atlas_project();
+    let home = temp_dir();
+
+    let mut harness = both_scanned(files.path(), code.path(), home.path());
+
+    pick(&mut harness, Section::Disk, "backup.zip");
+    pick(&mut harness, Section::Dev, "node_modules");
+    harness.get_by_label("2 items");
+    screenshot(&mut harness, "basket");
+
+    // A chip from another section goes there.
+    harness.get_by_label("Select backup.zip").click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().section, Section::Disk);
+    harness.get_by_label("Remove from Cleanup");
+
+    harness.get_by_label("Review & Move to Trash…").click();
+    harness.run_steps(3);
+    harness.get_by_label("Clean up 2 items?");
+    // While the review is open, the section's own shortcuts wait (⌘, opens its Settings).
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
+    harness.run_steps(2);
+    assert!(
+        harness.query_by_label("Settings").is_none(),
+        "⌘, reached the section"
+    );
+    // Each section's items sit under its name (the rail has the name too).
+    assert_eq!(harness.get_all_by_label("Explore Disk").count(), 2);
+    assert_eq!(harness.get_all_by_label("Dev Cleanup").count(), 2);
+    screenshot(&mut harness, "basket-review");
+
+    // Deleting, not the Trash, so the test leaves nothing in this computer's Trash.
+    harness.get_by_label("Delete Permanently…").click();
+    harness.run_steps(3);
+    harness.get_by_label("Delete Permanently").click();
+    harness.run_steps(3);
+    wait(&mut harness, "the removal", |app| app.review.is_none());
+
+    assert!(!files.path().join("Downloads/backup.zip").exists());
+    assert!(!code.path().join("atlas/node_modules").exists());
+    assert!(
+        files.path().join("notes.txt").exists(),
+        "only what was picked goes"
+    );
+    assert!(
+        code.path().join("atlas/package.json").exists(),
+        "only what was picked goes"
+    );
+    harness.run_steps(5);
+    assert!(
+        harness.query_by_label("2 items").is_none(),
+        "the basket is empty again"
+    );
+}
+
+#[test]
+fn the_section_and_each_screens_settings_survive_a_restart() {
+    // Daylight, since Ember is what a fresh install has anyway.
+    let mut harness = harness(Theme::Dark);
+    harness.state_mut().disk = disksweep::ui::Screen::new(disksweep::ui::ScreenSettings {
+        map: disksweep::ui::MapView::Treemap,
+        recent: Vec::new(),
+    });
+    harness.state_mut().dev = devsweep::ui::Screen::new(devsweep::ui::ScreenSettings {
+        sort: devsweep::ui::SortBy::Size,
+        recent: Vec::new(),
+    });
+    harness.run_steps(2);
+    harness.get_by_label("Dev Cleanup").click();
+    harness.run_steps(2);
+    theme::apply(&harness.ctx, theme::ThemeId::Daylight);
+    harness.run_steps(2);
+    let mut storage = MemoryStorage::default();
+    eframe::App::save(harness.state_mut(), &mut storage);
+
+    let storage: &'static MemoryStorage = Box::leak(Box::new(storage));
+    let reopened = Harness::builder()
+        .with_size(egui::vec2(1300.0, 800.0))
+        .build_eframe(move |cc| {
+            theme::install(&cc.egui_ctx);
+            cc.storage = Some(storage);
+            // No frame runs, so Leftovers never starts looking through this computer's apps.
+            App::new(cc)
+        });
+    assert_eq!(reopened.state().section, Section::Dev);
+    assert!(reopened.state().disk.settings().map == disksweep::ui::MapView::Treemap);
+    assert!(reopened.state().dev.settings().sort == devsweep::ui::SortBy::Size);
+    assert_eq!(theme::active(&reopened.ctx), theme::ThemeId::Daylight);
+}
+
+#[test]
+fn taking_a_chip_out_of_the_basket_leaves_the_other_sections_picks() {
+    let files = temp_dir();
+    write(files.path(), &[("backup.zip", 380_000)]);
+    let code = atlas_project();
+    let home = temp_dir();
+
+    let mut harness = both_scanned(files.path(), code.path(), home.path());
+    pick(&mut harness, Section::Disk, "backup.zip");
+    pick(&mut harness, Section::Dev, "node_modules");
+
+    harness
+        .get_by_label("Remove backup.zip from Cleanup")
+        .click();
+    harness.run_steps(3);
+    harness.get_by_label("1 item");
+    harness.get_by_label("Select atlas/node_modules");
+    assert!(harness.query_by_label("Select backup.zip").is_none());
+}
+
+#[test]
+fn a_review_ends_when_a_section_scans_again_and_nothing_is_removed() {
+    let files = temp_dir();
+    write(
+        files.path(),
+        &[("backup.zip", 380_000), ("notes.txt", 9_000)],
+    );
+
+    let mut harness = disk_scanned(files.path());
+    pick(&mut harness, Section::Disk, "backup.zip");
+    harness.get_by_label("Review & Move to Trash…").click();
+    harness.run_steps(3);
+    assert!(harness.state().review.is_some());
+
+    // A new scan, as from another window or a rescan: the review's ids no longer hold.
+    harness
+        .state_mut()
+        .disk
+        .start_scan(files.path().to_path_buf());
+    harness.run_steps(2);
+    assert!(
+        harness.state().review.is_none(),
+        "the review outlived its scan"
+    );
+    wait(&mut harness, "the new scan", |app| app.disk.has_results());
+    assert!(harness.state().review.is_none());
+    assert!(files.path().join("backup.zip").exists());
+}
+
+#[test]
+fn the_basket_waits_while_a_section_is_busy() {
+    let files = temp_dir();
+    write(files.path(), &[("backup.zip", 380_000)]);
+    let mut harness = disk_scanned(files.path());
+    pick(&mut harness, Section::Disk, "backup.zip");
+    assert!(
+        !harness
+            .get_by_label("Review & Move to Trash…")
+            .accesskit_node()
+            .is_disabled()
+    );
+
+    // Dev Cleanup starts a scan of a big enough folder to still be going next frame.
+    let code = temp_dir();
+    let home = temp_dir();
+    harness
+        .state_mut()
+        .dev
+        .look_for_tools_in(home.path().to_path_buf(), slow_tools);
+    harness
+        .state_mut()
+        .dev
+        .start_scan(code.path().to_path_buf());
+    harness.run_steps(2);
+    assert!(harness.state().dev.busy());
+    assert!(
+        harness
+            .get_by_label("Review & Move to Trash…")
+            .accesskit_node()
+            .is_disabled()
+    );
+}
+
+/// Dev Sweep's tools, made up and slow: the scan stays busy for a while.
+fn slow_tools(_: &Path, _: &AtomicBool) -> Vec<devsweep::tools::ToolItem> {
+    std::thread::sleep(Duration::from_secs(2));
+    Vec::new()
+}
+
+#[test]
+fn a_review_ends_when_its_items_leave_their_sections_basket() {
+    let files = temp_dir();
+    write(
+        files.path(),
+        &[("backup.zip", 380_000), ("notes.txt", 9_000)],
+    );
+    let mut harness = disk_scanned(files.path());
+    pick(&mut harness, Section::Disk, "backup.zip");
+    pick(&mut harness, Section::Disk, "notes.txt");
+    harness.get_by_label("Review & Move to Trash…").click();
+    harness.run_steps(3);
+    assert!(harness.state().review.is_some());
+
+    // The section takes one out on its own (no scan, so nothing is busy).
+    let id = id_in(&harness, Section::Disk, "notes.txt");
+    let ctx = harness.ctx.clone();
+    let disk = harness.state_mut().screen(Section::Disk);
+    disk.handle(Event::RemoveFromCleanup(id));
+    disk.apply_queued(&ctx);
+    harness.run_steps(2);
+    assert!(
+        harness.state().review.is_none(),
+        "the review still shows what changed"
+    );
+    assert!(files.path().join("backup.zip").exists());
+}
+
+#[test]
+fn a_fresh_install_opens_in_ember() {
+    let harness = Harness::builder()
+        .with_size(egui::vec2(1300.0, 800.0))
+        .build_eframe(|cc| {
+            theme::install(&cc.egui_ctx);
+            // No saved settings; no frame runs, so no app search starts.
+            App::new(cc)
+        });
+    assert_eq!(theme::active(&harness.ctx), theme::ThemeId::Ember);
+}
+
+#[test]
+fn a_sections_notices_sit_inside_the_card() {
+    let mut harness = harness(Theme::Dark);
+    // A folder that isn't there: Disk Sweep says so in a banner.
+    let gone = temp_dir().path().join("not-here");
+    harness.state_mut().disk.start_scan(gone);
+    wait(&mut harness, "the error", |app| !app.disk.busy());
+    harness.run_steps(3);
+    let dismiss = harness.get_by_label("Dismiss").rect();
+    screenshot(&mut harness, "notice-ember");
+    // Right of the rail, under the top bar: in the card, not across the window.
+    assert!(dismiss.left() > super::rail::WIDTH + 16.0, "{dismiss:?}");
+    assert!(dismiss.right() < 1300.0 - 16.0 - 12.0, "{dismiss:?}");
+    assert!(
+        harness.query_by_label("Back").is_none(),
+        "the hub's bar has no back"
+    );
+}

@@ -1,0 +1,30 @@
+[package]
+name = "hub"
+version = "0.1.0"
+description = "Cleaning Kits: Disk Sweep, Dev Sweep and Leftovers in one window, with one Cleanup basket"
+authors = ["The Tidybara contributors"]
+edition.workspace = true
+
+[dependencies]
+kit.workspace = true
+sweep.workspace = true
+flows.workspace = true
+eframe.workspace = true
+serde.workspace = true
+disksweep.workspace = true
+devsweep.workspace = true
+leftovers.workspace = true
+
+[dev-dependencies]
+testkit.workspace = true
+egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
+tempfile = "3.27.0"
+
+# The release profile is in the workspace Cargo.toml (profiles only work there).
+
+# For `cargo bundle --release`: makes Cleaning Kits.app ("Cleaning Kits" is a working name).
+[package.metadata.bundle]
+name = "Cleaning Kits"
+identifier = "com.cleaningkits.app"
+icon = ["assets/icons/32x32.png", "assets/icons/128x128.png", "assets/icons/128x128@2x.png", "assets/icons/icon.icns", "assets/icons/icon.ico"]
+category = "Utility"
