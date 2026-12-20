@@ -3,6 +3,8 @@ name = "cleaning-kits-testkit"
 version = "0.1.0"
 description = "What the apps' window tests share: named temporary folders, settings kept in memory, screenshots"
 edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 publish = false
 
 [lib]

@@ -1,4 +1,4 @@
-//! The standalone window around Leftovers' screen: the window buttons, the top bar,
+//! The standalone window around Tidybara Apps' screen: the window buttons, the top bar,
 //! the cleanup bar, and what is saved between launches.
 
 use super::screen::{Screen, ScreenSettings};

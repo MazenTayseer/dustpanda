@@ -1,4 +1,4 @@
-//! Scans a folder from the command line and prints the junk Dev Sweep would find, with
+//! Scans a folder from the command line and prints the junk Tidybara Dev would find, with
 //! timings. Used to decide whether the scan should skip the inside of junk folders.
 //!
 //!     cargo run --release -p devsweep --example find -- ~/projects

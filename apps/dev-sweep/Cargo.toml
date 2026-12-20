@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Finds the folders developer tools rebuild on their own, and clears the ones you choose"
 authors = ["The Tidybara contributors"]
 edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 kit.workspace = true
@@ -21,14 +23,14 @@ tempfile = "3.27.0"
 
 # The release profile is in the workspace Cargo.toml (profiles only work there).
 
-# For `cargo bundle --release` (https://github.com/burtonageo/cargo-bundle): makes Dev Sweep.app.
+# For `cargo bundle --release` (https://github.com/burtonageo/cargo-bundle): makes Tidybara Dev.app.
 [package.metadata.bundle]
-name = "Dev Sweep"
-identifier = "com.devsweep.app"
+name = "Tidybara Dev"
+identifier = "app.tidybara.dev"
 icon = ["assets/icons/32x32.png", "assets/icons/128x128.png", "assets/icons/128x128@2x.png", "assets/icons/icon.icns", "assets/icons/icon.ico"]
 category = "DeveloperTool"
 short_description = "Clear the build folders your tools rebuild"
-long_description = "Dev Sweep finds dependency and build folders (node_modules, target, .venv, DerivedData and more), groups them by project with when each was last touched, and moves the ones you choose to the Trash."
+long_description = "Tidybara Dev finds dependency and build folders (node_modules, target, .venv, DerivedData and more), groups them by project with when each was last touched, and moves the ones you choose to the Trash."
 copyright = "© 2026 The Tidybara contributors"
 
 [package.metadata.bundle.osx]

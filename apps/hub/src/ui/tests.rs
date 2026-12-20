@@ -27,7 +27,7 @@ fn harness(theme_kind: Theme) -> Harness<'static, App> {
                 Theme::Dark => theme::ThemeId::Ember,
             };
             theme::apply(&cc.egui_ctx, id);
-            // Leftovers' screen has no places here, so it never reads this computer's apps.
+            // Tidybara Apps' screen has no places here, so it never reads this computer's apps.
             App::default()
         })
 }
@@ -49,7 +49,7 @@ fn write(root: &Path, files: &[(&str, usize)]) {
     }
 }
 
-/// Dev Sweep's tools, made up: none of them has anything.
+/// Tidybara Dev's tools, made up: none of them has anything.
 fn no_tools(_: &Path, _: &AtomicBool) -> Vec<devsweep::tools::ToolItem> {
     Vec::new()
 }
@@ -243,7 +243,7 @@ fn the_section_and_each_screens_settings_survive_a_restart() {
         .build_eframe(move |cc| {
             theme::install(&cc.egui_ctx);
             cc.storage = Some(storage);
-            // No frame runs, so Leftovers never starts looking through this computer's apps.
+            // No frame runs, so Tidybara Apps never starts looking through this computer's apps.
             App::new(cc)
         });
     assert_eq!(reopened.state().section, Section::Dev);
@@ -335,7 +335,7 @@ fn the_basket_waits_while_a_section_is_busy() {
     );
 }
 
-/// Dev Sweep's tools, made up and slow: the scan stays busy for a while.
+/// Tidybara Dev's tools, made up and slow: the scan stays busy for a while.
 fn slow_tools(_: &Path, _: &AtomicBool) -> Vec<devsweep::tools::ToolItem> {
     std::thread::sleep(Duration::from_secs(2));
     Vec::new()
@@ -384,7 +384,7 @@ fn a_fresh_install_opens_in_ember() {
 #[test]
 fn a_sections_notices_sit_inside_the_card() {
     let mut harness = harness(Theme::Dark);
-    // A folder that isn't there: Disk Sweep says so in a banner.
+    // A folder that isn't there: Tidybara Disk says so in a banner.
     let gone = temp_dir().path().join("not-here");
     harness.state_mut().disk.start_scan(gone);
     wait(&mut harness, "the error", |app| !app.disk.busy());

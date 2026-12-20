@@ -1,7 +1,7 @@
 //! The egui interface.
 //!
-//! - `screen`   Disk Sweep's screen: its state, its layout, and what each action does
-//!   (shared with the Cleaning Kits hub)
+//! - `screen`   Tidybara Disk's screen: its state, its layout, and what each action does
+//!   (shared with the Tidybara hub)
 //! - `app`      the standalone window around the screen: top bar, cleanup bar, saving
 //! - `screens`  welcome, scanning, and the results around the list and map
 //! - `views`    what is shown (zoom, selection) and its views: folder list, map, sunburst
@@ -31,7 +31,7 @@ pub use views::MapView;
 
 /// Opens the main window and runs until it is closed.
 pub fn run() -> eframe::Result {
-    let mut viewport = kit::frame::viewport("Disk Sweep", [1200.0, 780.0], [900.0, 560.0]);
+    let mut viewport = kit::frame::viewport("Tidybara Disk", [1200.0, 780.0], [900.0, 560.0]);
     if let Ok(icon) =
         eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icons/icon.png"))
     {
@@ -42,7 +42,7 @@ pub fn run() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Disk Sweep",
+        "Tidybara Disk",
         options,
         Box::new(|cc| {
             theme::install(&cc.egui_ctx);

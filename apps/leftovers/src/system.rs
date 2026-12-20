@@ -1,4 +1,4 @@
-//! What Leftovers asks macOS: when apps were last opened (Spotlight), which apps exist
+//! What Tidybara Apps asks macOS: when apps were last opened (Spotlight), which apps exist
 //! anywhere on the disk (Spotlight), which are running (`ps`), quitting one, and removing
 //! files in /Library, which asks for your password.
 //!
@@ -38,8 +38,9 @@ pub fn parse_mdls(text: &str) -> Vec<Option<u64>> {
         .collect()
 }
 
-/// The bundle id of every app Spotlight knows of, wherever it is.
-pub fn known_bundle_ids() -> HashSet<String> {
+/// The bundle id of every app Spotlight knows of, wherever it is, or None when Spotlight
+/// doesn't answer (indexing off, or `mdfind` failed).
+pub fn known_bundle_ids() -> Option<HashSet<String>> {
     let output = Command::new("mdfind")
         .args([
             "-attr",
@@ -48,8 +49,10 @@ pub fn known_bundle_ids() -> HashSet<String> {
         ])
         .output();
     match output {
-        Ok(out) if out.status.success() => parse_mdfind_ids(&String::from_utf8_lossy(&out.stdout)),
-        _ => HashSet::new(),
+        Ok(out) if out.status.success() => {
+            Some(parse_mdfind_ids(&String::from_utf8_lossy(&out.stdout)))
+        }
+        _ => None,
     }
 }
 
@@ -99,24 +102,88 @@ pub fn quit(bundle_id: &str) -> Result<(), String> {
     }
 }
 
-/// The AppleScript that removes `count` paths, given after it as arguments (each path,
-/// then where in the Trash it goes), with an administrator's password.
-pub fn admin_script(count: usize, how: Removal) -> String {
-    let mut steps = Vec::new();
-    for i in 0..count {
-        let path = format!("quoted form of item {} of argv", 2 * i + 1);
-        steps.push(match how {
-            Removal::Trash => {
-                format!(
-                    "\"/bin/mv -n \" & {path} & \" \" & quoted form of item {} of argv",
-                    2 * i + 2
-                )
-            }
-            Removal::Delete => format!("\"/bin/rm -rf \" & {path}"),
-        });
+/// The AppleScript that runs its first argument as a shell script, with an
+/// administrator's password, giving it the other arguments. Nothing is ever pasted into
+/// the script's text: each argument is passed on as `quoted form`.
+pub const ADMIN_SCRIPT: &str = "on run argv
+set cmd to \"/bin/sh -c \" & quoted form of item 1 of argv & \" tidybara\"
+repeat with i from 2 to count of argv
+set cmd to cmd & \" \" & quoted form of item i of argv
+end repeat
+do shell script cmd with administrator privileges
+end run";
+
+/// The shell script the administrator runs. Each item comes as its path and the real
+/// folder it was checked in (and, for the Trash, its place there and the Trash's real
+/// folder). Just before removing it, the script checks again that the item's folder still
+/// resolves to that real folder and the item is not a symlink, so nothing swapped in
+/// while the password was being asked for is removed as root. It stops at the first
+/// item that changed (exit 3) or failed.
+pub fn admin_shell(how: Removal) -> &'static str {
+    match how {
+        Removal::Delete => {
+            r#"while [ "$#" -gt 0 ]; do
+p="$1"; want="$2"; shift 2
+[ ! -L "$p" ] || exit 3
+got="$(cd -P -- "$(/usr/bin/dirname -- "$p")" && pwd -P)" || exit 3
+[ "$got" = "$want" ] || exit 3
+/bin/rm -rf -- "$p" || exit 1
+done"#
+        }
+        Removal::Trash => {
+            r#"while [ "$#" -gt 0 ]; do
+p="$1"; want="$2"; spot="$3"; trash="$4"; shift 4
+[ ! -L "$p" ] || exit 3
+got="$(cd -P -- "$(/usr/bin/dirname -- "$p")" && pwd -P)" || exit 3
+[ "$got" = "$want" ] || exit 3
+[ ! -e "$spot" ] && [ ! -L "$spot" ] || exit 3
+got="$(cd -P -- "$(/usr/bin/dirname -- "$spot")" && pwd -P)" || exit 3
+[ "$got" = "$trash" ] || exit 3
+/bin/mv -n -- "$p" "$spot" || exit 1
+done"#
+        }
     }
-    let command = steps.join(" & \" && \" & ");
-    format!("on run argv\ndo shell script ({command}) with administrator privileges\nend run")
+}
+
+/// The real folder `path` is in, with every symlink resolved. The administrator's script
+/// removes `path` only if its folder still resolves to this.
+fn real_folder(path: &Path) -> Result<PathBuf, String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| format!("{} has no folder.", path.display()))?;
+    std::fs::canonicalize(parent).map_err(|e| format!("{}: {e}", parent.display()))
+}
+
+/// The arguments `admin_shell(how)` takes for `paths`.
+fn admin_args(
+    paths: &[PathBuf],
+    how: Removal,
+    places: &find::Places,
+) -> Result<Vec<PathBuf>, String> {
+    let spots = match how {
+        Removal::Trash => trash_spots(&places.home.join(".Trash"), paths),
+        Removal::Delete => Vec::new(),
+    };
+    let mut args = Vec::new();
+    for (i, path) in paths.iter().enumerate() {
+        let folder = real_folder(path)?;
+        // Where it really is must be a place Tidybara Apps removes from, too.
+        let real = folder.join(path.file_name().unwrap_or_default());
+        if !places.may_remove(&real) {
+            return Err(format!(
+                "Tidybara Apps won't remove {}: it is really {}.",
+                path.display(),
+                real.display()
+            ));
+        }
+        args.push(path.clone());
+        args.push(folder);
+        if let Some(spot) = spots.get(i) {
+            args.push(spot.clone());
+            args.push(real_folder(spot)?);
+        }
+    }
+    Ok(args)
 }
 
 /// Where in the Trash `path` goes: its own name, or with a number added when the Trash
@@ -169,27 +236,15 @@ pub fn remove_as_admin(
     }
     if let Some(path) = refused(paths, places) {
         return Err(format!(
-            "Leftovers won't remove {}: it isn't an app or a file an app keeps.",
+            "Tidybara Apps won't remove {}: it isn't an app or a file an app keeps.",
             path.display()
         ));
     }
-    // For the Trash, each path is followed by where it goes.
-    let args: Vec<PathBuf> = match how {
-        Removal::Trash => {
-            let spots = trash_spots(&places.home.join(".Trash"), paths);
-            paths
-                .iter()
-                .cloned()
-                .zip(spots)
-                .flat_map(|(p, s)| [p, s])
-                .collect()
-        }
-        Removal::Delete => paths.to_vec(),
-    };
-    let script = admin_script(paths.len(), how);
+    let args = admin_args(paths, how, places)?;
     let out = Command::new("osascript")
         .arg("-e")
-        .arg(script)
+        .arg(ADMIN_SCRIPT)
+        .arg(admin_shell(how))
         .args(&args)
         .output()
         .map_err(|e| e.to_string())?;
@@ -199,6 +254,11 @@ pub fn remove_as_admin(
     let message = String::from_utf8_lossy(&out.stderr);
     if message.contains("-128") {
         Err("Removing them needs your password, and it was cancelled.".into())
+    } else if out.status.code() == Some(1) && message.contains("(3)") {
+        Err(
+            "Nothing more was removed: an item changed while the password was being asked for."
+                .into(),
+        )
     } else {
         Err(format!("Could not remove them: {}", message.trim()))
     }
@@ -278,13 +338,82 @@ mod tests {
 
     #[test]
     fn the_password_script_takes_paths_as_arguments_never_as_text() {
-        let script = admin_script(2, Removal::Trash);
-        assert!(script.contains("quoted form of item 1 of argv"));
-        assert!(script.contains("quoted form of item 4 of argv"));
-        assert!(script.contains("with administrator privileges"));
-        let delete = admin_script(1, Removal::Delete);
-        assert!(delete.contains("/bin/rm -rf"));
-        assert!(!delete.contains("item 2"));
+        assert!(ADMIN_SCRIPT.contains("quoted form of item 1 of argv"));
+        assert!(ADMIN_SCRIPT.contains("quoted form of item i of argv"));
+        assert!(ADMIN_SCRIPT.contains("with administrator privileges"));
+        assert!(admin_shell(Removal::Delete).contains("/bin/rm -rf -- \"$p\""));
+        assert!(admin_shell(Removal::Trash).contains("/bin/mv -n -- \"$p\" \"$spot\""));
+    }
+
+    /// Runs the administrator's shell script as the current user, the way the
+    /// administrator would.
+    fn run_admin_shell(how: Removal, args: &[&Path]) -> Option<i32> {
+        Command::new("/bin/sh")
+            .arg("-c")
+            .arg(admin_shell(how))
+            .arg("tidybara")
+            .args(args)
+            .status()
+            .unwrap()
+            .code()
+    }
+
+    #[test]
+    fn the_password_script_removes_only_what_is_still_where_it_was_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = std::fs::canonicalize(dir.path()).unwrap();
+        let caches = real.join("Caches");
+        let system = real.join("System");
+        std::fs::create_dir_all(caches.join("com.x")).unwrap();
+        std::fs::create_dir_all(system.join("com.x")).unwrap();
+
+        // `Caches` is swapped for a symlink to `System` after it was checked: refused.
+        std::fs::rename(&caches, real.join("Caches.old")).unwrap();
+        std::os::unix::fs::symlink(&system, &caches).unwrap();
+        let item = caches.join("com.x");
+        assert_eq!(run_admin_shell(Removal::Delete, &[&item, &caches]), Some(3));
+        assert!(system.join("com.x").exists());
+
+        // An item that is itself a symlink: refused, its target untouched.
+        std::fs::remove_file(&caches).unwrap();
+        std::fs::rename(real.join("Caches.old"), &caches).unwrap();
+        std::os::unix::fs::symlink(system.join("com.x"), caches.join("link")).unwrap();
+        assert_eq!(
+            run_admin_shell(Removal::Delete, &[&caches.join("link"), &caches]),
+            Some(3)
+        );
+        assert!(system.join("com.x").exists());
+
+        // Unchanged: removed.
+        assert_eq!(run_admin_shell(Removal::Delete, &[&item, &caches]), Some(0));
+        assert!(!item.exists());
+    }
+
+    #[test]
+    fn the_password_script_moves_to_the_trash_only_into_a_free_spot_in_the_trash() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = std::fs::canonicalize(dir.path()).unwrap();
+        let (library, trash, elsewhere) = (
+            real.join("Library"),
+            real.join(".Trash"),
+            real.join("Elsewhere"),
+        );
+        for d in [&library, &trash, &elsewhere] {
+            std::fs::create_dir(d).unwrap();
+        }
+        let item = library.join("com.x.plist");
+        std::fs::write(&item, "").unwrap();
+
+        // A symlink appeared where the item was to go: refused.
+        let spot = trash.join("com.x.plist");
+        std::os::unix::fs::symlink(&elsewhere, &spot).unwrap();
+        let args = [item.as_path(), &library, &spot, &trash];
+        assert_eq!(run_admin_shell(Removal::Trash, &args), Some(3));
+        assert!(item.exists());
+
+        std::fs::remove_file(&spot).unwrap();
+        assert_eq!(run_admin_shell(Removal::Trash, &args), Some(0));
+        assert!(!item.exists() && spot.exists());
     }
 
     #[test]

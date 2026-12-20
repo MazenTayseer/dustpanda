@@ -1,4 +1,4 @@
-//! Leftovers' screen: its state, its layout, and what each action does.
+//! Tidybara Apps' screen: its state, its layout, and what each action does.
 
 mod removing;
 
@@ -59,7 +59,7 @@ pub enum Action {
     DismissError,
 }
 
-/// What the shared parts (`flows`) report, as Leftovers actions.
+/// What the shared parts (`flows`) report, as Tidybara Apps actions.
 impl From<flows::Event> for Action {
     fn from(event: flows::Event) -> Self {
         use flows::Event;
@@ -360,8 +360,8 @@ impl Default for AdminRemoval {
     }
 }
 
-/// Leftovers' screen: the apps found, what is shown and picked, and everything drawn
-/// from it. The standalone app (`App`) puts it in its own window; the Cleaning Kits hub
+/// Tidybara Apps' screen: the apps found, what is shown and picked, and everything drawn
+/// from it. The standalone app (`App`) puts it in its own window; the Tidybara hub
 /// puts the same screen in its card.
 #[derive(Default)]
 pub struct Screen {
@@ -424,7 +424,7 @@ macro_rules! shown {
 pub struct ScreenSettings {}
 
 impl Screen {
-    /// Leftovers' screen on this computer. It starts looking through the apps when it is
+    /// Tidybara Apps' screen on this computer. It starts looking through the apps when it is
     /// first polled.
     pub fn new(_settings: ScreenSettings) -> Self {
         Screen {
@@ -454,7 +454,7 @@ impl Screen {
     pub(super) fn refresh(&mut self) {
         self.started = true;
         let Some(places) = self.places.clone() else {
-            self.error = Some("Leftovers couldn't find your home folder.".into());
+            self.error = Some("Tidybara Apps couldn't find your home folder.".into());
             return;
         };
         self.full_disk_access = platform::full_disk_access();
@@ -825,7 +825,7 @@ fn now_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// How a window drives the screen (the standalone app's, or the Cleaning Kits hub's).
+/// How a window drives the screen (the standalone app's, or the Tidybara hub's).
 impl flows::Screen for Screen {
     /// Things to do every frame before drawing, shown or not: pick up the search, check
     /// what runs. Every screen a window holds is polled.
@@ -1018,14 +1018,14 @@ impl flows::Screen for Screen {
             match dialog {
                 Dialog::Settings => flows::dialogs::settings(
                     ctx,
-                    "Leftovers",
+                    "Tidybara Apps",
                     "Colors and type for the whole app, including the map.",
                     theme::active(ctx),
                     self.full_disk_access,
                     &mut events,
                 ),
                 Dialog::FullDiskAccess => {
-                    flows::dialogs::full_disk_access(ctx, "Leftovers", &mut events)
+                    flows::dialogs::full_disk_access(ctx, "Tidybara Apps", &mut events)
                 }
             }
             actions.extend(events.into_iter().map(Action::from));

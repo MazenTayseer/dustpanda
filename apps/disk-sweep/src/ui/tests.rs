@@ -94,6 +94,12 @@ fn finish_scan(harness: &mut Harness<'_, App>) {
         std::thread::sleep(Duration::from_millis(5));
     }
     harness.run_steps(3);
+    let session = &harness.state().screen.session;
+    assert!(
+        session.tree().is_some(),
+        "the scan ended without a result: {:?}",
+        session.error()
+    );
 }
 
 #[test]

@@ -4,6 +4,8 @@ members = ["apps/*", "crates/*"]
 
 [workspace.package]
 edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
 
 # Versions shared by every app and crate, so they all use the same egui.
 [workspace.dependencies]
@@ -23,7 +25,7 @@ disksweep = { path = "apps/disk-sweep" }
 devsweep = { path = "apps/dev-sweep" }
 leftovers = { path = "apps/leftovers" }
 
-# Profiles only work in the workspace root, so Disk Sweep's release settings live here.
+# Profiles only work in the workspace root, so Tidybara Disk's release settings live here.
 [profile.release]
 codegen-units = 1
 lto = true

@@ -1,4 +1,4 @@
-//! Dev Sweep's screen: its state, its layout, and what each action does.
+//! Tidybara Dev's screen: its state, its layout, and what each action does.
 
 use super::{list, map, places_menu, results, welcome};
 use crate::report::{Report, Side, Tab};
@@ -86,7 +86,7 @@ pub enum Action {
     DismissError,
 }
 
-/// What the shared parts (`flows`) report, as Dev Sweep actions.
+/// What the shared parts (`flows`) report, as Tidybara Dev actions.
 impl From<flows::Event> for Action {
     fn from(event: flows::Event) -> Self {
         use flows::Event;
@@ -409,8 +409,8 @@ impl Scan<'_> {
     }
 }
 
-/// Dev Sweep's screen: the scan, its report, what is shown and picked, and everything
-/// drawn from it. The standalone app (`App`) puts it in its own window; the Cleaning Kits
+/// Tidybara Dev's screen: the scan, its report, what is shown and picked, and everything
+/// drawn from it. The standalone app (`App`) puts it in its own window; the Tidybara
 /// hub puts the same screen in its card.
 #[derive(Default)]
 pub struct Screen {
@@ -1053,7 +1053,7 @@ pub fn now_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// How a window drives the screen (the standalone app's, or the Cleaning Kits hub's).
+/// How a window drives the screen (the standalone app's, or the Tidybara hub's).
 impl flows::Screen for Screen {
     /// Things to do every frame before drawing, shown or not: pick up scan results,
     /// refresh places, finish the tools' commands. Every screen a window holds is polled.
@@ -1290,14 +1290,14 @@ impl flows::Screen for Screen {
             match dialog {
                 Dialog::Settings => flows::dialogs::settings(
                     ctx,
-                    "Dev Sweep",
+                    "Tidybara Dev",
                     "Colors and type for the whole app, including the map.",
                     theme::active(ctx),
                     self.places.full_disk_access,
                     &mut events,
                 ),
                 Dialog::FullDiskAccess => {
-                    flows::dialogs::full_disk_access(ctx, "Dev Sweep", &mut events)
+                    flows::dialogs::full_disk_access(ctx, "Tidybara Dev", &mut events)
                 }
             }
             actions.extend(events.into_iter().map(Action::from));

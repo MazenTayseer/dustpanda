@@ -1,4 +1,4 @@
-//! Disk Sweep's screen: its state, its layout, and what each action does.
+//! Tidybara Disk's screen: its state, its layout, and what each action does.
 
 use crate::ui::dialogs;
 use crate::ui::panels::{banners, toolbar};
@@ -111,7 +111,7 @@ pub enum Action {
     HideAccessBanner,
 }
 
-/// What the shared parts (`flows`) report, as Disk Sweep actions.
+/// What the shared parts (`flows`) report, as Tidybara Disk actions.
 impl From<flows::Event> for Action {
     fn from(event: flows::Event) -> Self {
         use flows::Event;
@@ -136,8 +136,8 @@ pub(super) enum Dialog {
     FullDiskAccess,
 }
 
-/// Disk Sweep's screen: the scan, what is shown and picked, and everything drawn from it.
-/// The standalone app (`App`) puts it in its own window; the Cleaning Kits hub puts the
+/// Tidybara Disk's screen: the scan, what is shown and picked, and everything drawn from it.
+/// The standalone app (`App`) puts it in its own window; the Tidybara hub puts the
 /// same screen in its card.
 #[derive(Default)]
 pub struct Screen {
@@ -404,7 +404,7 @@ fn now_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// How a window drives the screen (the standalone app's, or the Cleaning Kits hub's).
+/// How a window drives the screen (the standalone app's, or the Tidybara hub's).
 impl flows::Screen for Screen {
     /// Things to do every frame before drawing, shown or not: pick up scan results and
     /// refresh the disks. Every screen a window holds is polled.
@@ -658,7 +658,7 @@ impl flows::Screen for Screen {
             match dialog {
                 Dialog::Settings => flows::dialogs::settings(
                     ctx,
-                    "Disk Sweep",
+                    "Tidybara Disk",
                     "Colors and type for the whole app, including the map and the sunburst.",
                     theme::active(ctx),
                     self.places.full_disk_access,
@@ -666,7 +666,7 @@ impl flows::Screen for Screen {
                 ),
                 Dialog::Unreadable => dialogs::unreadable(ctx, self.session.tree(), &mut actions),
                 Dialog::FullDiskAccess => {
-                    flows::dialogs::full_disk_access(ctx, "Disk Sweep", &mut events)
+                    flows::dialogs::full_disk_access(ctx, "Tidybara Disk", &mut events)
                 }
             }
             actions.extend(events.into_iter().map(Action::from));

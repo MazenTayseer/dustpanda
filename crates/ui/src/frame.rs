@@ -1,4 +1,4 @@
-//! The window every Cleaning Kits app shares: a top bar on the window's ground with the
+//! The window every Tidybara app shares: a top bar on the window's ground with the
 //! window buttons in it, the cleanup bar along the bottom, and rounded panels between.
 //!
 //! An app builds its frame from these, in this order each frame:
@@ -104,7 +104,7 @@ pub fn rounded_panel(ui: &mut Ui, margin: Margin, add: impl FnOnce(&mut Ui)) {
 }
 
 /// Where a screen's parts are drawn: as rounded panels on the window's ground (a
-/// standalone app), or as flat panes inside one card (the Cleaning Kits hub, where the
+/// standalone app), or as flat panes inside one card (the Tidybara hub, where the
 /// card is the only rounded shape).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Surface {

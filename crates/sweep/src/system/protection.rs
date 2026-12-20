@@ -83,6 +83,24 @@ const HOME_FOLDERS: &[&str] = &[
     "AppData",
 ];
 
+/// Folders in the home folder's Library that the account itself depends on, or that hold
+/// synced files (iCloud, cloud drives): blocked themselves, their contents fine.
+const LIBRARY_FOLDERS: &[&str] = &[
+    "Application Support",
+    "Caches",
+    "Containers",
+    "Group Containers",
+    "Preferences",
+    "Keychains",
+    "Mobile Documents",
+    "CloudStorage",
+    "Mail",
+    "Messages",
+];
+
+/// Hidden folders in the home folder that hold keys: blocked with everything inside.
+const KEY_FOLDERS: &[&str] = &[".ssh", ".gnupg"];
+
 /// Decides whether `path` may be moved to the Trash.
 /// `home` is the user's home folder and `mounts` the mount points of every disk.
 pub fn check(path: &Path, home: Option<&Path>, mounts: &[PathBuf]) -> Protection {
@@ -103,6 +121,21 @@ pub fn check(path: &Path, home: Option<&Path>, mounts: &[PathBuf]) -> Protection
                 "This is one of your standard folders. You can remove what is inside it.",
             );
         }
+        if path.parent() == Some(home.join("Library").as_path())
+            && let Some(name) = path.file_name().and_then(|n| n.to_str())
+            && LIBRARY_FOLDERS.contains(&name)
+        {
+            return blocked(
+                "Your account depends on this folder. You can remove what is inside it.",
+            );
+        }
+        if KEY_FOLDERS.iter().any(|k| path.starts_with(home.join(k))) {
+            return blocked("This holds your keys.");
+        }
+    }
+    #[cfg(unix)]
+    if path.parent() == Some(Path::new("/Users")) {
+        return blocked("This is a home folder.");
     }
     if BLOCKED_EXACT.iter().any(|b| path == Path::new(b)) {
         return blocked("The system needs this folder.");
@@ -134,16 +167,38 @@ pub fn check(path: &Path, home: Option<&Path>, mounts: &[PathBuf]) -> Protection
     Protection::Allowed
 }
 
-/// `check` with this computer's home folder and disks.
+/// `check` with this computer's home folder and disks. The path is checked as written
+/// and as it really is (its folder's symlinks and `..` resolved), and the stricter
+/// answer wins, so `~/Projects/../Downloads` is as protected as `~/Downloads`.
 pub fn check_here(path: &Path) -> Protection {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from);
+        .map(PathBuf::from)
+        .map(|h| std::fs::canonicalize(&h).unwrap_or(h));
     let mounts: Vec<PathBuf> = crate::system::volumes::list()
         .into_iter()
         .map(|v| PathBuf::from(v.mount_point))
         .collect();
-    check(path, home.as_deref(), &mounts)
+    let written = check(path, home.as_deref(), &mounts);
+    let real = path
+        .parent()
+        .and_then(|p| std::fs::canonicalize(p).ok())
+        .zip(path.file_name())
+        .map(|(folder, name)| folder.join(name));
+    match real {
+        Some(real) if real != path => stricter(written, check(&real, home.as_deref(), &mounts)),
+        _ => written,
+    }
+}
+
+/// Of two answers, the one that protects more.
+fn stricter(a: Protection, b: Protection) -> Protection {
+    let rank = |p: &Protection| match p {
+        Protection::Allowed => 0,
+        Protection::Caution(_) => 1,
+        Protection::Blocked(_) => 2,
+    };
+    if rank(&b) > rank(&a) { b } else { a }
 }
 
 #[cfg(all(test, unix))]
@@ -184,6 +239,11 @@ mod tests {
             Protection::Caution(_)
         ));
         assert!(matches!(level("/Users/me/.config"), Protection::Caution(_)));
+        // Inside the folders the account depends on: a warning, not a block.
+        assert!(matches!(
+            level("/Users/me/Library/Application Support/com.old.app"),
+            Protection::Caution(_)
+        ));
     }
 
     #[test]
@@ -197,5 +257,54 @@ mod tests {
         ] {
             assert_eq!(level(path), Protection::Allowed, "{path}");
         }
+    }
+
+    /// Every listed place stays blocked: a table, so dropping an entry fails a test.
+    #[test]
+    fn every_listed_place_is_blocked() {
+        let mut paths: Vec<String> = BLOCKED_EXACT.iter().map(|p| p.to_string()).collect();
+        for tree in BLOCKED_TREES {
+            paths.push(tree.to_string());
+            paths.push(format!("{tree}/inside/deeper"));
+        }
+        for folder in HOME_FOLDERS {
+            paths.push(format!("/Users/me/{folder}"));
+        }
+        paths.extend(["/usr/localx", "/private/etc/hosts", "/usr/local"].map(String::from));
+        for path in &paths {
+            assert!(
+                matches!(level(path), Protection::Blocked(_)),
+                "{path} should be blocked"
+            );
+        }
+    }
+
+    #[test]
+    fn without_a_home_folder_the_system_is_still_blocked() {
+        let check = |p: &str| check(Path::new(p), None, &[]);
+        assert!(matches!(check("/"), Protection::Blocked(_)));
+        assert!(matches!(check("/System/Library"), Protection::Blocked(_)));
+        assert_eq!(check("/Users/me/Downloads/old.zip"), Protection::Allowed);
+    }
+
+    /// A path that reaches a protected place through `..` or a symlink is protected too.
+    #[test]
+    fn a_path_is_checked_as_it_really_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir(real.join("projects")).unwrap();
+        std::os::unix::fs::symlink("/System", real.join("sys")).unwrap();
+        assert!(matches!(
+            check_here(&real.join("sys/Library")),
+            Protection::Blocked(_)
+        ));
+        assert!(matches!(
+            check_here(&real.join("projects/../sys/Library")),
+            Protection::Blocked(_)
+        ));
+        assert_eq!(
+            check_here(&real.join("projects/old.zip")),
+            Protection::Allowed
+        );
     }
 }

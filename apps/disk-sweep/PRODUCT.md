@@ -14,7 +14,7 @@ The author and other Mac users they share it with. People whose disk is filling 
 
 ## Product Purpose
 
-Disk Sweep scans a folder or a whole disk and shows what takes up space, as a sortable folder tree beside a visual map of the same data. Success is the user finding the large, forgotten items within a minute of the scan finishing, and freeing space without fear of deleting something important.
+Tidybara Disk scans a folder or a whole disk and shows what takes up space, as a sortable folder tree beside a visual map of the same data. Success is the user finding the large, forgotten items within a minute of the scan finishing, and freeing space without fear of deleting something important.
 
 ## Positioning
 
@@ -37,7 +37,7 @@ Fast native scanning (a parallel Rust walker) with sizes that match `du` exactly
 
 ## Brand Commitments
 
-- Name: Disk Sweep. Existing app icon in `assets/icons/`.
+- Name: Tidybara Disk. Existing app icon in `assets/icons/`.
 - Voice: plain, friendly, exact. Short sentences, no jargon where a plain word works ("on disk", "unreadable folder").
 
 ## Evidence on Hand

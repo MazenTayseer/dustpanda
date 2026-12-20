@@ -34,7 +34,7 @@ pub struct Group {
     pub findings: Vec<usize>,
     /// The junk's total size, leaving out what is kept.
     pub size: u64,
-    /// What it holds that Dev Sweep doesn't clear (Docker's volumes).
+    /// What it holds that Tidybara Dev doesn't clear (Docker's volumes).
     pub kept: u64,
     /// When it was last used, in seconds since 1970 (0 when unknown): for a project, the
     /// newest change to a file outside its junk (and outside `.git`); for a tool, the

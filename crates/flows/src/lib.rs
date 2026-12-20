@@ -1,4 +1,4 @@
-//! The parts every Cleaning Kits app shares between finding things and removing them,
+//! The parts every Tidybara app shares between finding things and removing them,
 //! drawn with the shared kit and working on a `sweep` scan:
 //!
 //! - `browser`     the welcome screens' folder panel: disks and home as a tree
@@ -61,16 +61,16 @@ pub enum Event {
 pub trait Marks {
     /// The item's color in the app's charts (its size or age step), when it has one.
     fn color(&self, id: NodeId) -> Option<Color32>;
-    /// A line about the item for the review, under its path (Dev Sweep: how it comes back).
+    /// A line about the item for the review, under its path (Tidybara Dev: how it comes back).
     fn note(&self, _id: NodeId) -> Option<String> {
         None
     }
     /// The item's name in the bar and the review, when its own name says too little
-    /// (Dev Sweep: "raycaster/target" instead of "target").
+    /// (Tidybara Dev: "raycaster/target" instead of "target").
     fn name(&self, _id: NodeId) -> Option<String> {
         None
     }
-    /// The item's size, when it stands for more than itself (Leftovers: an app with
+    /// The item's size, when it stands for more than itself (Tidybara Apps: an app with
     /// everything it keeps).
     fn size(&self, _id: NodeId) -> Option<u64> {
         None
@@ -79,7 +79,7 @@ pub trait Marks {
     fn place(&self, _id: NodeId) -> Option<String> {
         None
     }
-    /// A warning about the item for the review (Leftovers: "asks for your password").
+    /// A warning about the item for the review (Tidybara Apps: "asks for your password").
     fn caution(&self, _id: NodeId) -> Option<String> {
         None
     }
@@ -92,7 +92,7 @@ pub trait Marks {
         None
     }
     /// What removing these items does, when it isn't only moving them to the Trash: the
-    /// cleanup bar's button and the review's (Dev Sweep: "Review & Clear…", "Clear").
+    /// cleanup bar's button and the review's (Tidybara Dev: "Review & Clear…", "Clear").
     fn remove_labels(&self, _ids: &[NodeId]) -> Option<(String, String)> {
         None
     }

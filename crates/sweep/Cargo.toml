@@ -1,9 +1,11 @@
 [package]
 name = "cleaning-kits-sweep"
 version = "0.1.0"
-description = "What every Cleaning Kits app scans with: the parallel disk scanner, the scan result, removal (Trash or delete), protected places, mounted disks and treemap layout"
+description = "What every Tidybara app scans with: the parallel disk scanner, the scan result, removal (Trash or delete), protected places, mounted disks and treemap layout"
 authors = ["The Tidybara contributors"]
 edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 
 [lib]
 name = "sweep"

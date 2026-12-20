@@ -1,4 +1,4 @@
-//! Disk Sweep: a disk usage analyzer.
+//! Tidybara Disk: a disk usage analyzer.
 //!
 //! - `ui`     the egui interface
 //!

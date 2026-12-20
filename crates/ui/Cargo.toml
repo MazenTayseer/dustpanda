@@ -1,9 +1,11 @@
 [package]
 name = "cleaning-kits-ui"
 version = "0.1.0"
-description = "The shared look of the Cleaning Kits apps: theme, fonts, icons, controls and number formatting (egui)"
+description = "The shared look of the Tidybara apps: theme, fonts, icons, controls and number formatting (egui)"
 authors = ["The Tidybara contributors"]
 edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 egui.workspace = true

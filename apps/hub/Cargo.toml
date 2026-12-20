@@ -1,9 +1,11 @@
 [package]
 name = "hub"
 version = "0.1.0"
-description = "Cleaning Kits: Disk Sweep, Dev Sweep and Leftovers in one window, with one Cleanup basket"
+description = "Tidybara: Tidybara Disk, Tidybara Dev and Tidybara Apps in one window, with one Cleanup basket"
 authors = ["The Tidybara contributors"]
 edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 kit.workspace = true
@@ -22,9 +24,9 @@ tempfile = "3.27.0"
 
 # The release profile is in the workspace Cargo.toml (profiles only work there).
 
-# For `cargo bundle --release`: makes Cleaning Kits.app ("Cleaning Kits" is a working name).
+# For `cargo bundle --release`: makes Tidybara.app.
 [package.metadata.bundle]
-name = "Cleaning Kits"
-identifier = "com.cleaningkits.app"
+name = "Tidybara"
+identifier = "app.tidybara.mac"
 icon = ["assets/icons/32x32.png", "assets/icons/128x128.png", "assets/icons/128x128@2x.png", "assets/icons/icon.icns", "assets/icons/icon.ico"]
 category = "Utility"

@@ -1,4 +1,4 @@
-//! Colors, fonts and sizes shared by every Cleaning Kits app. A theme is a palette: the
+//! Colors, fonts and sizes shared by every Tidybara app. A theme is a palette: the
 //! colors of the app and of its charts, its font and its corners.
 //!
 //! - `themes` Daylight and Ember

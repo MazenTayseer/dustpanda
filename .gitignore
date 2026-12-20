@@ -9,3 +9,7 @@ sandbox/
 .impeccable/mocks/
 .impeccable/review/
 .impeccable/build/
+
+# Private working notes and design-tool files: kept on disk, not in the repo
+tasks/
+.impeccable/

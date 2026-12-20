@@ -1,7 +1,7 @@
 //! The egui interface.
 //!
-//! - `screen`   Leftovers' screen: its state, its layout and what each action does
-//!   (shared with the Cleaning Kits hub)
+//! - `screen`   Tidybara Apps' screen: its state, its layout and what each action does
+//!   (shared with the Tidybara hub)
 //! - `app`      the standalone window around the screen: top bar, cleanup bar, saving
 //! - `list`     the app panel: Installed and Already removed, search, the apps and their
 //!   pieces, and the details strip under it
@@ -29,8 +29,12 @@ use std::path::PathBuf;
 /// Opens the main window and runs until it is closed. An app given on the command line
 /// (`leftovers /Applications/Zoom.app`) is opened once the apps are found.
 pub fn run() -> eframe::Result {
-    let chosen = std::env::args_os().nth(1).map(PathBuf::from);
-    let mut viewport = kit::frame::viewport("Leftovers", [1200.0, 780.0], [960.0, 600.0]);
+    let chosen = std::env::args_os()
+        .nth(1)
+        .map(PathBuf::from)
+        // Absolute and with symlinks and `..` resolved, so protected places match it.
+        .map(|p| std::fs::canonicalize(&p).unwrap_or(p));
+    let mut viewport = kit::frame::viewport("Tidybara Apps", [1200.0, 780.0], [960.0, 600.0]);
     if let Ok(icon) =
         eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icons/icon.png"))
     {
@@ -41,7 +45,7 @@ pub fn run() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Leftovers",
+        "Tidybara Apps",
         options,
         Box::new(|cc| {
             theme::install(&cc.egui_ctx);

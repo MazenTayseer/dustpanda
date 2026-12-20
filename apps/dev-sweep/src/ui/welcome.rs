@@ -78,7 +78,7 @@ pub fn show(
                 ui.label(RichText::new("Clear what your build tools rebuild").font(theme::heavy(36.0)));
                 ui.set_max_width(width.min(TEXT_WIDTH));
                 ui.label(
-                    RichText::new("Dev Sweep finds dependency and build folders (node_modules, target, .venv, DerivedData…) and groups them by project, so you can clear the ones you no longer work on. They come back the next time you build.")
+                    RichText::new("Tidybara Dev finds dependency and build folders (node_modules, target, .venv, DerivedData…) and groups them by project, so you can clear the ones you no longer work on. They come back the next time you build.")
                         .font(theme::regular(15.0))
                         .color(p.text_muted),
                 );

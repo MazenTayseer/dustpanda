@@ -36,13 +36,20 @@ pub fn gather(places: &Places, spotlight: bool) -> Inventory {
         })
         .collect();
     let found = settle_shared(found);
-    let mut known = if spotlight {
+    // Without Spotlight's list, an app installed outside the Applications folders would
+    // look removed, and its data would be offered as leftovers: show no orphans then.
+    let known = if spotlight {
         system::known_bundle_ids()
     } else {
-        HashSet::new()
+        Some(HashSet::new())
     };
-    known.extend(ids);
-    let orphans = find::orphans(places, &known);
+    let orphans = match known {
+        Some(mut known) => {
+            known.extend(ids);
+            find::orphans(places, &known)
+        }
+        None => Vec::new(),
+    };
     Inventory::new(found, orphans)
 }
 

@@ -1,0 +1,52 @@
+# Contributing to Tidybara
+
+Thanks for helping. Tidybara removes files from people's computers, so the bar
+for changes that touch scanning or removal is high: every such change comes
+with a test.
+
+## Getting started
+
+You need macOS and Rust 1.95 or newer.
+
+```sh
+cargo run --release -p hub     # run Tidybara
+cargo test --workspace         # run every test
+```
+
+The apps and crates are described in the [README](README.md#layout). The look
+(colors, type, components) is described in [DESIGN.md](DESIGN.md); follow it
+for any change you can see.
+
+## Before you open a pull request
+
+Run these checks:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+```
+
+- Keep a pull request to one change. Refactors and new behavior go in
+  separate pull requests.
+- Add or update tests for what you change. The window tests use
+  `egui_kittest`; see any app's `src/ui/tests.rs` for the pattern.
+- Anything that decides what may be removed (protected places, Tidybara Dev's
+  rules, Tidybara Apps' leftovers) needs a test for what must *not* match, not
+  only for what should.
+- Tidybara makes no network requests and collects nothing. Pull requests that
+  add either won't be accepted.
+- Tests marked `#[ignore]` touch the real machine (your Trash, your installed
+  apps). Run them only if you understand what they do:
+  `cargo test --workspace -- --ignored`.
+
+## Reporting bugs and ideas
+
+Open an issue with the template that fits. For security problems, don't open
+an issue: see [SECURITY.md](SECURITY.md).
+
+## License
+
+By contributing, you agree that your contributions are licensed under the
+same terms as the project: MIT or Apache-2.0, at the user's choice, without
+any additional terms or conditions.

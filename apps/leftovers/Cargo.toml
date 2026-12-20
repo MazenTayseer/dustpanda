@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Removes apps together with everything they leave behind in your Library"
 authors = ["The Tidybara contributors"]
 edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 
 [dependencies]
 kit.workspace = true
@@ -22,14 +24,14 @@ tempfile = "3.27.0"
 
 # The release profile is in the workspace Cargo.toml (profiles only work there).
 
-# For `cargo bundle --release` (https://github.com/burtonageo/cargo-bundle): makes Leftovers.app.
+# For `cargo bundle --release` (https://github.com/burtonageo/cargo-bundle): makes Tidybara Apps.app.
 [package.metadata.bundle]
-name = "Leftovers"
-identifier = "com.leftovers.app"
+name = "Tidybara Apps"
+identifier = "app.tidybara.apps"
 icon = ["assets/icons/32x32.png", "assets/icons/128x128.png", "assets/icons/128x128@2x.png", "assets/icons/icon.icns", "assets/icons/icon.ico"]
 category = "Utility"
 short_description = "Remove apps with everything they leave behind"
-long_description = "Leftovers lists your apps by when you last opened them, shows everything each one keeps in your Library (caches, settings, containers, logs, launch agents), and moves an app to the Trash together with all of it. It also finds what apps you already removed left behind."
+long_description = "Tidybara Apps lists your apps by when you last opened them, shows everything each one keeps in your Library (caches, settings, containers, logs, launch agents), and moves an app to the Trash together with all of it. It also finds what apps you already removed left behind."
 copyright = "© 2026 The Tidybara contributors"
 
 [package.metadata.bundle.osx]

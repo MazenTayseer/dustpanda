@@ -1,4 +1,4 @@
-# Leftovers
+# Tidybara Apps
 
 Removes apps together with everything they keep outside their bundle: their
 containers, data in Application Support, caches, settings, logs, saved
@@ -7,7 +7,7 @@ removed left behind in your Library. Apps are shown by how long since you
 last opened them, so the ones you no longer use stand out.
 
 Written in pure Rust with [egui](https://github.com/emilk/egui), on the
-Cleaning Kits shared code: removal and protected places from `crates/sweep`,
+Tidybara shared code: removal and protected places from `crates/sweep`,
 the cleanup flow (the Cleanup bar, the review, Settings) from `crates/flows`,
 and the look from the UI kit in `crates/ui`.
 
@@ -24,7 +24,7 @@ cargo run --release -p leftovers -- /Applications/Some.app     # and show one ap
 
 ```sh
 cargo install cargo-bundle --locked   # once
-cargo bundle --release                # in apps/leftovers: "../../target/release/bundle/osx/Leftovers.app"
+cargo bundle --release                # in apps/leftovers: "../../target/release/bundle/osx/Tidybara Apps.app"
 ```
 
 ## What it finds

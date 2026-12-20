@@ -1,6 +1,6 @@
 ---
-name: Cleaning Kits
-description: The shared look of a family of native desktop cleaning apps (Rust + egui), Disk Sweep, Dev Sweep and Leftovers, in two themes, Daylight and Ember. Source of truth is crates/ui (`kit`).
+name: Tidybara
+description: The shared look of a family of native desktop cleaning apps (Rust + egui), Tidybara Disk, Tidybara Dev and Tidybara Apps, in two themes, Daylight and Ember. Source of truth is crates/ui (`kit`).
 colors:
   # Daylight (the default): kit::theme::themes::DAYLIGHT
   daylight-ground: "#d8ebf4"
@@ -156,9 +156,9 @@ components:
     height: "68px"
 ---
 
-# Design System: Cleaning Kits
+# Design System: Tidybara
 
-This file is the design system for every app in the Cleaning Kits family. It records what ships in the shared kit, `crates/ui` (package `cleaning-kits-ui`, imported by apps as `kit`), in the shared flows, `crates/flows` (`flows`), and in the three apps built on them, Disk Sweep, Dev Sweep and Leftovers. Tokens are Rust constants; the hex values above mirror `crates/ui/src/theme/themes.rs` and the code wins if they ever disagree. There is no CSS anywhere in this project.
+This file is the design system for every app in the Tidybara family. It records what ships in the shared kit, `crates/ui` (package `cleaning-kits-ui`, imported by apps as `kit`), in the shared flows, `crates/flows` (`flows`), and in the three apps built on them, Tidybara Disk, Tidybara Dev and Tidybara Apps. Tokens are Rust constants; the hex values above mirror `crates/ui/src/theme/themes.rs` and the code wins if they ever disagree. There is no CSS anywhere in this project.
 
 ## Overview
 
@@ -172,7 +172,7 @@ Both are working tools: 28px folder rows, 36px controls, 16px between panels, th
 
 **Key Characteristics:**
 - The folder panel is always on the left (folders to scan, or the scan's own folders), with a details strip under it; the map and its header take the right.
-- One color ramp per chart, never categories: Disk Sweep colors by size, Dev Sweep by how long a project has been untouched, Leftovers by how long an app has gone unopened. A legend with six named steps sits in the header.
+- One color ramp per chart, never categories: Tidybara Disk colors by size, Tidybara Dev by how long a project has been untouched, Tidybara Apps by how long an app has gone unopened. A legend with six named steps sits in the header.
 - Things in Cleanup carry a tick: a tick box in the folder panel, a tick badge and outline on the map.
 - One action color per theme: navy in Daylight, yellow in Ember. Danger (rose) is permanent delete only.
 - Display figures in the heaviest weight (800 Hanken, 700 Onest); everything else in four weights of the same face.
@@ -207,7 +207,7 @@ All values live on `kit::theme::Palette`; read them through `theme::palette(ctx)
 - Text on any ramp color uses `palette.ink_on(fill)`: white or ink, whichever has more contrast.
 
 ### Named Rules
-**The One Ramp Rule.** A chart has one meaning per color: size in Disk Sweep, age in Dev Sweep and Leftovers. No category colors (file types, ecosystems, top folders) and no "Color by" switch. The legend in the header names all six steps.
+**The One Ramp Rule.** A chart has one meaning per color: size in Tidybara Disk, age in Tidybara Dev and Tidybara Apps. No category colors (file types, ecosystems, top folders) and no "Color by" switch. The legend in the header names all six steps.
 
 **The Danger Is Not Data Rule.** `danger` never appears in a chart, a legend or a ramp, and never as a generic error fill.
 
@@ -234,7 +234,7 @@ Weights come from the variable axis through named families: `theme::regular` 400
 A fixed desktop frame: the top bar (56px, on the ground; on macOS the window buttons sit in it, content starts after them), the work area, and the Cleanup bar (68px, `CLEANUP_BAR_HEIGHT`) once there is a scan.
 
 The work area is two columns separated and inset by `PANEL_GAP` 16px:
-- **Left, the folder panel** (default 330px, resizable from 280–290px): on the welcome screen the folder browser (`flows::folders`) with Scan and Choose a Folder… at its foot; after a scan the scan's folders (Disk Sweep) or the projects (Dev Sweep), with the details strip under them. Leftovers has no welcome screen: its left panel is always the app list (Installed / Already removed, a search field, apps oldest first), with the details strip under it.
+- **Left, the folder panel** (default 330px, resizable from 280–290px): on the welcome screen the folder browser (`flows::folders`) with Scan and Choose a Folder… at its foot; after a scan the scan's folders (Tidybara Disk) or the projects (Tidybara Dev), with the details strip under them. Tidybara Apps has no welcome screen: its left panel is always the app list (Installed / Already removed, a search field, apps oldest first), with the details strip under it.
 - **Right:** the welcome screen (title, lede, place cards up to 800px, recent scans, a footer about dropping folders and protected folders), the scanning panel, or the results header (78px) over the map.
 
 Spacing from `theme::style`: item spacing 8×6px, button padding 16×8px, `CONTROL_HEIGHT` 36px. Folder rows are 28px, indented 16px per level. Dialogs inset 24px.
@@ -271,26 +271,26 @@ Where they live:
 A `sunk` well (Ember: `hover`) with the chosen option filled in the act color: "Map / Sunburst", "Oldest / Biggest".
 
 ### Folder panel rows
-28px rows, 8px inset, `r_control` corners; `selection` fill when selected, `hover` on hover. Anatomy: chevron, then a tick box (things that can go to Cleanup) or an icon (folders) or a size swatch (files), the name, and the size right-aligned. Dev Sweep projects add how long untouched ("11 mo") and an age swatch before the size. The tick box is checked when the item is in Cleanup, dashed when part of a project is. Dev Sweep's Tool caches tab groups its tools under section rows (uppercase bold 11, muted, with the section's size; click to fold): "Download and build caches", "Containers and simulators", "AI models". A row a tool clears with its own command shows a terminal icon before its size; a kept row shows a lock where the tick box would be, muted text and "kept", and can't be ticked.
+28px rows, 8px inset, `r_control` corners; `selection` fill when selected, `hover` on hover. Anatomy: chevron, then a tick box (things that can go to Cleanup) or an icon (folders) or a size swatch (files), the name, and the size right-aligned. Tidybara Dev projects add how long untouched ("11 mo") and an age swatch before the size. The tick box is checked when the item is in Cleanup, dashed when part of a project is. Tidybara Dev's Tool caches tab groups its tools under section rows (uppercase bold 11, muted, with the section's size; click to fold): "Download and build caches", "Containers and simulators", "AI models". A row a tool clears with its own command shows a terminal icon before its size; a kept row shows a lock where the tick box would be, muted text and "kept", and can't be ticked.
 
 ### Details strip
-Under the folder panel's list: the selected name and size (bold 16), one or two muted lines (why it is blocked, how it comes back, where it is), Reveal and Copy Path, then a full-width "Add to Cleanup" (Primary) or "Remove from Cleanup" (outline). With nothing selected it describes the scan itself. Dev Sweep says an AI model's "Comes back only by downloading it again (4.1 GB)" in `caution` semibold, and under a command item puts "CLEARED WITH DOCKER’S COMMAND" (bold 11, muted) over a 28px `sunk` box with a terminal icon and the command in mono 12. Tool items have no folder, so they show no Reveal or Copy Path; kept items have no Add button.
+Under the folder panel's list: the selected name and size (bold 16), one or two muted lines (why it is blocked, how it comes back, where it is), Reveal and Copy Path, then a full-width "Add to Cleanup" (Primary) or "Remove from Cleanup" (outline). With nothing selected it describes the scan itself. Tidybara Dev says an AI model's "Comes back only by downloading it again (4.1 GB)" in `caution` semibold, and under a command item puts "CLEARED WITH DOCKER’S COMMAND" (bold 11, muted) over a 28px `sunk` box with a terminal icon and the command in mono 12. Tool items have no folder, so they show no Reveal or Copy Path; kept items have no Add button.
 
 ### Results header
 The display total and its place, a meta line (files · free space, or folders in projects · share of the scan) with unreadable folders as an underlined link, and the ramp legend on the right when there is room (`LEGEND_HEIGHT` 44).
 
 ### Charts
-- **Map (both apps):** squarified tiles in their ramp color with name, size (heavy 20 on big tiles) and a caption. Disk Sweep frames folders two levels deep with a header line (name and size) and fills files and deeper folders. Dev Sweep shows projects, or with one open, its build folders; on its Tool caches tab, one tile per tool ("Gradle", "2 caches · 2 years ago"), or with one open, its caches. With no tool open, the Tool caches map is cut into one band per section, each under a 22px label (section name, size, "+ 1.2 GB kept"), sized by what it holds but never under 30px. What a tool keeps is a tile of its own beside the tool's: `sunk` fill with 4px diagonal `tm_stripe` hatching every 12px, a `border_strong` outline, a lock before its name and muted text ("Docker volumes", "Kept: holds your data").
-- **Dev Sweep header tabs:** two side-by-side cards replace the single total: "37.6 GB / in projects" and "32.1 GB / in tool caches" (size heavy 28, label semibold 13), 58px tall, 10px apart. The shown tab has the panel fill and a 2px ring (ink in Daylight, accent in Ember); the other a lighter fill, a 1px `border_strong` outline that darkens on hover, muted text and a › after its label, so it reads as pressable. A facts line sits under them. Both tabs feed the one Cleanup bar; cache chips read "Gradle caches".
-- **Shelves (Leftovers):** six columns, one per age step, each headed by its name and total. Each app is a block in its age color, as tall as the space it takes, stacked largest at the bottom; one scale serves every shelf, with a 28px floor so a small app stays readable. A shelf with no room folds its smallest apps into one "N more" block. Tall blocks show name, size (bold 18) and "X in Library"; short ones "Name · size".
-- **Ring (Leftovers, one app opened):** a donut of the app's pieces in its age color, sized by space, the app itself first from the top; pieces left out are drawn in `track`, with slices of 3% or more labeled outside. The middle holds the app's letter tile, total and name. Beside it, "What goes with X": every piece with a tick box (the app itself always goes), its folder, its size and a "Password" tag for items in /Library. While the app runs, a caution banner ("X is open … Quit it first") with a Quit button sits under both.
-- **Sunburst (Disk Sweep):** folders in `folder_ring` neutrals, files in size colors, names turned along their arcs, the total in the hole.
+- **Map (both apps):** squarified tiles in their ramp color with name, size (heavy 20 on big tiles) and a caption. Tidybara Disk frames folders two levels deep with a header line (name and size) and fills files and deeper folders. Tidybara Dev shows projects, or with one open, its build folders; on its Tool caches tab, one tile per tool ("Gradle", "2 caches · 2 years ago"), or with one open, its caches. With no tool open, the Tool caches map is cut into one band per section, each under a 22px label (section name, size, "+ 1.2 GB kept"), sized by what it holds but never under 30px. What a tool keeps is a tile of its own beside the tool's: `sunk` fill with 4px diagonal `tm_stripe` hatching every 12px, a `border_strong` outline, a lock before its name and muted text ("Docker volumes", "Kept: holds your data").
+- **Tidybara Dev header tabs:** two side-by-side cards replace the single total: "37.6 GB / in projects" and "32.1 GB / in tool caches" (size heavy 28, label semibold 13), 58px tall, 10px apart. The shown tab has the panel fill and a 2px ring (ink in Daylight, accent in Ember); the other a lighter fill, a 1px `border_strong` outline that darkens on hover, muted text and a › after its label, so it reads as pressable. A facts line sits under them. Both tabs feed the one Cleanup bar; cache chips read "Gradle caches".
+- **Shelves (Tidybara Apps):** six columns, one per age step, each headed by its name and total. Each app is a block in its age color, as tall as the space it takes, stacked largest at the bottom; one scale serves every shelf, with a 28px floor so a small app stays readable. A shelf with no room folds its smallest apps into one "N more" block. Tall blocks show name, size (bold 18) and "X in Library"; short ones "Name · size".
+- **Ring (Tidybara Apps, one app opened):** a donut of the app's pieces in its age color, sized by space, the app itself first from the top; pieces left out are drawn in `track`, with slices of 3% or more labeled outside. The middle holds the app's letter tile, total and name. Beside it, "What goes with X": every piece with a tick box (the app itself always goes), its folder, its size and a "Password" tag for items in /Library. While the app runs, a caution banner ("X is open … Quit it first") with a Quit button sits under both.
+- **Sunburst (Tidybara Disk):** folders in `folder_ring` neutrals, files in size colors, names turned along their arcs, the total in the hole.
 - **In Cleanup:** a `got` outline and a 16px tick badge in the corner.
 - **Selected:** a 3px ink ring with a hairline inside it.
 - Clicking a folder in the folder panel opens it in the map; Back and Forward walk that history; the breadcrumbs in the top bar name where the map is.
 
 ### Cleanup bar
-"Cleanup" (bold 16), then either the app's hint or the chips (each filled with its item's chart color: name, size, ×), then the count and total (heavy 26) and "Review & Move to Trash…" (Primary, 40px). No "free after" figure: moving to the Trash frees nothing until the Trash is emptied. When Cleanup holds an item a tool clears itself, Dev Sweep's button reads "Review & Clear…" and the review's "Clear" (or "Clear & Move to Trash" when files go too), and the review's heading says whose command runs and that it can't be undone.
+"Cleanup" (bold 16), then either the app's hint or the chips (each filled with its item's chart color: name, size, ×), then the count and total (heavy 26) and "Review & Move to Trash…" (Primary, 40px). No "free after" figure: moving to the Trash frees nothing until the Trash is emptied. When Cleanup holds an item a tool clears itself, Tidybara Dev's button reads "Review & Clear…" and the review's "Clear" (or "Clear & Move to Trash" when files go too), and the review's heading says whose command runs and that it can't be undone.
 
 ### Place cards
 76px panel cards: icon, name (semibold 16) and what it is, a usage bar in the size ramp with the free figure (disks) or a note ("306 GB at last scan"), and a Scan button.
@@ -299,7 +299,7 @@ The display total and its place, a meta line (files · free space, or folders in
 In the map's place: "Scanning <name>", the running total at heavy 96, a strip of size-ramp squares that steps while it works, files and folders counted so far, and Cancel.
 
 ### App icons
-Ember night, for every app: an 824px square with 185px corners on a 1024px canvas, filled with a night gradient (`#2b2235` to `#100b17`), the subject in the Ember magma ramp. Each icon shows one piece being swept: Disk Sweep's sunburst lifts its hottest outer slice out of the ring, Dev Sweep's branch yard lifts its top build off its track. Leftovers drops an app tile and its files into a bin (a violet bin, `#6e5f7c` to `#4d3f5c`, rim `#8a7a98`). The lifted piece is the ramp's hottest step (`#fbd65a`) with a soft glow, and its empty place is a dashed outline. `apps/*/assets/icons/icon.svg` is the source; PNG, ICNS and ICO are rendered from it. At 16 to 48 px (the 16 and 32 px ICNS entries, `32x32.png`, and the ICO's 16, 32 and 48) they use `icon-small.svg` instead: the same idea in fewer, bolder pieces, without the dashed outline or the glow, which blur at that size. The apps no longer draw the mark in code.
+Ember night, for every app: an 824px square with 185px corners on a 1024px canvas, filled with a night gradient (`#2b2235` to `#100b17`), the subject in the Ember magma ramp. Each icon shows one piece being swept: Tidybara Disk's sunburst lifts its hottest outer slice out of the ring, Tidybara Dev's branch yard lifts its top build off its track. Tidybara itself is an open room (a `#f7eff8` U) with one block still in it and one rising out of it. Tidybara Apps drops an app tile and its files into a bin (a violet bin, `#6e5f7c` to `#4d3f5c`, rim `#8a7a98`). The lifted piece is the ramp's hottest step (`#fbd65a`) with a soft glow, and its empty place is a dashed outline. `apps/*/assets/icons/icon.svg` is the source; PNG, ICNS and ICO are rendered from it. At 16 to 48 px (the 16 and 32 px ICNS entries, `32x32.png`, and the ICO's 16, 32 and 48) they use `icon-small.svg` instead: the same idea in fewer, bolder pieces, without the dashed outline or the glow, which blur at that size. The apps no longer draw the mark in code.
 
 ## Do's and Don'ts
 

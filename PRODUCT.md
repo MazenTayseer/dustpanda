@@ -14,7 +14,7 @@ Two groups, served by the same apps: everyday Mac users whose disk is filling up
 
 ## Product Purpose
 
-Cleaning Kits is a family of small, focused cleaning apps that share one scanner, one set of safety rules and one look. Disk Sweep (shipped) shows what takes up space on a disk or folder as a tree beside a treemap or sunburst. Planned: a dev junk cleaner, a duplicate finder, an app uninstaller, a caches and logs cleaner. Success is a user finding the large, forgotten items within a minute and freeing space without deleting anything they needed.
+Tidybara is a family of small, focused cleaning apps that share one scanner, one set of safety rules and one look. Tidybara Disk (shipped) shows what takes up space on a disk or folder as a tree beside a treemap or sunburst. Planned: a dev junk cleaner, a duplicate finder, an app uninstaller, a caches and logs cleaner. Success is a user finding the large, forgotten items within a minute and freeing space without deleting anything they needed.
 
 ## Positioning
 
@@ -36,7 +36,7 @@ Free, open source and written from scratch. Fast native scanning with sizes that
 
 ## Brand Commitments
 
-- Family name: Cleaning Kits. First app: Disk Sweep.
+- Family name: Tidybara. First app: Tidybara Disk.
 - Nothing visual is fixed: colors, type, icon and light/dark handling are all open (decided 2026-12-11).
 - Voice: plain, friendly, exact. Finder vocabulary ("Move to Trash", "on disk").
 

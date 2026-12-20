@@ -1,5 +1,5 @@
 //! One app's screen as a window holds it: the standalone app's own window, or the
-//! Cleaning Kits hub, which holds Disk Sweep's, Dev Sweep's and Leftovers' screens and
+//! Tidybara hub, which holds Tidybara Disk's, Tidybara Dev's and Tidybara Apps' screens and
 //! gathers what is picked in all of them into one Cleanup basket.
 
 use crate::{Collector, Event, Marks};
@@ -49,7 +49,7 @@ pub trait Screen {
 }
 
 /// One frame of a standalone app's window holding `screen` alone: the top bar (with the
-/// window buttons), what sits under it (`under_top_bar`: Disk Sweep's notices), the
+/// window buttons), what sits under it (`under_top_bar`: Tidybara Disk's notices), the
 /// screen's own cleanup bar, and its content as rounded panels.
 pub fn standalone<S: Screen>(
     ui: &mut Ui,

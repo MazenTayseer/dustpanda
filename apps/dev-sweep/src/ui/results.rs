@@ -87,7 +87,7 @@ pub fn header(
             "None found in your home folder".to_string()
         }
         (Tab::Caches, None) if side.kept > 0 => format!(
-            "{} from {} · + {} kept, which Dev Sweep doesn’t clear",
+            "{} from {} · + {} kept, which Tidybara Dev doesn’t clear",
             format::plural(side.findings.len() as u64, "item"),
             format::plural(side.groups.len() as u64, "tool"),
             format::bytes(side.kept),
@@ -135,7 +135,7 @@ pub fn header(
             .interact(link_rect, ui.scope_id().with("unreadable"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(if full_disk_access == Some(false) {
-                "macOS keeps some folders out of the scan until Dev Sweep has Full Disk Access"
+                "macOS keeps some folders out of the scan until Tidybara Dev has Full Disk Access"
             } else {
                 "Some folders could not be read"
             });
@@ -248,12 +248,12 @@ pub fn nothing(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
         Tab::Projects => (
             "Nothing to clear",
             format!(
-                "Dev Sweep found no build folders in {name}. They show up here after you install packages or build a project."
+                "Tidybara Dev found no build folders in {name}. They show up here after you install packages or build a project."
             ),
         ),
         Tab::Caches => (
             "No tool caches",
-            "Dev Sweep looked in your home folder for the caches of Xcode, Gradle, npm, Yarn, Cargo, pip, Homebrew, CocoaPods and Go, and found none.".to_string(),
+            "Tidybara Dev looked in your home folder for the caches of Xcode, Gradle, npm, Yarn, Cargo, pip, Homebrew, CocoaPods and Go, and found none.".to_string(),
         ),
     };
     ui.vertical_centered(|ui| {
@@ -325,7 +325,7 @@ pub fn selection_bar(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
                             .into(),
                     ),
                     (Some(tool), _) => lines.push(format!(
-                        "What {tool} keeps. Each row says how it comes back; what is locked holds your data, and Dev Sweep leaves it alone."
+                        "What {tool} keeps. Each row says how it comes back; what is locked holds your data, and Tidybara Dev leaves it alone."
                     )),
                     (None, _) => {}
                 }

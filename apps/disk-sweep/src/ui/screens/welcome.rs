@@ -89,7 +89,7 @@ pub fn show(
                 ui.label(RichText::new("See what’s using your space").font(theme::heavy(36.0)));
                 ui.set_max_width(width.min(TEXT_WIDTH));
                 ui.label(
-                    RichText::new("Pick a disk or folder. Disk Sweep only reads while it scans; nothing changes until you choose to move something to the Trash.")
+                    RichText::new("Pick a disk or folder. Tidybara Disk only reads while it scans; nothing changes until you choose to move something to the Trash.")
                         .font(theme::regular(15.0))
                         .color(p.text_muted),
                 );

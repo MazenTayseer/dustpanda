@@ -1,4 +1,4 @@
-//! The standalone window around Disk Sweep's screen: the window buttons, the top bar,
+//! The standalone window around Tidybara Disk's screen: the window buttons, the top bar,
 //! the cleanup bar, and what is saved between launches.
 
 use crate::ui::RecentScan;

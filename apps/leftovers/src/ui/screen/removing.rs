@@ -61,7 +61,7 @@ impl Screen {
             let paths: Vec<PathBuf> = admin.iter().map(|(_, _, p, _)| p.clone()).collect();
             let result = match &self.places {
                 Some(places) => (self.remove_as_admin.0)(&paths, how, places),
-                None => Err("Leftovers doesn't know where your Library is.".into()),
+                None => Err("Tidybara Apps doesn't know where your Library is.".into()),
             };
             // Trust the disk, not the script: only what is gone counts as removed.
             let mut kept: HashSet<NodeId> = HashSet::new();

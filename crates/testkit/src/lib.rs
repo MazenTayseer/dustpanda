@@ -7,7 +7,18 @@ use std::path::Path;
 
 /// A temporary folder named after `app` and the running test (not a random name), so a
 /// test's screenshots come out the same on every run.
+///
+/// Fixed names would let two test runs at once (two terminals, an editor and a terminal)
+/// delete each other's folders, so the first call takes a lock that a second run waits on
+/// until the first one ends.
 pub fn temp_dir(app: &str) -> tempfile::TempDir {
+    static LOCK: std::sync::OnceLock<std::fs::File> = std::sync::OnceLock::new();
+    LOCK.get_or_init(|| {
+        let file = std::fs::File::create(std::env::temp_dir().join("ck-tests.lock"))
+            .expect("create the test lock");
+        file.lock().expect("wait for the other test run");
+        file
+    });
     thread_local!(static MADE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
     let n = MADE.with(|made| made.replace(made.get() + 1));
     let thread = std::thread::current();

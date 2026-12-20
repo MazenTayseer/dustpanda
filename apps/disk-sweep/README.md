@@ -1,4 +1,4 @@
-# Disk Sweep
+# Tidybara Disk
 
 A fast disk usage analyzer: scan a folder or a whole disk and see what takes up
 space, as a folder tree next to a map or a sunburst colored by size. Gather what
@@ -22,11 +22,11 @@ cargo run --release
 
 ```sh
 cargo install cargo-bundle --locked   # once (--locked: newer Rust can't build its latest deps)
-cargo bundle --release                # macOS: "../../target/release/bundle/osx/Disk Sweep.app"
-                                      #   and "../../target/release/bundle/dmg/Disk Sweep.dmg"
+cargo bundle --release                # macOS: "../../target/release/bundle/osx/Tidybara Disk.app"
+                                      #   and "../../target/release/bundle/dmg/Tidybara Disk.dmg"
 ```
 
-Drag `Disk Sweep.app` into your Applications folder. Apps built on your own Mac
+Drag `Tidybara Disk.app` into your Applications folder. Apps built on your own Mac
 open normally. To give the app to other people without macOS warnings, it must
 be signed and notarized with an Apple Developer account.
 
@@ -70,16 +70,16 @@ operating system needs). App data in `~/Library` and hidden settings folders in
 your home folder get a warning instead.
 
 If an item can't go to the Trash (some external and network drives have none),
-nothing is removed: Disk Sweep asks first whether to delete it permanently instead.
+nothing is removed: Tidybara Disk asks first whether to delete it permanently instead.
 
 ## Themes and colors
 
-Disk Sweep starts in Daylight (light). Settings (the gear at the top right, or
+Tidybara Disk starts in Daylight (light). Settings (the gear at the top right, or
 ⌘,) switches to Ember (dark). The map and the sunburst color files by size, in
 six steps named in the legend above the map: warmer means bigger in Daylight,
 hotter in Ember. The look, fonts (Hanken Grotesk for Daylight and Onest for
 Ember, both under the SIL Open Font License) and controls come from the shared
-Cleaning Kits UI kit in `crates/ui`.
+Tidybara UI kit in `crates/ui`.
 
 ## Keyboard
 
@@ -96,11 +96,11 @@ Cleaning Kits UI kit in `crates/ui`.
 macOS hides some folders (Mail, Messages, Safari, other apps' data) unless an
 app has Full Disk Access. Step-by-step help is one click away: the link under
 "Choose a Folder…" on the first screen, "How to Allow Access" in Settings, or the
-banner Disk Sweep shows when a scan hits these folders. With `cargo run` the app runs from Terminal, so the
+banner Tidybara Disk shows when a scan hits these folders. With `cargo run` the app runs from Terminal, so the
 permission must be given to **Terminal** (or iTerm / VS Code, whichever you
-use); the installed app needs its own permission for **Disk Sweep**.
+use); the installed app needs its own permission for **Tidybara Disk**.
 
-Disk Sweep checks whether it has the permission (by trying to read macOS's own
+Tidybara Disk checks whether it has the permission (by trying to read macOS's own
 privacy database). Once it does, the banner no longer appears: the few folders
 still unreadable, mostly when scanning the whole disk, are locked by macOS for
 every app, and no setting can open them. They are still listed under
@@ -124,7 +124,7 @@ assets/                app icons (icon.svg is the source, icon-small.svg for 16 
 ```
 
 Scanning, the scan result, removal, protected places, disks and the treemap and
-sunburst layouts are shared by every Cleaning Kits app and live in
+sunburst layouts are shared by every Tidybara app and live in
 `crates/sweep` (with their tests and the command-line scanner example); the
 look comes from the shared UI kit in `crates/ui`, and the cleanup flow (the
 Cleanup bar, the review, Settings and the Full Disk Access help) from

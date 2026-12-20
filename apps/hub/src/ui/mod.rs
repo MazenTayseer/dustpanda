@@ -13,7 +13,7 @@ use kit::theme;
 
 /// Opens the main window and runs until it is closed.
 pub fn run() -> eframe::Result {
-    let mut viewport = kit::frame::viewport("Cleaning Kits", [1300.0, 800.0], [1000.0, 600.0]);
+    let mut viewport = kit::frame::viewport("Tidybara", [1300.0, 800.0], [1000.0, 600.0]);
     if let Ok(icon) =
         eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icons/icon.png"))
     {
@@ -24,7 +24,7 @@ pub fn run() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Cleaning Kits",
+        "Tidybara",
         options,
         Box::new(|cc| {
             theme::install(&cc.egui_ctx);

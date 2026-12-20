@@ -82,3 +82,35 @@ fn delete_path(path: &Path) -> std::io::Result<()> {
         fs::remove_file(path)
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::scan::scanner::ScannedEntry;
+
+    /// Removal itself checks protected places, not only the UI. The paths here can't
+    /// exist, so if the check ever broke, the test fails on "no longer exists" instead
+    /// of deleting anything.
+    #[test]
+    fn protected_places_are_refused_before_anything_is_touched() {
+        for root in ["/System", "/usr/bin", "/private/etc"] {
+            let mut tree = Tree::from_scan(
+                PathBuf::from(root),
+                ScannedEntry::dir(
+                    root,
+                    vec![ScannedEntry::dir("tidybara-test-never-exists", vec![])],
+                ),
+            );
+            let id = tree.node(Tree::ROOT).children[0];
+            for how in [Removal::Delete, Removal::Trash] {
+                let error = remove_node(&mut tree, id, how).unwrap_err();
+                assert!(
+                    error.message.contains("can't be removed") && !error.trash_failed,
+                    "{root}: {}",
+                    error.message
+                );
+                assert!(tree.contains(id));
+            }
+        }
+    }
+}

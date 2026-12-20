@@ -1,7 +1,7 @@
 //! The egui interface.
 //!
-//! - `screen`       Dev Sweep's screen: its state, its layout and what each action does
-//!   (shared with the Cleaning Kits hub)
+//! - `screen`       Tidybara Dev's screen: its state, its layout and what each action does
+//!   (shared with the Tidybara hub)
 //! - `app`          the standalone window around the screen: top bar, cleanup bar, saving
 //! - `welcome`      the first screen: the folder panel, places to look in, recent scans
 //! - `results`      the header over the map, the details strip, "nothing to clear"
@@ -28,8 +28,12 @@ use std::path::{Path, PathBuf};
 /// Opens the main window and runs until it is closed. A folder given on the command line
 /// (`devsweep ~/Projects`) is scanned right away.
 pub fn run() -> eframe::Result {
-    let folder = std::env::args_os().nth(1).map(PathBuf::from);
-    let mut viewport = kit::frame::viewport("Dev Sweep", [1100.0, 720.0], [900.0, 560.0]);
+    let folder = std::env::args_os()
+        .nth(1)
+        .map(PathBuf::from)
+        // Absolute and with symlinks and `..` resolved, so protected places match it.
+        .map(|p| std::fs::canonicalize(&p).unwrap_or(p));
+    let mut viewport = kit::frame::viewport("Tidybara Dev", [1100.0, 720.0], [900.0, 560.0]);
     if let Ok(icon) =
         eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icons/icon.png"))
     {
@@ -40,7 +44,7 @@ pub fn run() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Dev Sweep",
+        "Tidybara Dev",
         options,
         Box::new(|cc| {
             theme::install(&cc.egui_ctx);

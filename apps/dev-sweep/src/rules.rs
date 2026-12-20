@@ -226,7 +226,7 @@ const fn models(tool: &'static str, path: &'static str, rows: Rows) -> Cache {
 /// How an AI model comes back.
 pub const DOWNLOAD_AGAIN: &str = "Comes back only by downloading it again";
 
-/// The tool caches Dev Sweep knows, each safe to clear: the tool downloads or rebuilds
+/// The tool caches Tidybara Dev knows, each safe to clear: the tool downloads or rebuilds
 /// what it needs again. Left out on purpose: Maven's repository (it can hold artifacts
 /// only built here), pnpm's store (projects link into it), Xcode's Archives (your own
 /// builds), and Go's module cache (its files are read-only).
@@ -343,7 +343,7 @@ pub struct Finding {
     pub project: NodeId,
     pub kind: Kind,
     pub size: u64,
-    /// Dev Sweep doesn't clear it (Docker's volumes, simulators in use): shown and
+    /// Tidybara Dev doesn't clear it (Docker's volumes, simulators in use): shown and
     /// counted apart, never ticked.
     pub kept: bool,
 }
@@ -661,5 +661,33 @@ pub(crate) mod tests {
         assert_eq!(hub_repo_name("version.txt"), None);
         assert_eq!(hub_repo_name("other--a--b"), None);
         assert_eq!(hub_repo_name("models--"), None);
+    }
+
+    /// Build-folder names on their own are not junk: the project's own file must sit
+    /// beside them, and nothing inside a match is reported again.
+    #[test]
+    fn folders_without_their_project_file_are_not_junk() {
+        let (_home, tree) = scanned_home(&[
+            ("mine/target/notes.txt", 10),
+            ("mine/build/report.pdf", 10),
+            ("mine/.venv/data", 10),
+            ("mine/node_modules/a.js", 10),
+            ("dirmarker/Cargo.toml/inside", 10),
+            ("dirmarker/target/x", 10),
+            ("app/package.json", 10),
+            ("app/node_modules/dep/package.json", 10),
+            ("app/node_modules/dep/node_modules/x.js", 10),
+        ]);
+        let found: Vec<String> = find_junk(&tree, &[])
+            .iter()
+            .map(|f| {
+                tree.path(f.id)
+                    .strip_prefix(tree.path(Tree::ROOT))
+                    .unwrap()
+                    .display()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(found, ["app/node_modules"]);
     }
 }

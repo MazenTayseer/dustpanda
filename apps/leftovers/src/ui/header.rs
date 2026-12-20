@@ -143,7 +143,7 @@ pub fn header(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
         let response = ui
             .interact(link_rect, ui.scope_id().with("blocked"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text("macOS keeps some places out until Leftovers has Full Disk Access");
+            .on_hover_text("macOS keeps some places out until Tidybara Apps has Full Disk Access");
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &text));
         if response.clicked() {
             actions.push(Action::ShowFullDiskAccess);
@@ -198,7 +198,7 @@ pub fn nothing(ui: &mut Ui, shown: &Shown) {
         ),
         (false, Tab::Installed) => (
             "No apps found".to_string(),
-            "Leftovers looked in /Applications and in the Applications folder of your home folder.".to_string(),
+            "Tidybara Apps looked in /Applications and in the Applications folder of your home folder.".to_string(),
         ),
     };
     ui.vertical_centered(|ui| {
