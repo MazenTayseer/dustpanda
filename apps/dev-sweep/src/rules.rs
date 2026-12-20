@@ -469,6 +469,8 @@ pub fn cache_row_name(tree: &Tree, finding: &Finding) -> String {
 /// folder, or inside one of the folders in `skip` (the tool caches), is reported.
 pub fn find_junk(tree: &Tree, skip: &[NodeId]) -> Vec<Finding> {
     let mut found = Vec::new();
+    // Looked up for every folder: a set, so many tool caches don't slow the walk down.
+    let skip: std::collections::HashSet<NodeId> = skip.iter().copied().collect();
     // A to-do list instead of recursion, because folders can be nested very deeply.
     let mut todo = vec![Tree::ROOT];
     while let Some(id) = todo.pop() {
@@ -690,4 +692,21 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(found, ["app/node_modules"]);
     }
+
+    /// What is skipped (looked up in a set) is not searched; the rest still is.
+    #[test]
+    fn skipped_folders_are_not_searched() {
+        let (_home, tree) = scanned_home(&[
+            ("app/package.json", 10),
+            ("app/node_modules/a.js", 10),
+            ("tool/cache/package.json", 10),
+            ("tool/cache/node_modules/b.js", 10),
+        ]);
+        let cache = tree.find(&tree.path(Tree::ROOT).join("tool/cache")).unwrap();
+        let found: Vec<NodeId> = find_junk(&tree, &[cache]).iter().map(|f| f.id).collect();
+        let app = tree.find(&tree.path(Tree::ROOT).join("app/node_modules")).unwrap();
+        assert_eq!(found, [app]);
+        assert_eq!(find_junk(&tree, &[]).len(), 2);
+    }
+
 }

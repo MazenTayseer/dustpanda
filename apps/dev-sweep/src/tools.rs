@@ -89,7 +89,7 @@ const fn kind(
 pub static DOCKER_IMAGES: Cache = kind(
     "Docker",
     "Images not in use",
-    "Downloaded again by the next docker pull or build",
+    "Every image no container uses, tagged or not, goes. Downloaded again by the next docker pull or build",
     Section::Containers,
     false,
 );
@@ -103,7 +103,7 @@ pub static DOCKER_BUILD_CACHE: Cache = kind(
 pub static DOCKER_CONTAINERS: Cache = kind(
     "Docker",
     "Stopped containers",
-    "Not coming back: what changed inside them is lost; their images stay",
+    "Every stopped container goes, and it is not coming back: what changed inside them is lost; their images stay",
     Section::Containers,
     false,
 );
@@ -734,6 +734,14 @@ mod tests {
         );
         assert_eq!(row("Build cache").size, 6_900_000_000);
         assert_eq!(row("Stopped containers").size, 1_700_000_000);
+        // The prune commands take all of them, not only the oldest: the rows say so.
+        assert!(images.kind.regenerate.starts_with("Every image no container uses"));
+        assert!(
+            row("Stopped containers")
+                .kind
+                .regenerate
+                .starts_with("Every stopped container goes")
+        );
         // Volumes count all their size and are kept: they hold your data.
         let volumes = row("Volumes");
         assert_eq!(volumes.size, 8_300_000_000);
