@@ -117,8 +117,7 @@ impl Screen {
                 steps.step();
             }
             if !done.admin.is_empty() {
-                if let Err(err) = remove_with_password(&done.admin, how, places, remove_as_admin)
-                {
+                if let Err(err) = remove_with_password(&done.admin, how, places, remove_as_admin) {
                     done.failures.push(err);
                 } else if done.admin.iter().any(|p| p.symlink_metadata().is_ok()) {
                     done.failures

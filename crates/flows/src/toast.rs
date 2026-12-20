@@ -109,7 +109,13 @@ mod tests {
             removal_message(Removal::Trash, 2, 12),
             "Moving to the Trash · 3 of 12"
         );
-        assert_eq!(removal_message(Removal::Delete, 12, 12), "Deleting · 12 of 12");
-        assert_eq!(removal_message(Removal::Trash, 0, 1), "Moving to the Trash…");
+        assert_eq!(
+            removal_message(Removal::Delete, 12, 12),
+            "Deleting · 12 of 12"
+        );
+        assert_eq!(
+            removal_message(Removal::Trash, 0, 1),
+            "Moving to the Trash…"
+        );
     }
 }

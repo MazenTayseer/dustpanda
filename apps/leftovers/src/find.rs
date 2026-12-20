@@ -345,12 +345,9 @@ pub fn read_app(path: &Path) -> Option<App> {
     };
     let name = path.file_stem()?.to_string_lossy().into_owned();
     let mut aliases: Vec<String> = Vec::new();
-    for alias in [
-        text("CFBundleDisplayName"),
-        text("CFBundleName"),
-    ]
-    .into_iter()
-    .flatten()
+    for alias in [text("CFBundleDisplayName"), text("CFBundleName")]
+        .into_iter()
+        .flatten()
     {
         let new = !alias.eq_ignore_ascii_case(&name)
             && !aliases.iter().any(|a| a.eq_ignore_ascii_case(&alias));
@@ -756,7 +753,9 @@ mod tests {
         put(&places, Domain::User, "Caches", "Electron");
         let found = leftovers_of(&places, &app, &none());
         assert!(
-            found.iter().all(|l| l.path.file_name().unwrap() != "Electron"),
+            found
+                .iter()
+                .all(|l| l.path.file_name().unwrap() != "Electron"),
             "{found:?}"
         );
         assert_eq!(claim("Electron", Kind::AppSupport, &app, &none()), None);

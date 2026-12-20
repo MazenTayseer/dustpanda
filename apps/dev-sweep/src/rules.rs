@@ -702,11 +702,14 @@ pub(crate) mod tests {
             ("tool/cache/package.json", 10),
             ("tool/cache/node_modules/b.js", 10),
         ]);
-        let cache = tree.find(&tree.path(Tree::ROOT).join("tool/cache")).unwrap();
+        let cache = tree
+            .find(&tree.path(Tree::ROOT).join("tool/cache"))
+            .unwrap();
         let found: Vec<NodeId> = find_junk(&tree, &[cache]).iter().map(|f| f.id).collect();
-        let app = tree.find(&tree.path(Tree::ROOT).join("app/node_modules")).unwrap();
+        let app = tree
+            .find(&tree.path(Tree::ROOT).join("app/node_modules"))
+            .unwrap();
         assert_eq!(found, [app]);
         assert_eq!(find_junk(&tree, &[]).len(), 2);
     }
-
 }

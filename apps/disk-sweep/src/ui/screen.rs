@@ -355,7 +355,11 @@ impl Screen {
         let how = removed.how;
         // Never delete for good without asking: offer it in its own question.
         if let (Some(reason), Some(tree)) = (removed.trash_error, self.session.tree()) {
-            self.review = Some(Review::after_trash_failed(tree, &removed.untrashable, reason));
+            self.review = Some(Review::after_trash_failed(
+                tree,
+                &removed.untrashable,
+                reason,
+            ));
         }
         if !removed.gone.is_empty() {
             self.collector.remove(&removed.gone);
@@ -448,9 +452,11 @@ impl flows::Screen for Screen {
         });
         let trash_key =
             ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Backspace));
-        if let Some(id) = self.view.selected.filter(|&id| {
-            (trash_key || delete_key) && id != Tree::ROOT && !self.busy()
-        }) {
+        if let Some(id) = self
+            .view
+            .selected
+            .filter(|&id| (trash_key || delete_key) && id != Tree::ROOT && !self.busy())
+        {
             self.review = self
                 .session
                 .tree()

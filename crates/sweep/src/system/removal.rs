@@ -59,9 +59,8 @@ pub fn remove_path(path: &Path, how: Removal) -> Result<(), RemoveError> {
             message: format!("Could not move {} to the Trash: {e}", path.display()),
             trash_failed: true,
         }),
-        Removal::Delete => delete_path(path).map_err(|e| {
-            RemoveError::refused(format!("Could not delete {}: {e}", path.display()))
-        }),
+        Removal::Delete => delete_path(path)
+            .map_err(|e| RemoveError::refused(format!("Could not delete {}: {e}", path.display()))),
     }
 }
 
@@ -228,5 +227,4 @@ mod tests {
             std::thread::yield_now();
         }
     }
-
 }

@@ -168,7 +168,10 @@ fn act(harness: &mut Harness<'_, App>, action: Action) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while harness.state().screen.removing.is_some() {
         harness.step();
-        assert!(std::time::Instant::now() < deadline, "removal did not finish");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "removal did not finish"
+        );
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     harness.run_steps(3);
@@ -529,9 +532,15 @@ fn the_password_step_waits_beside_the_window() {
         .screen
         .apply(&ctx, Action::Remove(vec![docker], Removal::Trash));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    while harness.query_by_label("Waiting for your password…").is_none() {
+    while harness
+        .query_by_label("Waiting for your password…")
+        .is_none()
+    {
         harness.step();
-        assert!(std::time::Instant::now() < deadline, "no password step shown");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no password step shown"
+        );
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     assert!(flows::Screen::busy(&harness.state().screen));

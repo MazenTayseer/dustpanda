@@ -343,7 +343,12 @@ mod tests {
             dir.path(),
             &dir.path().join("old.zip"),
         ] {
-            assert_eq!(check_with(path, &context), check_here(path), "{}", path.display());
+            assert_eq!(
+                check_with(path, &context),
+                check_here(path),
+                "{}",
+                path.display()
+            );
         }
         // A disk named in the context is blocked, whatever is mounted here.
         let context = Context {
@@ -359,5 +364,4 @@ mod tests {
             Protection::Blocked(_)
         ));
     }
-
 }

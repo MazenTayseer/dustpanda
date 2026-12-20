@@ -735,7 +735,12 @@ mod tests {
         assert_eq!(row("Build cache").size, 6_900_000_000);
         assert_eq!(row("Stopped containers").size, 1_700_000_000);
         // The prune commands take all of them, not only the oldest: the rows say so.
-        assert!(images.kind.regenerate.starts_with("Every image no container uses"));
+        assert!(
+            images
+                .kind
+                .regenerate
+                .starts_with("Every image no container uses")
+        );
         assert!(
             row("Stopped containers")
                 .kind

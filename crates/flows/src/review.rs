@@ -46,11 +46,7 @@ pub struct Review {
 impl Review {
     /// `delete` opens straight at the "Delete permanently?" question.
     pub fn new(tree: &Tree, ids: &[NodeId], from_collector: bool, delete: bool) -> Self {
-        Review::of_rows(
-            rows(0, tree, ids, &Context::here()),
-            from_collector,
-            delete,
-        )
+        Review::of_rows(rows(0, tree, ids, &Context::here()), from_collector, delete)
     }
 
     /// Reviews everything picked in several apps (the hub's basket): one part per entry of

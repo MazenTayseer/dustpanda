@@ -810,7 +810,11 @@ impl Screen {
     fn finish_removal(&mut self, removed: Removed) {
         // Never delete for good without asking: offer it in its own question.
         if let (Some(reason), Some(tree)) = (removed.trash_error, self.session.tree()) {
-            self.review = Some(Review::after_trash_failed(tree, &removed.untrashable, reason));
+            self.review = Some(Review::after_trash_failed(
+                tree,
+                &removed.untrashable,
+                reason,
+            ));
         }
         if let Some(tree) = self.session.tree() {
             self.collector.prune(tree);

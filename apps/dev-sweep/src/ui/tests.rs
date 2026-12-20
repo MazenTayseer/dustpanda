@@ -664,7 +664,15 @@ fn build_folders_are_removed_beside_the_window() {
     }
     harness.run_steps(3);
     assert!(!path.exists());
-    assert!(!harness.state().screen.session.tree().unwrap().contains(target));
+    assert!(
+        !harness
+            .state()
+            .screen
+            .session
+            .tree()
+            .unwrap()
+            .contains(target)
+    );
     harness.get_by_label_contains("Deleted 1 folder");
     drop(scanned);
 }
