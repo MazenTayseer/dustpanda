@@ -118,7 +118,9 @@ end run";
 /// folder). Just before removing it, the script checks again that the item's folder still
 /// resolves to that real folder and the item is not a symlink, so nothing swapped in
 /// while the password was being asked for is removed as root. It stops at the first
-/// item that changed (exit 3) or failed.
+/// item that changed (exit 3) or failed. What goes to the Trash is then given to the
+/// Trash's owner (you), so it can be dragged back and emptying the Trash needs no
+/// password.
 pub fn admin_shell(how: Removal) -> &'static str {
     match how {
         Removal::Delete => {
@@ -140,6 +142,8 @@ got="$(cd -P -- "$(/usr/bin/dirname -- "$p")" && pwd -P)" || exit 3
 got="$(cd -P -- "$(/usr/bin/dirname -- "$spot")" && pwd -P)" || exit 3
 [ "$got" = "$trash" ] || exit 3
 /bin/mv -n -- "$p" "$spot" || exit 1
+owner="$(/usr/bin/stat -f '%u:%g' -- "$trash")" || exit 1
+/usr/sbin/chown -R -P "$owner" "$spot" || exit 1
 done"#
         }
     }
@@ -343,6 +347,8 @@ mod tests {
         assert!(ADMIN_SCRIPT.contains("with administrator privileges"));
         assert!(admin_shell(Removal::Delete).contains("/bin/rm -rf -- \"$p\""));
         assert!(admin_shell(Removal::Trash).contains("/bin/mv -n -- \"$p\" \"$spot\""));
+        // In the Trash it is the Trash owner's, not root's, and symlinks inside are not followed.
+        assert!(admin_shell(Removal::Trash).contains("/usr/sbin/chown -R -P \"$owner\" \"$spot\""));
     }
 
     /// Runs the administrator's shell script as the current user, the way the
@@ -414,6 +420,10 @@ mod tests {
         std::fs::remove_file(&spot).unwrap();
         assert_eq!(run_admin_shell(Removal::Trash, &args), Some(0));
         assert!(!item.exists() && spot.exists());
+        // It belongs to whoever owns the Trash.
+        use std::os::unix::fs::MetadataExt;
+        let (moved, trash) = (spot.metadata().unwrap(), trash.metadata().unwrap());
+        assert_eq!((moved.uid(), moved.gid()), (trash.uid(), trash.gid()));
     }
 
     #[test]
