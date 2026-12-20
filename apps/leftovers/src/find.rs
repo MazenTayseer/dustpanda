@@ -187,7 +187,9 @@ pub struct App {
     pub name: String,
     /// Its bundle id ("com.docker.docker"), when its Info.plist has one.
     pub bundle_id: Option<String>,
-    /// Other names its files may use: its bundle name and executable ("Docker Desktop").
+    /// Other names its files may use: its display and bundle names ("Docker Desktop").
+    /// Never its executable's name, which is often a shared one ("Electron", "Python")
+    /// that would claim folders other apps use too.
     pub aliases: Vec<String>,
     /// The `.app` bundle.
     pub path: PathBuf,
@@ -346,7 +348,6 @@ pub fn read_app(path: &Path) -> Option<App> {
     for alias in [
         text("CFBundleDisplayName"),
         text("CFBundleName"),
-        text("CFBundleExecutable"),
     ]
     .into_iter()
     .flatten()
@@ -735,8 +736,30 @@ mod tests {
         let app = read_app(&path).unwrap();
         assert_eq!(app.name, "Docker");
         assert_eq!(app.bundle_id.as_deref(), Some("com.docker.docker"));
-        assert_eq!(app.aliases, vec!["com.docker.backend".to_string()]);
+        // The executable's name is not one of its names.
+        assert!(app.aliases.is_empty(), "{:?}", app.aliases);
         assert_eq!(app.path, path);
+    }
+
+    /// An app built on a shared runtime is not given the runtime's folders.
+    #[test]
+    fn an_executable_named_after_a_runtime_claims_nothing() {
+        let (_dir, places) = computer();
+        let path = install(
+            &places.root.join("Applications"),
+            "Notely",
+            "com.example.notely",
+            "Electron",
+        );
+        let app = read_app(&path).unwrap();
+        put(&places, Domain::User, "Application Support", "Electron");
+        put(&places, Domain::User, "Caches", "Electron");
+        let found = leftovers_of(&places, &app, &none());
+        assert!(
+            found.iter().all(|l| l.path.file_name().unwrap() != "Electron"),
+            "{found:?}"
+        );
+        assert_eq!(claim("Electron", Kind::AppSupport, &app, &none()), None);
     }
 
     #[test]
