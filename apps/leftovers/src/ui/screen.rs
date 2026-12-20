@@ -397,6 +397,8 @@ pub struct Screen {
     pub(super) made_up: bool,
     /// Removes what needs the password (tests swap it for one that asks no one).
     pub(super) remove_as_admin: AdminRemoval,
+    /// Apps being removed, on another thread.
+    pub(super) removing: Option<removing::Removing>,
 }
 
 /// The apps as the views read them (`Shown`), or None until the first search is done.
@@ -500,7 +502,8 @@ impl Screen {
     pub(super) fn apply(&mut self, ctx: &egui::Context, action: Action) {
         match action {
             Action::Refresh => {
-                if self.search.is_none() {
+                // Not while removing: a new search would give the pieces new ids.
+                if self.search.is_none() && self.removing.is_none() {
                     self.refresh();
                 }
             }
@@ -842,6 +845,10 @@ impl flows::Screen for Screen {
             self.take_search();
             ctx.request_repaint_after(Duration::from_millis(100));
         }
+        if self.removing.is_some() {
+            self.finish_removing();
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
         if focused && !self.was_focused && !self.made_up {
             self.full_disk_access = platform::full_disk_access();
@@ -897,7 +904,7 @@ impl flows::Screen for Screen {
         toolbar(
             ui,
             shown.as_ref(),
-            self.search.is_some(),
+            flows::Screen::busy(self),
             &self.disk_name,
             surface == Surface::Panels,
             &mut actions,
@@ -911,7 +918,7 @@ impl flows::Screen for Screen {
     }
 
     fn busy(&self) -> bool {
-        self.search.is_some()
+        self.search.is_some() || self.removing.is_some()
     }
 
     /// The cleanup bar's contents: the gathered apps and the button that reviews them.
@@ -930,7 +937,7 @@ impl flows::Screen for Screen {
                 &shown.inventory.tree,
                 &shown,
                 &self.collector,
-                self.search.is_some(),
+                flows::Screen::busy(self),
                 &mut events,
             );
         }
@@ -1030,11 +1037,11 @@ impl flows::Screen for Screen {
             }
             actions.extend(events.into_iter().map(Action::from));
         }
-        flows::toast(
-            ctx,
-            egui::Id::unique(env!("CARGO_PKG_NAME")),
-            &mut self.toast,
-        );
+        let id = egui::Id::unique(env!("CARGO_PKG_NAME"));
+        if let Some(removing) = &self.removing {
+            flows::progress(ctx, id, &removing.message());
+        }
+        flows::toast(ctx, id, &mut self.toast);
         self.queued.extend(actions);
     }
 

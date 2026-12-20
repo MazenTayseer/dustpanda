@@ -161,9 +161,16 @@ fn screenshot(harness: &mut Harness<'_, App>, name: &str) {
     testkit::screenshot(harness, "LEFTOVERS_SCREENSHOTS", name);
 }
 
+/// Carries out `action`, and waits for a removal it started (it runs on another thread).
 fn act(harness: &mut Harness<'_, App>, action: Action) {
     let ctx = harness.ctx.clone();
     harness.state_mut().screen.apply(&ctx, action);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while harness.state().screen.removing.is_some() {
+        harness.step();
+        assert!(std::time::Instant::now() < deadline, "removal did not finish");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     harness.run_steps(3);
 }
 
@@ -491,4 +498,47 @@ fn the_theme_survives_a_restart() {
             App::new(cc, None)
         });
     assert_eq!(theme::active(&reopened.ctx), theme::ThemeId::Daylight);
+}
+
+/// Lets the password step of `the_password_step_waits_beside_the_window` finish.
+static PASSWORD_GIVEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The password prompt waits on the removal's thread: the window keeps drawing and
+/// says what it is waiting for, and once the step is done what is gone is counted.
+#[test]
+fn the_password_step_waits_beside_the_window() {
+    use std::sync::atomic::Ordering;
+    let (_dir, places) = computer();
+    let daemon = places
+        .root
+        .join("Library/LaunchDaemons/com.docker.vmnetd.plist");
+    let mut harness = harness(Theme::Light, places);
+    harness.state_mut().screen.remove_as_admin = AdminRemoval(|paths, _, _| {
+        while !PASSWORD_GIVEN.load(Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        for path in paths {
+            fs::remove_file(path).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    });
+    let docker = app(&harness, "Docker");
+    let ctx = harness.ctx.clone();
+    harness
+        .state_mut()
+        .screen
+        .apply(&ctx, Action::Remove(vec![docker], Removal::Trash));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while harness.query_by_label("Waiting for your password…").is_none() {
+        harness.step();
+        assert!(std::time::Instant::now() < deadline, "no password step shown");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(flows::Screen::busy(&harness.state().screen));
+    assert!(daemon.exists());
+    PASSWORD_GIVEN.store(true, Ordering::Relaxed);
+    act(&mut harness, Action::DismissError);
+    assert!(!daemon.exists());
+    let toast = harness.state().screen.toast_text().unwrap_or_default();
+    assert!(toast.starts_with("Moved 1 app to the Trash"), "{toast}");
 }
