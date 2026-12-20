@@ -11,6 +11,7 @@ use flows::Screen as _;
 use std::fs;
 use std::time::{Duration, Instant};
 use sweep::scan::tree::{NodeId, Tree};
+use sweep::system::removal::Removal;
 use testkit::MemoryStorage;
 
 fn harness(theme_kind: Theme) -> Harness<'static, App> {
@@ -100,6 +101,17 @@ fn finish_scan(harness: &mut Harness<'_, App>) {
         "the scan ended without a result: {:?}",
         session.error()
     );
+}
+
+/// Steps the app until the running removal has finished (it runs on another thread).
+fn finish_removal(harness: &mut Harness<'_, App>) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while harness.state().screen.session.is_removing() {
+        harness.step();
+        assert!(Instant::now() < deadline, "removal did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run_steps(3);
 }
 
 #[test]
@@ -245,7 +257,8 @@ fn delete_permanently_removes_the_file() {
     let id = id_of(&harness, "setup.dmg");
     act(&mut harness, Action::AskToDelete(vec![id]));
     harness.get_by_label("Delete Permanently").click();
-    harness.run_steps(3);
+    harness.run_steps(1);
+    finish_removal(&mut harness);
     assert!(!folder.path().join("Downloads/setup.dmg").exists());
     assert!(!harness.state().screen.session.tree().unwrap().contains(id));
 }
@@ -267,7 +280,8 @@ fn an_item_that_cannot_go_to_the_trash_is_only_deleted_after_asking() {
     assert!(folder.path().join("Downloads/setup.dmg").exists());
 
     harness.get_by_label("Delete Permanently").click();
-    harness.run_steps(3);
+    harness.run_steps(1);
+    finish_removal(&mut harness);
     assert!(!folder.path().join("Downloads/setup.dmg").exists());
     assert!(!harness.state().screen.session.tree().unwrap().contains(id));
 }
@@ -416,4 +430,23 @@ fn on_a_card_the_screen_drops_the_gaps_between_its_panels() {
     let panels = folder_button_left(kit::frame::Surface::Panels);
     let card = folder_button_left(kit::frame::Surface::Card);
     assert_eq!(panels - card, f32::from(kit::frame::PANEL_GAP));
+}
+
+/// Removing runs beside the window: nothing can be removed twice meanwhile, and once
+/// done the toast counts what is gone.
+#[test]
+fn removal_runs_beside_the_window_and_then_says_what_was_freed() {
+    let (folder, mut harness) = scanned(Theme::Light);
+    let id = id_of(&harness, "setup.dmg");
+    let ctx = harness.ctx.clone();
+    harness
+        .state_mut()
+        .screen
+        .apply(&ctx, Action::Remove(vec![id], Removal::Delete));
+    if harness.state().screen.session.is_removing() {
+        assert!(harness.state().screen.busy());
+    }
+    finish_removal(&mut harness);
+    assert!(!folder.path().join("Downloads/setup.dmg").exists());
+    harness.get_by_label_contains("Deleted 1 item");
 }

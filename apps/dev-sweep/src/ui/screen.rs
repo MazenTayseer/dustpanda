@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use sweep::scan::{NodeId, Session, Tree};
+use sweep::scan::{NodeId, Removed, Session, Tree};
 use sweep::system::platform;
 use sweep::system::removal::Removal;
 
@@ -793,40 +793,42 @@ impl Screen {
             .copied()
             .filter(|id| !tool_items.iter().any(|(other, _)| other == id))
             .collect();
-        let (mut removed, mut freed, mut failures) = (0u64, 0, Vec::new());
-        let (mut untrashable, mut trash_error) = (Vec::new(), None);
-        for &id in &ids {
-            match self.session.remove(id, how) {
-                Ok(size) => {
-                    removed += 1;
-                    freed += size;
-                }
-                Err(err) if err.trash_failed => {
-                    untrashable.push(id);
-                    trash_error.get_or_insert(err.message);
-                }
-                Err(err) => failures.push(err.message),
-            }
-        }
-        // Never delete for good without asking: offer it in its own question.
-        if let (Some(reason), Some(tree)) = (trash_error, self.session.tree()) {
-            self.review = Some(Review::after_trash_failed(tree, &untrashable, reason));
-        }
-        if let Some(tree) = self.session.tree() {
-            self.collector.prune(tree);
-        }
-        if removed > 0 {
-            let folders = format::plural(removed, "folder");
-            self.show_message(&match how {
-                Removal::Trash => {
-                    format!("Moved {folders} to the Trash · {}", format::bytes(freed))
-                }
-                Removal::Delete => format!("Deleted {folders} · {} freed", format::bytes(freed)),
-            });
+        let mut failures = Vec::new();
+        // The folders go on another thread; `finish_removal` takes what was done.
+        if !ids.is_empty()
+            && let Err(message) = self.session.start_removal(&ids, how)
+        {
+            failures.push(message);
         }
         failures.extend(self.clear_tool_items(tool_items, how));
         if !failures.is_empty() {
             self.error = Some(failures.join("\n"));
+        }
+    }
+
+    /// Takes what a finished removal did: only what is gone from the disk counts.
+    fn finish_removal(&mut self, removed: Removed) {
+        // Never delete for good without asking: offer it in its own question.
+        if let (Some(reason), Some(tree)) = (removed.trash_error, self.session.tree()) {
+            self.review = Some(Review::after_trash_failed(tree, &removed.untrashable, reason));
+        }
+        if let Some(tree) = self.session.tree() {
+            self.collector.prune(tree);
+        }
+        if !removed.gone.is_empty() {
+            let folders = format::plural(removed.gone.len() as u64, "folder");
+            let freed = format::bytes(removed.freed);
+            self.show_message(&match removed.how {
+                Removal::Trash => format!("Moved {folders} to the Trash · {freed}"),
+                Removal::Delete => format!("Deleted {folders} · {freed} freed"),
+            });
+        }
+        if !removed.failures.is_empty() {
+            let failures = removed.failures.join("\n");
+            self.error = Some(match self.error.take() {
+                Some(earlier) => format!("{earlier}\n{failures}"),
+                None => failures,
+            });
         }
     }
 
@@ -1079,7 +1081,10 @@ impl flows::Screen for Screen {
             self.collector.clear();
             self.review = None;
         }
-        if self.session.is_scanning() {
+        if let Some(removed) = self.session.poll_removal() {
+            self.finish_removal(removed);
+        }
+        if self.session.is_scanning() || self.session.is_removing() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
         self.finish_clearing(ctx);
@@ -1163,7 +1168,7 @@ impl flows::Screen for Screen {
     }
 
     fn busy(&self) -> bool {
-        self.session.is_scanning() || self.clearing.is_some()
+        self.session.is_scanning() || self.session.is_removing() || self.clearing.is_some()
     }
 
     /// The cleanup bar's contents: the gathered folders and the button that reviews them.
@@ -1174,7 +1179,7 @@ impl flows::Screen for Screen {
         let collected = self.collector.ids();
         let home = self.caches_home();
         let mut events = Vec::new();
-        let busy = self.session.is_scanning() || self.clearing.is_some();
+        let busy = self.busy();
         if let Some(scan) = shown!(self, p, &collected, home.as_deref()) {
             flows::bar(
                 ui,
@@ -1302,11 +1307,12 @@ impl flows::Screen for Screen {
             }
             actions.extend(events.into_iter().map(Action::from));
         }
-        flows::toast(
-            ctx,
-            egui::Id::unique(env!("CARGO_PKG_NAME")),
-            &mut self.toast,
-        );
+        let id = egui::Id::unique(env!("CARGO_PKG_NAME"));
+        if let Some(status) = self.session.removal_status() {
+            let message = flows::removal_message(status.how, status.done, status.total);
+            flows::progress(ctx, id, &message);
+        }
+        flows::toast(ctx, id, &mut self.toast);
         self.queued.extend(actions);
     }
 

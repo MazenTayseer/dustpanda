@@ -10,7 +10,7 @@
 //!   and `standalone`, one frame of the standalone app's window
 //! - `dialogs`     Settings (the theme), the Full Disk Access help, the plain dialog frame
 //! - `scanning`    the screen shown while a new scan runs
-//! - `toast`       a short message above the cleanup bar
+//! - `toast`       a short message above the cleanup bar (`progress`: one with a spinner)
 //!
 //! They don't change the app's state: they report what the person did as `Event`s,
 //! which the app turns into its own actions.
@@ -30,7 +30,7 @@ pub use collector::Collector;
 pub use review::{Part, Review, review, review_parts};
 pub use scanning::scanning;
 pub use screen::{Picks, Screen, standalone};
-pub use toast::toast;
+pub use toast::{progress, removal_message, toast};
 
 use egui::Color32;
 use kit::theme::ThemeId;

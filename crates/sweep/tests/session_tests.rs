@@ -174,3 +174,50 @@ fn a_probe_adds_entries_that_are_not_files_and_they_can_be_forgotten() {
     assert!(session.version() > version);
     assert!(!session.tree().unwrap().contains(id));
 }
+
+/// Removal runs on another thread; only what is gone from the disk leaves the scan, and
+/// an item inside another one is counted once.
+#[test]
+fn removal_runs_in_the_background_and_trusts_the_disk() {
+    use sweep::system::removal::Removal;
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("build/inner")).unwrap();
+    write(&dir.path().join("build/inner/a.o"), 4_000);
+    write(&dir.path().join("build/b.o"), 1_000);
+    write(&dir.path().join("keep.txt"), 10);
+
+    let mut session = Session::default();
+    session.start_scan(dir.path().to_path_buf()).unwrap();
+    wait(&mut session);
+    let tree = session.tree().unwrap();
+    let root = tree.path(Tree::ROOT);
+    let build = tree.find(&root.join("build")).unwrap();
+    let inner = tree.find(&root.join("build/inner")).unwrap();
+    let (build_size, root_size) = (tree.node(build).size, tree.node(Tree::ROOT).size);
+
+    session
+        .start_removal(&[inner, build, Tree::ROOT], Removal::Delete)
+        .unwrap();
+    assert!(session.is_removing());
+    // No new scan, and no second removal, while this one runs.
+    assert!(session.start_scan(root.clone()).is_err());
+    assert!(session.start_removal(&[build], Removal::Delete).is_err());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let removed = loop {
+        if let Some(removed) = session.poll_removal() {
+            break removed;
+        }
+        assert!(session.removal_status().is_some());
+        assert!(Instant::now() < deadline, "removal did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(!session.is_removing());
+    assert!(!root.join("build").exists() && root.join("keep.txt").exists());
+    assert_eq!(removed.freed, build_size);
+    assert_eq!(removed.gone.len(), 2);
+    // The scanned folder itself is refused before anything is touched.
+    assert_eq!(removed.failures.len(), 1, "{:?}", removed.failures);
+    let tree = session.tree().unwrap();
+    assert!(!tree.contains(build) && !tree.contains(inner));
+    assert_eq!(tree.node(Tree::ROOT).size, root_size - build_size);
+}

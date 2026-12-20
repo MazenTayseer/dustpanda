@@ -11,5 +11,5 @@ pub mod session;
 pub mod tree;
 
 pub use file_types::FileType;
-pub use session::{ScanStatus, Session, Summary};
+pub use session::{RemovalStatus, Removed, ScanStatus, Session, Summary};
 pub use tree::{Flags, NodeId, NodeKind, SortBy, Tree, TypeTotal};

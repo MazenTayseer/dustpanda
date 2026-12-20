@@ -167,26 +167,49 @@ pub fn check(path: &Path, home: Option<&Path>, mounts: &[PathBuf]) -> Protection
     Protection::Allowed
 }
 
-/// `check` with this computer's home folder and disks. The path is checked as written
-/// and as it really is (its folder's symlinks and `..` resolved), and the stricter
-/// answer wins, so `~/Projects/../Downloads` is as protected as `~/Downloads`.
+/// This computer's home folder and disks, read once and used for many checks: listing
+/// the disks is slow, so a batch of items shares one `Context`.
+#[derive(Clone, Debug, Default)]
+pub struct Context {
+    pub home: Option<PathBuf>,
+    pub mounts: Vec<PathBuf>,
+}
+
+impl Context {
+    /// Reads this computer's home folder (as it really is) and the disks' mount points.
+    pub fn here() -> Self {
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from)
+            .map(|h| std::fs::canonicalize(&h).unwrap_or(h));
+        let mounts = crate::system::volumes::list()
+            .into_iter()
+            .map(|v| PathBuf::from(v.mount_point))
+            .collect();
+        Context { home, mounts }
+    }
+}
+
+/// `check` with this computer's home folder and disks (see `check_with`). Reads the
+/// disks every time: for many items, make one `Context` and use `check_with`.
 pub fn check_here(path: &Path) -> Protection {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .map(|h| std::fs::canonicalize(&h).unwrap_or(h));
-    let mounts: Vec<PathBuf> = crate::system::volumes::list()
-        .into_iter()
-        .map(|v| PathBuf::from(v.mount_point))
-        .collect();
-    let written = check(path, home.as_deref(), &mounts);
+    check_with(path, &Context::here())
+}
+
+/// `check` with `context`'s home folder and disks. The path is checked as written and
+/// as it really is (its folder's symlinks and `..` resolved), and the stricter answer
+/// wins, so `~/Projects/../Downloads` is as protected as `~/Downloads`.
+pub fn check_with(path: &Path, context: &Context) -> Protection {
+    let home = context.home.as_deref();
+    let mounts = &context.mounts;
+    let written = check(path, home, mounts);
     let real = path
         .parent()
         .and_then(|p| std::fs::canonicalize(p).ok())
         .zip(path.file_name())
         .map(|(folder, name)| folder.join(name));
     match real {
-        Some(real) if real != path => stricter(written, check(&real, home.as_deref(), &mounts)),
+        Some(real) if real != path => stricter(written, check(&real, home, mounts)),
         _ => written,
     }
 }
@@ -307,4 +330,34 @@ mod tests {
             Protection::Allowed
         );
     }
+
+    /// One context serves many checks with the same answers as reading it each time.
+    #[test]
+    fn a_shared_context_answers_like_check_here() {
+        let context = Context::here();
+        let dir = tempfile::tempdir().unwrap();
+        for path in [
+            Path::new("/"),
+            Path::new("/System/Library"),
+            Path::new("/Applications/Old.app"),
+            dir.path(),
+            &dir.path().join("old.zip"),
+        ] {
+            assert_eq!(check_with(path, &context), check_here(path), "{}", path.display());
+        }
+        // A disk named in the context is blocked, whatever is mounted here.
+        let context = Context {
+            home: Some(PathBuf::from("/Users/me")),
+            mounts: vec![PathBuf::from("/Volumes/Backup")],
+        };
+        assert!(matches!(
+            check_with(Path::new("/Volumes/Backup"), &context),
+            Protection::Blocked(_)
+        ));
+        assert!(matches!(
+            check_with(Path::new("/Users/me/Downloads"), &context),
+            Protection::Blocked(_)
+        ));
+    }
+
 }

@@ -14,7 +14,7 @@ use flows::{Collector, Review};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use sweep::scan::{NodeId, Session, Tree};
+use sweep::scan::{NodeId, Removed, Session, Tree};
 use sweep::system::platform;
 use sweep::system::removal::Removal;
 use sweep::system::volumes::{self, Volume};
@@ -342,40 +342,35 @@ impl Screen {
             .map(|tree| Review::new(tree, ids, from_collector, delete));
     }
 
+    /// Starts removing `ids` on another thread; `finish_removal` takes what was done.
     fn remove(&mut self, ids: &[NodeId], how: Removal) {
         self.review = None;
-        let (mut moved, mut freed, mut failures) = (Vec::new(), 0, Vec::new());
-        let (mut untrashable, mut trash_error) = (Vec::new(), None);
-        for &id in ids {
-            match self.session.remove(id, how) {
-                Ok(size) => {
-                    moved.push(id);
-                    freed += size;
-                }
-                Err(err) if err.trash_failed => {
-                    untrashable.push(id);
-                    trash_error.get_or_insert(err.message);
-                }
-                Err(err) => failures.push(err.message),
-            }
+        if let Err(message) = self.session.start_removal(ids, how) {
+            self.error = Some(message);
         }
+    }
+
+    /// Takes what a finished removal did: only what is gone from the disk counts.
+    fn finish_removal(&mut self, removed: Removed) {
+        let how = removed.how;
         // Never delete for good without asking: offer it in its own question.
-        if let (Some(reason), Some(tree)) = (trash_error, self.session.tree()) {
-            self.review = Some(Review::after_trash_failed(tree, &untrashable, reason));
+        if let (Some(reason), Some(tree)) = (removed.trash_error, self.session.tree()) {
+            self.review = Some(Review::after_trash_failed(tree, &removed.untrashable, reason));
         }
-        if !moved.is_empty() {
-            self.collector.remove(&moved);
+        if !removed.gone.is_empty() {
+            self.collector.remove(&removed.gone);
             self.data_changed(false);
             // Deleting frees space right away; show the disk's new free space.
             self.places.refresh();
-            let items = format::plural(moved.len() as u64, "item");
+            let items = format::plural(removed.gone.len() as u64, "item");
+            let freed = removed.freed;
             self.show_message(&match how {
                 Removal::Trash => format!("Moved {items} to the Trash · {}", format::bytes(freed)),
                 Removal::Delete => format!("Deleted {items} · {} freed", format::bytes(freed)),
             });
         }
-        if !failures.is_empty() {
-            self.error = Some(failures.join(" "));
+        if !removed.failures.is_empty() {
+            self.error = Some(removed.failures.join(" "));
         }
     }
 
@@ -423,7 +418,10 @@ impl flows::Screen for Screen {
         if self.session.poll() {
             self.data_changed(self.session.scan_count() > scans_before);
         }
-        if self.session.is_scanning() {
+        if let Some(removed) = self.session.poll_removal() {
+            self.finish_removal(removed);
+        }
+        if self.session.is_scanning() || self.session.is_removing() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
     }
@@ -451,7 +449,7 @@ impl flows::Screen for Screen {
         let trash_key =
             ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Backspace));
         if let Some(id) = self.view.selected.filter(|&id| {
-            (trash_key || delete_key) && id != Tree::ROOT && !self.session.is_scanning()
+            (trash_key || delete_key) && id != Tree::ROOT && !self.busy()
         }) {
             self.review = self
                 .session
@@ -503,7 +501,7 @@ impl flows::Screen for Screen {
     }
 
     fn busy(&self) -> bool {
-        self.session.is_scanning()
+        self.session.is_scanning() || self.session.is_removing()
     }
 
     /// The cleanup bar's contents: the gathered items and the button that reviews them.
@@ -522,7 +520,7 @@ impl flows::Screen for Screen {
             tree,
             &coloring,
             &self.collector,
-            self.session.is_scanning(),
+            self.busy(),
             &mut events,
         );
         self.queued.extend(events.into_iter().map(Action::from));
@@ -671,11 +669,12 @@ impl flows::Screen for Screen {
             }
             actions.extend(events.into_iter().map(Action::from));
         }
-        flows::toast(
-            ctx,
-            egui::Id::unique(env!("CARGO_PKG_NAME")),
-            &mut self.toast,
-        );
+        let id = egui::Id::unique(env!("CARGO_PKG_NAME"));
+        if let Some(status) = self.session.removal_status() {
+            let message = flows::removal_message(status.how, status.done, status.total);
+            flows::progress(ctx, id, &message);
+        }
+        flows::toast(ctx, id, &mut self.toast);
         self.queued.extend(actions);
     }
 

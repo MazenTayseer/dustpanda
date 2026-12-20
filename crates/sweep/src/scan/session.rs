@@ -5,7 +5,8 @@
 
 use crate::scan::scanner::{self, Progress, ScanError, ScanOptions, ScannedEntry};
 use crate::scan::tree::{NodeId, NodeKind, Tree};
-use crate::system::removal::{self, Removal, RemoveError};
+use crate::system::protection::Context;
+use crate::system::removal::{self, Polled, Removal, RemoveError, Worker};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,11 +53,45 @@ struct Job {
     result: Receiver<Result<Outcome, ScanError>>,
 }
 
+/// Items being removed on another thread (see `Session::start_removal`).
+struct Removing {
+    how: Removal,
+    /// The items and their paths, checked before the thread started.
+    items: Vec<(NodeId, PathBuf)>,
+    /// Items that were refused before anything was touched.
+    refused: Vec<String>,
+    worker: Worker<Vec<Option<RemoveError>>>,
+}
+
+/// How a removal is getting on, for the window to show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RemovalStatus {
+    pub how: Removal,
+    pub done: usize,
+    pub total: usize,
+}
+
+/// What a finished removal did, counted from the disk rather than from what the
+/// removal said: only what is really gone is taken out of the scan.
+#[derive(Debug)]
+pub struct Removed {
+    pub how: Removal,
+    /// The items that are gone, and how many bytes they used together.
+    pub gone: Vec<NodeId>,
+    pub freed: u64,
+    /// Items that are fine to remove but could not go to the Trash, and why.
+    pub untrashable: Vec<NodeId>,
+    pub trash_error: Option<String>,
+    /// Why the other items are still there.
+    pub failures: Vec<String>,
+}
+
 #[derive(Default)]
 pub struct Session {
     tree: Option<Tree>,
     summary: Option<Summary>,
     job: Option<Job>,
+    removing: Option<Removing>,
     error: Option<String>,
     last_duration: Option<Duration>,
     /// Goes up whenever the scan data changes, so views know to refresh.
@@ -244,7 +279,113 @@ impl Session {
         true
     }
 
-    /// Moves an item to the Trash or deletes it. Returns how many bytes it used.
+    pub fn is_removing(&self) -> bool {
+        self.removing.is_some()
+    }
+
+    /// Starts moving `ids` to the Trash or deleting them, on another thread, so a big
+    /// folder doesn't freeze the window. Each item is checked first, with the disks read
+    /// once for all of them. `poll_removal` hands back what was done.
+    pub fn start_removal(&mut self, ids: &[NodeId], how: Removal) -> Result<(), String> {
+        if self.is_scanning() {
+            return Err("Please wait until the scan has finished.".into());
+        }
+        if self.is_removing() {
+            return Err("Still removing the last items. Try again once that is done.".into());
+        }
+        let tree = self.tree.as_ref().ok_or("No scan has finished yet.")?;
+        let context = Context::here();
+        let (mut items, mut refused) = (Vec::new(), Vec::new());
+        for &id in ids {
+            match removal::plan(tree, id, &context) {
+                Ok(path) => items.push((id, path)),
+                Err(message) => refused.push(message),
+            }
+        }
+        let paths: Vec<PathBuf> = items.iter().map(|(_, path)| path.clone()).collect();
+        let worker = Worker::start(paths.len(), move |steps| {
+            paths
+                .iter()
+                .map(|path| {
+                    let result = removal::remove_path(path, how).err();
+                    steps.step();
+                    result
+                })
+                .collect()
+        })?;
+        self.removing = Some(Removing {
+            how,
+            items,
+            refused,
+            worker,
+        });
+        Ok(())
+    }
+
+    /// How the removal is getting on, while there is one.
+    pub fn removal_status(&self) -> Option<RemovalStatus> {
+        let removing = self.removing.as_ref()?;
+        let (done, total) = removing.worker.progress();
+        Some(RemovalStatus {
+            how: removing.how,
+            done,
+            total,
+        })
+    }
+
+    /// Picks up a finished removal: takes out of the scan what is gone from the disk.
+    pub fn poll_removal(&mut self) -> Option<Removed> {
+        let results = match self.removing.as_ref()?.worker.poll() {
+            Polled::Working => return None,
+            Polled::Done(results) => results,
+            Polled::Lost => Vec::new(),
+        };
+        let removing = self.removing.take().expect("checked above");
+        let mut removed = Removed {
+            how: removing.how,
+            gone: Vec::new(),
+            freed: 0,
+            untrashable: Vec::new(),
+            trash_error: None,
+            failures: removing.refused,
+        };
+        let Some(tree) = self.tree.as_mut() else {
+            return Some(removed);
+        };
+        let mut results = results.into_iter();
+        for (id, path) in removing.items {
+            let error = results.next().flatten();
+            // Gone with a folder it was in: counted with that folder.
+            if !tree.contains(id) {
+                continue;
+            }
+            // Trust the disk, not the answer.
+            if path.symlink_metadata().is_err() {
+                // Its size now, so an item inside another one is not counted twice.
+                removed.freed += tree.node(id).size;
+                tree.remove(id);
+                removed.gone.push(id);
+                continue;
+            }
+            match error {
+                Some(err) if err.trash_failed => {
+                    removed.untrashable.push(id);
+                    removed.trash_error.get_or_insert(err.message);
+                }
+                Some(err) => removed.failures.push(err.message),
+                None => removed
+                    .failures
+                    .push(format!("{} is still there.", path.display())),
+            }
+        }
+        if !removed.gone.is_empty() {
+            self.changed();
+        }
+        Some(removed)
+    }
+
+    /// Moves an item to the Trash or deletes it, here and now. Returns how many bytes it
+    /// used. For anything that may be big, use `start_removal`.
     pub fn remove(&mut self, id: NodeId, how: Removal) -> Result<u64, RemoveError> {
         if self.is_scanning() {
             return Err(RemoveError::refused(
@@ -273,6 +414,10 @@ impl Session {
     ) -> Result<(), String> {
         if self.job.is_some() {
             return Err("A scan is already running.".into());
+        }
+        // A new scan would give the items being removed new ids.
+        if self.removing.is_some() {
+            return Err("Please wait until the removal has finished.".into());
         }
         let progress = Arc::new(Progress::default());
         let cancel = Arc::new(AtomicBool::new(false));

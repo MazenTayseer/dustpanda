@@ -13,7 +13,7 @@ use kit::widgets::{self, Kind};
 use kit::{format, theme};
 use std::collections::HashSet;
 use sweep::scan::{NodeId, NodeKind, Tree};
-use sweep::system::protection::{self, Protection};
+use sweep::system::protection::{self, Context, Protection};
 use sweep::system::removal::Removal;
 
 /// One app's share of a review: its scan, and how it names and colors its items.
@@ -46,16 +46,21 @@ pub struct Review {
 impl Review {
     /// `delete` opens straight at the "Delete permanently?" question.
     pub fn new(tree: &Tree, ids: &[NodeId], from_collector: bool, delete: bool) -> Self {
-        Review::of_rows(rows(0, tree, ids), from_collector, delete)
+        Review::of_rows(
+            rows(0, tree, ids, &Context::here()),
+            from_collector,
+            delete,
+        )
     }
 
     /// Reviews everything picked in several apps (the hub's basket): one part per entry of
     /// `picks`, in the same order as the `Part`s the review is then drawn with.
     pub fn of_picks(picks: &[Picks<'_>]) -> Self {
+        let context = Context::here();
         let rows = picks
             .iter()
             .enumerate()
-            .flat_map(|(part, p)| rows(part, p.tree, p.collector.items()))
+            .flat_map(|(part, p)| rows(part, p.tree, p.collector.items(), &context))
             .collect();
         Review::of_rows(rows, true, false)
     }
@@ -102,15 +107,16 @@ impl Review {
     }
 }
 
-/// The rows for `ids` of one part: each with whether it may be removed.
-fn rows(part: usize, tree: &Tree, ids: &[NodeId]) -> Vec<(Item, Protection)> {
+/// The rows for `ids` of one part: each with whether it may be removed, checked with
+/// the disks `context` read once for all of them.
+fn rows(part: usize, tree: &Tree, ids: &[NodeId], context: &Context) -> Vec<(Item, Protection)> {
     ids.iter()
         .filter(|&&id| tree.contains(id))
         .map(|&id| {
             let protection = if id == Tree::ROOT {
                 Protection::Blocked("This is the scanned folder itself.".into())
             } else {
-                protection::check_here(&tree.path(id))
+                protection::check_with(&tree.path(id), context)
             };
             ((part, id), protection)
         })

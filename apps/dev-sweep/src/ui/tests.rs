@@ -641,6 +641,34 @@ fn docker_items_clear_with_its_command_and_an_ollama_model_goes_to_the_trash() {
     harness.get_by_label_contains("Cleared 4 items");
 }
 
+/// A build folder is removed beside the window, which stays busy until it is done;
+/// then the folder is gone from the disk and the list, and the toast says so.
+#[test]
+fn build_folders_are_removed_beside_the_window() {
+    let (scanned, mut harness) = scanned(Theme::Light);
+    let target = id_of(&harness, "target");
+    let path = harness.state().screen.session.tree().unwrap().path(target);
+    let ctx = harness.ctx.clone();
+    harness
+        .state_mut()
+        .screen
+        .apply(&ctx, Action::Remove(vec![target], Removal::Delete));
+    if harness.state().screen.session.is_removing() {
+        assert!(flows::Screen::busy(&harness.state().screen));
+    }
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while harness.state().screen.session.is_removing() {
+        harness.step();
+        assert!(Instant::now() < deadline, "removal did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run_steps(3);
+    assert!(!path.exists());
+    assert!(!harness.state().screen.session.tree().unwrap().contains(target));
+    harness.get_by_label_contains("Deleted 1 folder");
+    drop(scanned);
+}
+
 fn temp_dir() -> tempfile::TempDir {
     testkit::temp_dir(env!("CARGO_PKG_NAME"))
 }
