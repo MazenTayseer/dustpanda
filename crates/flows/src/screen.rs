@@ -2,7 +2,7 @@
 //! Tidybara hub, which holds Tidybara Disk's, Tidybara Dev's and Tidybara Apps' screens and
 //! gathers what is picked in all of them into one Cleanup basket.
 
-use crate::{Collector, Event, Marks};
+use crate::{Collector, Event, Helper, Marks};
 use egui::{Context, Ui};
 use kit::frame::{self, Surface};
 use kit::theme;
@@ -49,24 +49,44 @@ pub trait Screen {
 }
 
 /// One frame of a standalone app's window holding `screen` alone: the top bar (with the
-/// window buttons), what sits under it (`under_top_bar`: Tidybara Disk's notices), the
-/// screen's own cleanup bar, and its content as rounded panels.
+/// window buttons and the AI helper's button), what sits under it (`under_top_bar`: Tidybara
+/// Disk's notices), the screen's own cleanup bar, the AI helper's panel while it is open,
+/// and the content as rounded panels.
 pub fn standalone<S: Screen>(
     ui: &mut Ui,
     screen: &mut S,
+    helper: &mut Helper,
     buttons: Option<&WindowButtons>,
     under_top_bar: impl FnOnce(&mut S, &mut Ui),
 ) {
     let ctx = ui.ctx().clone();
     screen.poll(&ctx);
     screen.handle_input(&ctx);
+    let results = screen.has_results();
     frame::top_bar(ui, buttons, |ui, inset| {
         ui.add_space(inset);
-        screen.toolbar(ui, Surface::Panels);
+        if !results {
+            screen.toolbar(ui, Surface::Panels);
+            return;
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(12.0);
+            helper.button(ui);
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                screen.toolbar(ui, Surface::Panels);
+            });
+        });
     });
     under_top_bar(screen, ui);
-    if screen.has_results() {
+    if results {
         frame::cleanup_bar(ui, |ui| screen.cleanup_bar(ui));
+        let mut events = Vec::new();
+        screen.picks(&ctx, &mut |picks| {
+            events = helper.panel(ui, picks, Surface::Panels);
+        });
+        for event in events {
+            screen.handle(event);
+        }
     }
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(theme::palette(&ctx).ground))

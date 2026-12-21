@@ -622,12 +622,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "cleaning-kits-ai"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "cleaning-kits-flows"
 version = "0.1.0"
 dependencies = [
+ "cleaning-kits-ai",
  "cleaning-kits-sweep",
  "cleaning-kits-ui",
  "egui",
+ "serde",
 ]
 
 [[package]]
@@ -844,6 +855,7 @@ dependencies = [
 name = "disksweep"
 version = "0.1.0"
 dependencies = [
+ "cleaning-kits-ai",
  "cleaning-kits-flows",
  "cleaning-kits-sweep",
  "cleaning-kits-testkit",

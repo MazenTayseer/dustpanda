@@ -450,3 +450,85 @@ fn removal_runs_beside_the_window_and_then_says_what_was_freed() {
     assert!(!folder.path().join("Downloads/setup.dmg").exists());
     harness.get_by_label_contains("Deleted 1 item");
 }
+
+/// The AI helper, pointed at a folder holding a fake `claude` that runs `script` (or none
+/// at all), so no test talks to the real Claude Code.
+fn with_helper(harness: &mut Harness<'_, App>, claude: Option<&str>) -> tempfile::TempDir {
+    let dir = temp_dir();
+    if let Some(script) = claude {
+        ai::testing::fake_program(dir.path(), "claude", script);
+    }
+    let finder = flows::helper::Finder::only(vec![dir.path().to_path_buf()]);
+    harness.state_mut().helper = flows::Helper::default().with_finder(finder);
+    harness.run_steps(2);
+    dir
+}
+
+/// Steps until `label` shows (the check runs on another thread).
+fn wait_for(harness: &mut Harness<'_, App>, label: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while harness.query_by_label_contains(label).is_none() {
+        harness.step();
+        assert!(Instant::now() < deadline, "{label:?} never showed");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn the_ai_helper_is_off_until_turned_on_and_not_now_closes_it() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let _claude = with_helper(&mut harness, None);
+    assert!(harness.query_by_label("Ask about this scan").is_none());
+    harness.get_by_label("AI Helper").click();
+    harness.run_steps(2);
+    harness.get_by_label("Ask about this scan");
+    harness.get_by_label("Turn On AI Helper");
+    screenshot(&mut harness, "helper-off");
+    harness.get_by_label("Not Now").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Ask about this scan").is_none());
+    assert!(!harness.state().helper.settings().turned_on);
+}
+
+#[test]
+fn the_ai_helper_says_how_to_get_claude_code_when_it_is_missing() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let _claude = with_helper(&mut harness, None);
+    harness.get_by_label("AI Helper").click();
+    harness.run_steps(2);
+    harness.get_by_label("Turn On AI Helper").click();
+    wait_for(&mut harness, "works with Claude Code or Codex");
+    harness.get_by_label("Check Again");
+    harness.get_by_label("Get Claude Code");
+    screenshot(&mut harness, "helper-missing");
+}
+
+#[test]
+fn the_ai_helper_asks_to_sign_in_and_finds_claude_after_check_again() {
+    let (_folder, mut harness) = scanned(Theme::Dark);
+    let claude = with_helper(&mut harness, Some(r#"echo '{"loggedIn": false}'"#));
+    harness.get_by_label("AI Helper").click();
+    harness.run_steps(2);
+    harness.get_by_label("Turn On AI Helper").click();
+    wait_for(&mut harness, "Claude Code isn't signed in");
+    harness.get_by_label("Copy");
+    screenshot(&mut harness, "helper-signed-out-dark");
+
+    ai::testing::fake_program(claude.path(), "claude", r#"echo '{"loggedIn": true}'"#);
+    harness.get_by_label("Check Again").click();
+    wait_for(&mut harness, "Claude Code is ready");
+}
+
+#[test]
+fn turning_the_ai_helper_on_is_remembered() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let _claude = with_helper(&mut harness, None);
+    harness.get_by_label("AI Helper").click();
+    harness.run_steps(2);
+    harness.get_by_label("Turn On AI Helper").click();
+    harness.run_steps(2);
+    let mut storage = MemoryStorage::default();
+    eframe::App::save(harness.state_mut(), &mut storage);
+    let saved = eframe::Storage::get_string(&storage, eframe::APP_KEY).unwrap();
+    assert!(saved.contains("turned_on:true"), "{saved}");
+}

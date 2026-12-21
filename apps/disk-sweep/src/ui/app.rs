@@ -11,6 +11,8 @@ use eframe::egui::Ui;
 #[derive(Default)]
 pub(super) struct App {
     pub(super) screen: Screen,
+    /// The AI helper's panel.
+    pub(super) helper: flows::Helper,
     /// macOS: the window buttons, moved down into the top bar.
     window_buttons: Option<WindowButtons>,
     /// The theme in use, for saving (`save` gets no context to read it from).
@@ -27,6 +29,7 @@ struct Settings {
     #[serde(rename = "map_view")]
     map: MapView,
     recent: Vec<RecentScan>,
+    helper: flows::HelperSettings,
 }
 
 impl App {
@@ -37,6 +40,7 @@ impl App {
             .unwrap_or_default();
         theme::apply(&cc.egui_ctx, settings.theme_id);
         App {
+            helper: flows::Helper::new(settings.helper),
             screen: Screen::new(ScreenSettings {
                 map: settings.map,
                 recent: settings.recent,
@@ -52,6 +56,7 @@ impl eframe::App for App {
         let ScreenSettings { map, recent } = self.screen.settings();
         let settings = Settings {
             theme_id: self.theme,
+            helper: self.helper.settings(),
             map,
             recent,
         };
@@ -62,6 +67,7 @@ impl eframe::App for App {
         flows::standalone(
             ui,
             &mut self.screen,
+            &mut self.helper,
             self.window_buttons.as_ref(),
             |screen, ui| screen.banners(ui),
         );

@@ -11,6 +11,7 @@
 //! - `dialogs`     Settings (the theme), the Full Disk Access help, the plain dialog frame
 //! - `scanning`    the screen shown while a new scan runs
 //! - `toast`       a short message above the cleanup bar (`progress`: one with a spinner)
+//! - `helper`      the AI helper's panel, on the person's own Claude Code
 //!
 //! They don't change the app's state: they report what the person did as `Event`s,
 //! which the app turns into its own actions.
@@ -19,6 +20,7 @@ mod bar;
 mod browser;
 mod collector;
 pub mod dialogs;
+pub mod helper;
 mod review;
 mod scanning;
 mod screen;
@@ -27,6 +29,7 @@ mod toast;
 pub use bar::{bar, basket};
 pub use browser::{Browser, Pick, Root, folders};
 pub use collector::Collector;
+pub use helper::{Helper, HelperSettings};
 pub use review::{Part, Review, review, review_parts};
 pub use scanning::scanning;
 pub use screen::{Picks, Screen, standalone};

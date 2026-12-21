@@ -1,0 +1,18 @@
+[package]
+name = "cleaning-kits-ai"
+version = "0.1.0"
+description = "The Tidybara apps' AI helper, without its window: finding Claude Code, talking to it, and the read-only tools it gets"
+authors = ["The Tidybara contributors"]
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "ai"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3.27.0"

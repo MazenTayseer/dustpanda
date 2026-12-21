@@ -10,6 +10,8 @@ use std::path::PathBuf;
 #[derive(Default)]
 pub struct App {
     pub(super) screen: Screen,
+    /// The AI helper's panel.
+    pub(super) helper: flows::Helper,
     /// macOS: the window buttons, moved down into the top bar.
     window_buttons: Option<WindowButtons>,
     /// The theme in use, for saving (`save` gets no context to read it from).
@@ -23,6 +25,7 @@ struct Settings {
     theme_id: ThemeId,
     sort: SortBy,
     recent: Vec<RecentScan>,
+    helper: flows::HelperSettings,
 }
 
 impl App {
@@ -41,6 +44,7 @@ impl App {
             screen.start_scan(folder);
         }
         App {
+            helper: flows::Helper::new(settings.helper),
             screen,
             window_buttons: WindowButtons::new(cc),
             theme: settings.theme_id,
@@ -53,6 +57,7 @@ impl eframe::App for App {
         let ScreenSettings { sort, recent } = self.screen.settings();
         let settings = Settings {
             theme_id: self.theme,
+            helper: self.helper.settings(),
             sort,
             recent,
         };
@@ -63,6 +68,7 @@ impl eframe::App for App {
         flows::standalone(
             ui,
             &mut self.screen,
+            &mut self.helper,
             self.window_buttons.as_ref(),
             |_, _| {},
         );

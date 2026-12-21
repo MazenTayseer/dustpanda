@@ -19,6 +19,8 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 kit = { package = "cleaning-kits-ui", path = "crates/ui" }
 sweep = { package = "cleaning-kits-sweep", path = "crates/sweep" }
 flows = { package = "cleaning-kits-flows", path = "crates/flows" }
+ai = { package = "cleaning-kits-ai", path = "crates/ai" }
+serde_json = "1"
 testkit = { package = "cleaning-kits-testkit", path = "crates/testkit" }
 # The apps, as libraries for the hub.
 disksweep = { path = "apps/disk-sweep" }

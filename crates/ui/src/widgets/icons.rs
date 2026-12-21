@@ -30,6 +30,8 @@ pub enum Icon {
     Lock,
     /// A terminal prompt: cleared by a tool's own command.
     Terminal,
+    /// Three filled stars: the AI helper.
+    Sparkle,
 }
 
 /// Paints `icon` centered in `rect`.
@@ -139,6 +141,12 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[p(4.5, 6.2), p(6.5, 8.0), p(4.5, 9.8)]);
             line(&[p(8.5, 10.0), p(11.5, 10.0)]);
         }
+        Icon::Sparkle => {
+            // One big four-pointed star and two small ones, filled.
+            star(painter, p(6.5, 8.0), 4.5 * scale, color);
+            star(painter, p(12.0, 3.5), 2.0 * scale, color);
+            star(painter, p(12.0, 12.2), 1.6 * scale, color);
+        }
         Icon::Link => {
             line(&[p(6.5, 9.5), p(9.5, 6.5)]);
             line(&[
@@ -156,6 +164,26 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 p(4.8, 7.8),
             ]);
         }
+    }
+}
+
+/// A filled four-pointed star of `radius` around `center`, its sides curving in.
+/// Drawn as eight triangles from the middle, since egui fills only convex shapes.
+fn star(painter: &Painter, center: Pos2, radius: f32, color: Color32) {
+    let waist = radius * 0.38;
+    let points: Vec<Pos2> = (0..8)
+        .map(|i| {
+            let a = i as f32 * PI / 4.0 - PI / 2.0;
+            let r = if i % 2 == 0 { radius } else { waist };
+            pos2(center.x + r * a.cos(), center.y + r * a.sin())
+        })
+        .collect();
+    for i in 0..8 {
+        painter.add(Shape::convex_polygon(
+            vec![center, points[i], points[(i + 1) % 8]],
+            color,
+            Stroke::NONE,
+        ));
     }
 }
 
