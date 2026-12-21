@@ -3,8 +3,8 @@
 
 use crate::ui::panels::places_menu;
 use crate::ui::views::{MapView, View};
-use crate::ui::widgets;
 use crate::ui::widgets::icons::Icon;
+use crate::ui::widgets::{self, Nav};
 use crate::ui::{Action, Places, RecentScan, file_name};
 use eframe::egui::{self, Align, Layout, RectAlign, Ui};
 use sweep::scan::Tree;
@@ -12,13 +12,11 @@ use sweep::scan::Tree;
 /// Back and forward, at the start of a standalone window's bar.
 pub fn nav(ui: &mut Ui, view: &View, actions: &mut Vec<Action>) {
     ui.spacing_mut().item_spacing.x = 2.0;
-    if widgets::icon_button(ui, Icon::Back, "Back", false, view.can_go_back()).clicked() {
-        actions.push(Action::Back);
+    match widgets::nav_buttons(ui, view.can_go_back(), view.can_go_forward()) {
+        Some(Nav::Back) => actions.push(Action::Back),
+        Some(Nav::Forward) => actions.push(Action::Forward),
+        None => {}
     }
-    if widgets::icon_button(ui, Icon::Forward, "Forward", false, view.can_go_forward()).clicked() {
-        actions.push(Action::Forward);
-    }
-    ui.add_space(12.0);
 }
 
 /// The bar above the results, after `nav` in a standalone window.
@@ -84,7 +82,7 @@ pub fn show(
 
 /// The gear at the right end of the bar. ⌘, opens the same settings.
 pub fn settings_button(ui: &mut Ui, actions: &mut Vec<Action>) {
-    if widgets::icon_button(ui, Icon::Settings, "Settings (⌘,)", false, true).clicked() {
+    if widgets::settings_button(ui).clicked() {
         actions.push(Action::ShowSettings);
     }
 }

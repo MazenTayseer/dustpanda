@@ -106,13 +106,13 @@ fn ring(ui: &mut Ui, shown: &Shown, entry: &Entry, area: Rect, actions: &mut Vec
         center + vec2(0.0, 6.0),
         Align2::CENTER_CENTER,
         format::bytes(shown.size(entry)),
-        theme::bold(20.0),
+        theme::text::heading(),
         p.text,
     );
     let name = widgets::text_line(
         painter,
         &entry.name,
-        theme::regular(13.0),
+        theme::text::small(),
         p.text_muted,
         inner * 1.5,
     );
@@ -141,7 +141,7 @@ fn ring(ui: &mut Ui, shown: &Shown, entry: &Entry, area: Rect, actions: &mut Vec
             pos2(x, end.y + 1.0),
             align,
             kind.label(),
-            theme::semibold(13.0),
+            theme::text::small_strong(),
             p.text,
         );
         let align = if right {
@@ -153,7 +153,7 @@ fn ring(ui: &mut Ui, shown: &Shown, entry: &Entry, area: Rect, actions: &mut Vec
             pos2(x, end.y + 2.0),
             align,
             format::bytes(tree.node(id).size),
-            theme::regular(12.0),
+            theme::text::caption(),
             p.text_muted,
         );
     }
@@ -216,7 +216,7 @@ fn pieces(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>) 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(
                 RichText::new(format::plural(entry.pieces.len() as u64, "item"))
-                    .font(theme::regular(12.0))
+                    .font(theme::text::caption())
                     .color(p.text_muted),
             );
         });
@@ -283,7 +283,7 @@ fn pieces(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>) 
                     pos2(rect.right() - 4.0, rect.top() + 15.0),
                     Align2::RIGHT_CENTER,
                     format::bytes(tree.node(id).size),
-                    theme::semibold(13.0),
+                    theme::text::small_strong(),
                     ink,
                 );
                 let mut right = size.left() - 10.0;
@@ -292,19 +292,19 @@ fn pieces(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>) 
                         pos2(right, rect.top() + 15.0),
                         Align2::RIGHT_CENTER,
                         "Password",
-                        theme::regular(12.0),
+                        theme::text::caption(),
                         p.caution,
                     );
                     right = tag.left() - 8.0;
                 }
                 let x = check.right() + 10.0;
                 let title =
-                    widgets::text_line(painter, &name, theme::semibold(13.0), ink, right - x);
+                    widgets::text_line(painter, &name, theme::text::small_strong(), ink, right - x);
                 painter.galley(pos2(x, rect.top() + 7.0), title, ink);
                 let folder = widgets::text_line(
                     painter,
                     shown.piece_folder(id),
-                    theme::regular(12.0),
+                    theme::text::caption(),
                     p.text_muted,
                     rect.right() - x - 4.0,
                 );
@@ -319,11 +319,8 @@ fn pieces(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>) 
 /// "Docker is open": it has to quit before its files can go, with a button to quit it.
 fn still_open(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>) {
     let p = shown.palette;
-    egui::Frame::new()
-        .fill(p.warning_bg)
-        .stroke(Stroke::new(1.0, p.warning_border))
+    kit::frame::banner_frame(p, kit::frame::Tone::Caution)
         .corner_radius(p.r_panel)
-        .inner_margin(egui::Margin::symmetric(16, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -332,7 +329,7 @@ fn still_open(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Actio
                     ui.label(RichText::new(format!("{} is open", entry.name)).font(theme::bold(14.0)).color(p.caution));
                     ui.label(
                         RichText::new("Quit it first. Its files are in use, so it can't go to the Trash while it runs.")
-                            .font(theme::regular(13.0))
+                            .font(theme::text::small())
                             .color(p.caution),
                     );
                 });

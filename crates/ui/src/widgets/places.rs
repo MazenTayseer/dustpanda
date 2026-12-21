@@ -46,7 +46,7 @@ pub fn place_row(ui: &mut Ui, place: &PlaceRow, width: f32) -> egui::Response {
     icons::paint(painter, icon, place.icon, p.text);
 
     // The Scan button: drawn, since the whole card is the click target.
-    let label = painter.layout_no_wrap("Scan".into(), theme::semibold(14.0), p.accent_fill_text);
+    let label = painter.layout_no_wrap("Scan".into(), theme::text::button(), p.accent_fill_text);
     let button = Rect::from_min_size(
         pos2(
             inner.right() - label.size().x - 34.0,
@@ -90,7 +90,7 @@ pub fn place_row(ui: &mut Ui, place: &PlaceRow, width: f32) -> egui::Response {
     let under = text_line(
         painter,
         under,
-        theme::regular(13.0),
+        theme::text::small(),
         p.text_muted,
         text_right - text_left,
     );
@@ -107,7 +107,7 @@ pub fn place_row(ui: &mut Ui, place: &PlaceRow, width: f32) -> egui::Response {
                 pos2(right, rect.center().y + 12.0),
                 Align2::RIGHT_CENTER,
                 free,
-                theme::medium(13.0),
+                theme::text::label(),
                 p.text,
             );
         }
@@ -116,7 +116,7 @@ pub fn place_row(ui: &mut Ui, place: &PlaceRow, width: f32) -> egui::Response {
                 pos2(right, rect.center().y),
                 Align2::RIGHT_CENTER,
                 free,
-                theme::medium(13.0),
+                theme::text::label(),
                 p.text,
             );
         }
@@ -125,7 +125,7 @@ pub fn place_row(ui: &mut Ui, place: &PlaceRow, width: f32) -> egui::Response {
                 pos2(right, rect.center().y),
                 Align2::RIGHT_CENTER,
                 &place.note,
-                theme::medium(13.0),
+                theme::text::label(),
                 p.text,
             );
         }
@@ -138,7 +138,11 @@ pub fn section_label(ui: &mut Ui, side: f32, text: &str) {
     let p = theme::palette(ui.ctx());
     ui.horizontal(|ui| {
         ui.add_space(side);
-        ui.label(RichText::new(text).font(theme::bold(17.0)).color(p.text));
+        ui.label(
+            RichText::new(text)
+                .font(theme::text::section())
+                .color(p.text),
+        );
     });
     ui.add_space(6.0);
 }
@@ -172,13 +176,13 @@ pub fn recent_row(
         Icon::Folder,
         p.text,
     );
-    let name = painter.layout_no_wrap(name.to_string(), theme::semibold(14.0), p.text);
+    let name = painter.layout_no_wrap(name.to_string(), theme::text::strong(), p.text);
     let name_width = name.size().x;
     painter.galley(pos2(left + 30.0, y - name.size().y / 2.0), name, p.text);
     let path = text_line(
         painter,
         path,
-        theme::regular(13.0),
+        theme::text::small(),
         p.text_muted,
         (width - name_width - 300.0).max(40.0),
     );
@@ -191,15 +195,132 @@ pub fn recent_row(
         pos2(right, y),
         Align2::RIGHT_CENTER,
         when,
-        theme::regular(13.0),
+        theme::text::small(),
         p.text_muted,
     );
     painter.text(
         pos2(right - 112.0, y),
         Align2::RIGHT_CENTER,
         value,
-        theme::semibold(14.0),
+        theme::text::strong(),
         p.text,
     );
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A recent scan, as `welcome` lists it.
+pub struct RecentRow {
+    pub name: String,
+    pub path: String,
+    /// The figure on the right: how big it was, or what there was to clear.
+    pub value: String,
+    /// When it was scanned ("3 days ago").
+    pub when: String,
+}
+
+/// What an app's welcome screen says and offers.
+pub struct Welcome<'a> {
+    /// Keeps the screen's parts apart from another app's in the hub ("disk").
+    pub id: &'a str,
+    pub title: &'a str,
+    /// What the app does, under the title.
+    pub blurb: &'a str,
+    /// The longest line of the blurb, for reading; the rows use the full width.
+    pub blurb_width: f32,
+    /// The heading over the places ("Disks").
+    pub places_label: &'a str,
+    pub places: &'a [PlaceRow],
+    /// Listed under "Recent" when there are any.
+    pub recent: &'a [RecentRow],
+    /// The footer's note on dropping a folder onto the window.
+    pub drop_hint: &'a str,
+    /// macOS: the footer's link to how protected folders can be read.
+    pub protected_link: &'a str,
+}
+
+/// What was clicked on a welcome screen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WelcomeClick {
+    /// The place at this index of `Welcome::places`.
+    Place(usize),
+    /// The scan at this index of `Welcome::recent`.
+    Recent(usize),
+    /// The link to how protected folders can be read.
+    ProtectedFolders,
+}
+
+/// The right side of an app's first screen: its title and what it does, the places to
+/// scan, recent scans, and a footer about dropping folders and protected folders.
+pub fn welcome(ui: &mut Ui, welcome: &Welcome) -> Option<WelcomeClick> {
+    let p = theme::palette(ui.ctx());
+    let mut clicked = None;
+    egui::Panel::bottom(format!("{}-welcome-footer", welcome.id))
+        .frame(egui::Frame::new().inner_margin(egui::Margin::symmetric(4, 10)))
+        .show_separator_line(false)
+        .show(ui, |ui| {
+            let width = (ui.available_width() - 32.0).max(0.0);
+            ui.horizontal(|ui| {
+                ui.add_space(16.0);
+                ui.set_max_width(width + 16.0);
+                ui.label(RichText::new(welcome.drop_hint).color(p.text_muted));
+                if crate::frame::MAC {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if super::link(ui, welcome.protected_link, 14.0).clicked() {
+                            clicked = Some(WelcomeClick::ProtectedFolders);
+                        }
+                    });
+                }
+            });
+        });
+    egui::ScrollArea::vertical()
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            let width = (ui.available_width() - 32.0).max(0.0);
+            let side = 16.0;
+            let indent = |ui: &mut Ui| ui.add_space(side);
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                indent(ui);
+                ui.vertical(|ui| {
+                    ui.set_max_width(width);
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    ui.label(RichText::new(welcome.title).font(theme::text::headline()));
+                    ui.set_max_width(width.min(welcome.blurb_width));
+                    ui.label(
+                        RichText::new(welcome.blurb)
+                            .font(theme::text::lede())
+                            .color(p.text_muted),
+                    );
+                });
+            });
+            ui.add_space(26.0);
+
+            section_label(ui, side, welcome.places_label);
+            for (i, place) in welcome.places.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    indent(ui);
+                    if place_row(ui, place, width).clicked() {
+                        clicked = Some(WelcomeClick::Place(i));
+                    }
+                });
+                ui.add_space(10.0);
+            }
+
+            if !welcome.recent.is_empty() {
+                ui.add_space(20.0);
+                section_label(ui, side, "Recent");
+                for (i, scan) in welcome.recent.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        indent(ui);
+                        if recent_row(ui, &scan.name, &scan.path, &scan.value, &scan.when, width)
+                            .clicked()
+                        {
+                            clicked = Some(WelcomeClick::Recent(i));
+                        }
+                    });
+                }
+            }
+            ui.add_space(24.0);
+        });
+    clicked
 }

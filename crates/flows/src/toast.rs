@@ -78,7 +78,7 @@ fn pill(ctx: &egui::Context, id: egui::Id, message: &str, spinner: bool) {
                             ui.add(
                                 egui::Label::new(
                                     RichText::new(message)
-                                        .font(theme::semibold(13.0))
+                                        .font(theme::text::small_strong())
                                         .color(p.accent_fill_text),
                                 )
                                 .extend(),
@@ -90,7 +90,7 @@ fn pill(ctx: &egui::Context, id: egui::Id, message: &str, spinner: bool) {
                     ui.add(
                         egui::Label::new(
                             RichText::new(message)
-                                .font(theme::semibold(13.0))
+                                .font(theme::text::small_strong())
                                 .color(p.accent_fill_text),
                         )
                         .extend(),

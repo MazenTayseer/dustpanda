@@ -81,7 +81,7 @@ fn toolbar(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
             edit,
             egui::TextEdit::singleline(&mut text)
                 .hint_text("Search apps")
-                .font(theme::regular(14.0))
+                .font(theme::text::body())
                 .frame(egui::Frame::NONE)
                 .align(egui::Align2::LEFT_CENTER)
                 .margin(egui::Margin::ZERO),
@@ -160,7 +160,7 @@ fn app_row(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>)
         pos2(rect.right() - 14.0, y),
         Align2::RIGHT_CENTER,
         format::bytes(shown.size(entry)),
-        theme::semibold(13.0),
+        theme::text::small_strong(),
         p.text,
     );
     let mut swatch = Rect::from_center_size(pos2(size.left() - 17.0, y), vec2(10.0, 10.0));
@@ -176,14 +176,14 @@ fn app_row(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>)
         pos2(swatch.left() - 8.0, y),
         Align2::RIGHT_CENTER,
         age,
-        theme::regular(13.0),
+        theme::text::small(),
         p.text_muted,
     );
     let text_left = tile.right() + 8.0;
     let name = widgets::text_line(
         painter,
         &entry.name,
-        theme::semibold(14.0),
+        theme::text::strong(),
         p.text,
         age.left() - 10.0 - text_left,
     );
@@ -233,7 +233,7 @@ fn piece_row(ui: &mut Ui, shown: &Shown, entry: &Entry, piece: Piece, actions: &
         pos2(rect.right() - 14.0, y),
         Align2::RIGHT_CENTER,
         format::bytes(tree.node(piece.id).size),
-        theme::medium(13.0),
+        theme::text::label(),
         ink,
     );
     let text_left = x + 40.0;
@@ -245,7 +245,7 @@ fn piece_row(ui: &mut Ui, shown: &Shown, entry: &Entry, piece: Piece, actions: &
     let label = widgets::text_line(
         painter,
         &label,
-        theme::medium(13.0),
+        theme::text::label(),
         ink,
         size.left() - 10.0 - text_left,
     );
@@ -325,7 +325,7 @@ pub fn details(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
                 let is_path = line.starts_with('/') || line.starts_with('~');
                 let label = egui::Label::new(
                     RichText::new(line)
-                        .font(theme::regular(13.0))
+                        .font(theme::text::small())
                         .color(p.text_muted),
                 );
                 ui.add(if is_path {

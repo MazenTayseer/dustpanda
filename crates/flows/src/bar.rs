@@ -137,7 +137,7 @@ pub fn basket(
                 );
                 row.label(
                     RichText::new(more)
-                        .font(theme::semibold(13.0))
+                        .font(theme::text::small_strong())
                         .color(p.text_muted),
                 );
             }
@@ -206,13 +206,13 @@ fn chip(ui: &mut Ui, tree: &Tree, marks: &dyn Marks, id: NodeId, events: &mut Ve
     let name = widgets::text_line(
         ui.painter(),
         crate::name_of(marks, tree, id),
-        theme::semibold(13.0),
+        theme::text::small_strong(),
         ink,
         170.0,
     );
     let size = ui.painter().layout_no_wrap(
         format::bytes(crate::size_of(marks, tree, id)),
-        theme::regular(13.0),
+        theme::text::small(),
         ink,
     );
     let width = 10.0 + name.size().x + 8.0 + size.size().x + 4.0 + 18.0 + 4.0;

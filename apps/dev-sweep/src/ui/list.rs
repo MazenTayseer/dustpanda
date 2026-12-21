@@ -204,14 +204,14 @@ fn bulk_row(ui: &mut Ui, scan: &Scan, label: &str, value: &str, enabled: bool) -
         pos2(rect.left() + 10.0, y),
         Align2::LEFT_CENTER,
         label,
-        theme::medium(14.0),
+        theme::text::row(),
         ink,
     );
     painter.text(
         pos2(rect.right() - 10.0, y),
         Align2::RIGHT_CENTER,
         value,
-        theme::medium(13.0),
+        theme::text::label(),
         if enabled { p.text_muted } else { p.text_faint },
     );
     if enabled {
@@ -261,13 +261,13 @@ fn root_row(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
         pos2(rect.right() - 14.0, y),
         Align2::RIGHT_CENTER,
         format::bytes(scan.side().total),
-        theme::semibold(13.0),
+        theme::text::small_strong(),
         p.text,
     );
     let name = widgets::text_line(
         painter,
         &name,
-        theme::semibold(14.0),
+        theme::text::strong(),
         p.text,
         size.left() - x - 50.0,
     );
@@ -314,7 +314,7 @@ fn section_row(ui: &mut Ui, scan: &Scan, section: Section, actions: &mut Vec<Act
         pos2(rect.right() - 14.0, y),
         Align2::RIGHT_CENTER,
         format::bytes(scan.side().section_size(section)),
-        theme::semibold(12.0),
+        theme::text::caption_strong(),
         ink,
     );
     let name = widgets::text_line(
@@ -391,7 +391,7 @@ fn project_row(ui: &mut Ui, scan: &Scan, rank: usize, actions: &mut Vec<Action>)
         pos2(rect.right() - 14.0, y),
         Align2::RIGHT_CENTER,
         format::bytes(if all_kept { project.kept } else { project.size }),
-        theme::semibold(13.0),
+        theme::text::small_strong(),
         if all_kept { p.text_muted } else { p.text },
     );
     let swatch = Rect::from_center_size(pos2(size.left() - 17.0, y), vec2(10.0, 10.0));
@@ -408,14 +408,14 @@ fn project_row(ui: &mut Ui, scan: &Scan, rank: usize, actions: &mut Vec<Action>)
         pos2(swatch.left() - 8.0, y),
         Align2::RIGHT_CENTER,
         age,
-        theme::regular(13.0),
+        theme::text::small(),
         p.text_muted,
     );
     let text_left = x + 40.0;
     let name = widgets::text_line(
         painter,
         &name,
-        theme::semibold(14.0),
+        theme::text::strong(),
         p.text,
         age.left() - 10.0 - text_left,
     );
@@ -464,7 +464,7 @@ fn folder_row(ui: &mut Ui, scan: &Scan, index: usize, actions: &mut Vec<Action>)
         pos2(rect.right() - 14.0, y),
         Align2::RIGHT_CENTER,
         format::bytes(finding.size),
-        theme::medium(13.0),
+        theme::text::label(),
         ink,
     );
     // "kept", or a terminal mark for what the tool's own command clears.
@@ -475,7 +475,7 @@ fn folder_row(ui: &mut Ui, scan: &Scan, index: usize, actions: &mut Vec<Action>)
                 pos2(right - 10.0, y),
                 Align2::RIGHT_CENTER,
                 "kept",
-                theme::regular(13.0),
+                theme::text::small(),
                 p.text_muted,
             )
             .left();
@@ -495,7 +495,7 @@ fn folder_row(ui: &mut Ui, scan: &Scan, index: usize, actions: &mut Vec<Action>)
     let name = widgets::text_line(
         painter,
         &name,
-        theme::medium(14.0),
+        theme::text::row(),
         ink,
         right - 10.0 - text_left,
     );

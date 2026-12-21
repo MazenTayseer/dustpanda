@@ -220,6 +220,8 @@ All values live on `kit::theme::Palette`; read them through `theme::palette(ctx)
 Weights come from the variable axis through named families: `theme::regular` 400, `medium` 500, `semibold` 600, `bold` 700, `heavy` 800 in Hanken and 700 in Onest. `mono` and `condensed` remain as aliases (medium and semibold of the theme font) for older call sites; neither face has tabular figures, so columns of sizes are right-aligned instead.
 
 ### Hierarchy
+Each role is a function in `theme::text` (`text::display()`, `text::body()`…); use those rather than a weight and size, so a restyle is one file. Only text that grows with what holds it (map tiles, sunburst labels) picks its own size.
+
 - **Display** (heavy 38px): the one big total in a results header ("306 GB", "37.6 GB"), followed by its place in semibold 19 ("in sam", "to clear").
 - **Headline** (heavy 36px): the welcome screen's title. The scanning count is heavy 96.
 - **Title** (bold 19px): dialog titles.
@@ -233,7 +235,7 @@ Weights come from the variable axis through named families: `theme::regular` 400
 
 A fixed desktop frame: the top bar (56px, on the ground; on macOS the window buttons sit in it, content starts after them), the work area, and the Cleanup bar (68px, `CLEANUP_BAR_HEIGHT`) once there is a scan.
 
-The work area is two columns separated and inset by `PANEL_GAP` 16px:
+The work area is two columns separated and inset by `PANEL_GAP` 16px, built with `frame::side_panel`, `frame::details_strip`, `frame::main_panel` and `frame::main_header`:
 - **Left, the folder panel** (default 330px, resizable from 280–290px): on the welcome screen the folder browser (`flows::folders`) with Scan and Choose a Folder… at its foot; after a scan the scan's folders (Tidybara Disk) or the projects (Tidybara Dev), with the details strip under them. Tidybara Apps has no welcome screen: its left panel is always the app list (Installed / Already removed, a search field, apps oldest first), with the details strip under it.
 - **Right:** the welcome screen (title, lede, place cards up to 800px, recent scans, a footer about dropping folders and protected folders), the scanning panel, or the results header (78px) over the map.
 

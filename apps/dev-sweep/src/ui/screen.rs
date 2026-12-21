@@ -4,13 +4,13 @@ use super::{list, map, places_menu, results, welcome};
 use crate::report::{Report, Side, Tab};
 use crate::rules::{CACHES, Finding, Kind as JunkKind, Rows, Section};
 use crate::tools::{self, ToolItem};
-use eframe::egui::{self, Align, Frame, Layout, Margin, RectAlign, RichText, Ui};
+use eframe::egui::{self, Align, Layout, Margin, RectAlign, Ui};
 use flows::{Collector, Review};
 use kit::format;
-use kit::frame::{self, PANEL_GAP, Surface};
+use kit::frame::{self, PANEL_GAP, Surface, Tone};
 use kit::theme::{self, Palette, ThemeId};
 use kit::widgets::icons::Icon;
-use kit::widgets::{self, Kind};
+use kit::widgets::{self, Nav};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -988,22 +988,11 @@ fn toolbar(
 ) {
     ui.spacing_mut().item_spacing.x = 2.0;
     if nav {
-        if widgets::icon_button(ui, Icon::Back, "Back", false, scan.view.opened.is_some()).clicked()
-        {
-            actions.push(Action::Back);
+        match widgets::nav_buttons(ui, scan.view.opened.is_some(), scan.view.forward.is_some()) {
+            Some(Nav::Back) => actions.push(Action::Back),
+            Some(Nav::Forward) => actions.push(Action::Forward),
+            None => {}
         }
-        if widgets::icon_button(
-            ui,
-            Icon::Forward,
-            "Forward",
-            false,
-            scan.view.forward.is_some(),
-        )
-        .clicked()
-        {
-            actions.push(Action::Forward);
-        }
-        ui.add_space(12.0);
     }
     // The folders above the scan, the scanned folder (back to all projects), and the
     // open project.
@@ -1050,31 +1039,19 @@ fn toolbar(
     });
 }
 
+/// The gear at the right end of the bar. ⌘, opens the same settings.
 fn settings_button(ui: &mut Ui, actions: &mut Vec<Action>) {
-    if widgets::icon_button(ui, Icon::Settings, "Settings (⌘,)", false, true).clicked() {
+    if widgets::settings_button(ui).clicked() {
         actions.push(Action::ShowSettings);
     }
 }
 
 /// A problem, across the top of the work area, with a way to dismiss it.
 fn error_strip(ui: &mut Ui, message: &str, actions: &mut Vec<Action>) {
-    let p = theme::palette(ui.ctx());
-    Frame::new()
-        .fill(p.warning_bg)
-        .stroke(egui::Stroke::new(1.0, p.warning_border))
-        .corner_radius(p.r_panel)
-        .inner_margin(Margin::symmetric(14, 8))
-        .outer_margin(Margin::same(PANEL_GAP))
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(message).color(p.caution));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::button_sized(ui, "Dismiss", Kind::Normal, true, 30.0).clicked() {
-                        actions.push(Action::DismissError);
-                    }
-                });
-            });
-        });
+    let margin = Margin::same(PANEL_GAP);
+    if frame::banner(ui, Tone::Caution, message, &["Dismiss"], margin).is_some() {
+        actions.push(Action::DismissError);
+    }
 }
 
 /// The time now, in seconds since 1970.
@@ -1239,64 +1216,49 @@ impl flows::Screen for Screen {
             error_strip(ui, message, &mut actions);
         }
         // The folder panel on the left: the projects, or places to scan.
-        egui::Panel::left("dev-folders")
-            .resizable(true)
-            .default_size(330.0)
-            .size_range(290.0..=(ui.available_width() - 480.0).max(290.0))
-            .show_separator_line(surface.divides())
-            .frame(Frame::new().inner_margin(surface.side_margin()))
-            .show(ui, |ui| {
-                frame::pane(ui, surface, Margin::symmetric(0, 4), |ui| {
-                    if let Some(scan) = &shown {
-                        egui::Panel::bottom("dev-selection")
-                            .frame(Frame::new())
-                            .show_separator_line(false)
-                            .show(ui, |ui| results::selection_bar(ui, scan, &mut actions));
-                        list::list(ui, scan, &mut actions);
-                    } else {
-                        welcome::folders(ui, &mut self.browser, &self.places, &mut actions);
+        frame::side_panel(ui, surface, "dev-folders", 290.0, 480.0, |ui| {
+            if let Some(scan) = &shown {
+                frame::details_strip(ui, "dev-selection", |ui| {
+                    results::selection_bar(ui, scan, &mut actions)
+                });
+                list::list(ui, scan, &mut actions);
+            } else {
+                welcome::folders(ui, &mut self.browser, &self.places, &mut actions);
+            }
+        });
+        frame::main_panel(ui, surface, |ui| {
+            if let Some(status) = &new_scan {
+                frame::pane(ui, surface, Margin::same(0), |ui| {
+                    if flows::scanning(ui, status) {
+                        actions.push(Action::CancelScan);
                     }
                 });
-            });
-        egui::CentralPanel::default()
-            .frame(Frame::new().inner_margin(surface.main_margin()))
-            .show(ui, |ui| {
-                if let Some(status) = &new_scan {
-                    frame::pane(ui, surface, Margin::same(0), |ui| {
-                        if flows::scanning(ui, status) {
-                            actions.push(Action::CancelScan);
-                        }
+            } else if let (Some(scan), Some(summary)) = (&shown, self.session.summary()) {
+                frame::main_header(ui, |ui| {
+                    results::header(
+                        ui,
+                        scan,
+                        summary,
+                        self.session.last_duration(),
+                        self.places.full_disk_access,
+                        &mut actions,
+                    );
+                });
+                if scan.side().findings.is_empty() {
+                    frame::pane(ui, surface, Margin::same(16), |ui| {
+                        results::nothing(ui, scan, &mut actions)
                     });
-                } else if let (Some(scan), Some(summary)) = (&shown, self.session.summary()) {
-                    ui.add_space(4.0);
-                    Frame::new()
-                        .inner_margin(Margin::symmetric(4, 0))
-                        .show(ui, |ui| {
-                            results::header(
-                                ui,
-                                scan,
-                                summary,
-                                self.session.last_duration(),
-                                self.places.full_disk_access,
-                                &mut actions,
-                            );
-                        });
-                    ui.add_space(10.0);
-                    if scan.side().findings.is_empty() {
-                        frame::pane(ui, surface, Margin::same(16), |ui| {
-                            results::nothing(ui, scan, &mut actions)
-                        });
-                    } else if p.map_on_panel {
-                        frame::pane(ui, surface, Margin::same(6), |ui| {
-                            map::map(ui, scan, &mut actions)
-                        });
-                    } else {
-                        map::map(ui, scan, &mut actions);
-                    }
+                } else if p.map_on_panel {
+                    frame::pane(ui, surface, Margin::same(6), |ui| {
+                        map::map(ui, scan, &mut actions)
+                    });
                 } else {
-                    welcome::show(ui, &self.places, &self.recent, now, &mut actions);
+                    map::map(ui, scan, &mut actions);
                 }
-            });
+            } else {
+                welcome::show(ui, &self.places, &self.recent, now, &mut actions);
+            }
+        });
         self.queued.extend(actions);
     }
 

@@ -2,8 +2,7 @@
 //! "Tidybara helper panel"). Reports what the person did as `Did`s.
 
 use egui::{
-    Align, Color32, Frame, Layout, Margin, Rect, RichText, Role, Sense, Stroke, StrokeKind, Ui,
-    Vec2, WidgetInfo, vec2,
+    Align, Frame, Layout, Margin, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
 };
 use kit::frame::{PANEL_GAP, Surface};
 use kit::theme::{self, Palette};
@@ -52,41 +51,7 @@ pub(crate) const SENDS: &str = "Sends names, sizes and dates. Never what's insid
 
 /// "AI Helper" with the sparkle, filled while the panel is open.
 pub(crate) fn toggle_button(ui: &mut Ui, open: bool) -> egui::Response {
-    let p = theme::palette_in(ui);
-    let label = "AI Helper";
-    let galley =
-        ui.painter()
-            .layout_no_wrap(label.into(), theme::semibold(14.0), Color32::PLACEHOLDER);
-    let size = vec2(
-        14.0 + 16.0 + 7.0 + galley.size().x + 14.0,
-        theme::CONTROL_HEIGHT,
-    );
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, open, label));
-    if ui.is_rect_visible(rect) {
-        let (fill, border, ink) = if open {
-            (p.accent_fill, p.accent_fill, p.accent_fill_text)
-        } else if response.hovered() {
-            (p.hover, p.border_strong, p.text)
-        } else {
-            (p.bg, p.border_strong, p.text)
-        };
-        ui.painter().rect(
-            rect,
-            p.r_control,
-            fill,
-            Stroke::new(1.0, border),
-            StrokeKind::Inside,
-        );
-        let icon = Rect::from_min_size(rect.left_center() + vec2(14.0, -8.0), Vec2::splat(16.0));
-        widgets::icons::paint(ui.painter(), icon, Icon::Sparkle, ink);
-        ui.painter().galley(
-            icon.right_top() + vec2(7.0, 8.0 - galley.size().y / 2.0),
-            galley,
-            ink,
-        );
-    }
-    response
+    widgets::toggle_button(ui, Icon::Sparkle, "AI Helper", open)
 }
 
 /// The panel on the window's right.
@@ -121,7 +86,7 @@ pub(crate) fn show(
                 header(ui, p, matches!(view, View::Ready), did);
                 match view {
                     View::Off => off(ui, p, did),
-                    View::Checking => checking(ui, p),
+                    View::Checking => checking(ui),
                     View::Missing => missing(ui, p, did),
                     View::SignedOut => signed_out(ui, p, did),
                     View::Failed(why) => failed(ui, p, why, did),
@@ -150,7 +115,7 @@ fn header(ui: &mut Ui, p: &Palette, ready: bool, did: &mut Vec<Did>) {
     );
     if ready {
         bar.add_space(2.0);
-        pill(&mut bar, p, "Claude Code");
+        widgets::pill(&mut bar, "Claude Code");
     }
     bar.with_layout(Layout::right_to_left(Align::Center), |bar| {
         if widgets::icon_button(bar, Icon::Close, "Close AI helper", false, true).clicked() {
@@ -184,7 +149,7 @@ fn off(ui: &mut Ui, p: &Palette, did: &mut Vec<Did>) {
                     "The AI helper explains what things are and suggests what to clear. Its \
                  suggestions go to Cleanup. You still decide what moves to the Trash.",
                 )
-                .font(theme::regular(14.0))
+                .font(theme::text::body())
                 .color(p.text_muted),
             );
             Frame::new()
@@ -217,12 +182,12 @@ fn off(ui: &mut Ui, p: &Palette, did: &mut Vec<Did>) {
                                 ui.spacing_mut().item_spacing.y = 2.0;
                                 ui.label(
                                     RichText::new(*title)
-                                        .font(theme::semibold(13.0))
+                                        .font(theme::text::small_strong())
                                         .color(p.text),
                                 );
                                 ui.label(
                                     RichText::new(*text)
-                                        .font(theme::regular(13.0))
+                                        .font(theme::text::small())
                                         .color(p.text_muted),
                                 );
                             });
@@ -243,22 +208,8 @@ fn off(ui: &mut Ui, p: &Palette, did: &mut Vec<Did>) {
         });
 }
 
-fn checking(ui: &mut Ui, p: &Palette) {
-    ui.with_layout(
-        Layout::centered_and_justified(egui::Direction::TopDown),
-        |ui| {
-            ui.vertical_centered(|ui| {
-                ui.add_space((ui.available_height() / 2.0 - 30.0).max(0.0));
-                ui.add(egui::Spinner::new().size(24.0).color(p.text));
-                ui.add_space(8.0);
-                ui.label(
-                    RichText::new("Looking for Claude Code…")
-                        .font(theme::regular(14.0))
-                        .color(p.text_muted),
-                );
-            });
-        },
-    );
+fn checking(ui: &mut Ui) {
+    widgets::waiting_state(ui, None, &["Looking for Claude Code…"]);
 }
 
 /// A short notice in the middle of the panel: an icon, a title, a line, then `actions`.
@@ -278,10 +229,14 @@ fn notice(
             ui.spacing_mut().item_spacing.y = 10.0;
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
             widgets::icons::paint(ui.painter(), rect, icon, p.text_muted);
-            ui.label(RichText::new(title).font(theme::bold(19.0)).color(p.text));
+            ui.label(
+                RichText::new(title)
+                    .font(theme::text::title())
+                    .color(p.text),
+            );
             ui.label(
                 RichText::new(line)
-                    .font(theme::regular(14.0))
+                    .font(theme::text::body())
                     .color(p.text_muted),
             );
             ui.add_space(6.0);
@@ -318,31 +273,10 @@ fn signed_out(ui: &mut Ui, p: &Palette, did: &mut Vec<Did>) {
         "Claude Code isn't signed in",
         "Run this in Terminal to sign in, then check again.",
         |ui| {
-            Frame::new()
-                .fill(p.sunk)
-                .corner_radius(p.r_control)
-                .inner_margin(Margin {
-                    left: 14,
-                    right: 6,
-                    top: 5,
-                    bottom: 5,
-                })
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(ai::detect::CLAUDE)
-                                .font(theme::mono(14.0))
-                                .color(p.text),
-                        );
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if widgets::button_sized(ui, "Copy", Kind::Normal, true, 30.0).clicked()
-                            {
-                                did.push(Did::CopySignIn);
-                            }
-                        });
-                    });
-                });
+            let width = ui.available_width();
+            if widgets::command_box(ui, ai::detect::CLAUDE, width, true) {
+                did.push(Did::CopySignIn);
+            }
             ui.add_space(4.0);
             if widgets::button(ui, "Check Again", Kind::Primary, true).clicked() {
                 did.push(Did::CheckAgain);
@@ -365,19 +299,6 @@ fn failed(ui: &mut Ui, p: &Palette, why: &str, did: &mut Vec<Did>) {
             }
         },
     );
-}
-
-/// A small label on a sunk background: which program the helper runs on.
-fn pill(ui: &mut Ui, p: &Palette, text: &str) {
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), theme::medium(12.0), p.text_muted);
-    let (rect, response) =
-        ui.allocate_exact_size(vec2(galley.size().x + 16.0, 22.0), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
-    ui.painter().rect_filled(rect, p.r_control.min(6), p.sunk);
-    ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, p.text_muted);
 }
 
 /// The chat: what was said, scrolling, over the question box.
@@ -412,7 +333,7 @@ fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat, did: &mut Vec<Did>) {
     if chat.entries.is_empty() {
         ui.label(
             RichText::new(EMPTY_CHAT)
-                .font(theme::regular(14.0))
+                .font(theme::text::body())
                 .color(p.text_muted),
         );
     }
@@ -429,7 +350,7 @@ fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat, did: &mut Vec<Did>) {
                             ui.set_max_width(260.0);
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(text).font(theme::regular(14.0)).color(p.text),
+                                    RichText::new(text).font(theme::text::body()).color(p.text),
                                 )
                                 .wrap(),
                             );
@@ -438,7 +359,7 @@ fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat, did: &mut Vec<Did>) {
             }
             Entry::Assistant(text) => {
                 ui.add(
-                    egui::Label::new(RichText::new(text).font(theme::regular(14.0)).color(p.text))
+                    egui::Label::new(RichText::new(text).font(theme::text::body()).color(p.text))
                         .wrap(),
                 );
             }
@@ -449,7 +370,7 @@ fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat, did: &mut Vec<Did>) {
                     widgets::icons::paint(ui.painter(), icon, Icon::Check, p.text_faint);
                     ui.label(
                         RichText::new(text)
-                            .font(theme::regular(12.0))
+                            .font(theme::text::caption())
                             .color(p.text_faint),
                     );
                 });
@@ -458,7 +379,7 @@ fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat, did: &mut Vec<Did>) {
                 ui.add(
                     egui::Label::new(
                         RichText::new(text)
-                            .font(theme::regular(13.0))
+                            .font(theme::text::small())
                             .color(p.caution),
                     )
                     .wrap(),
@@ -471,7 +392,7 @@ fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat, did: &mut Vec<Did>) {
             ui.add(egui::Spinner::new().size(13.0).color(p.text_muted));
             ui.label(
                 RichText::new("Thinking…")
-                    .font(theme::regular(13.0))
+                    .font(theme::text::small())
                     .color(p.text_muted),
             );
         });
@@ -505,13 +426,13 @@ fn suggestion(ui: &mut Ui, p: &Palette, entry: usize, card: &Suggestion, did: &m
                         ui.horizontal(|ui| {
                             ui.label(
                                 RichText::new(&item.name)
-                                    .font(theme::medium(13.0))
+                                    .font(theme::text::label())
                                     .color(p.text),
                             );
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(
                                     RichText::new(format::bytes(item.size))
-                                        .font(theme::regular(12.0))
+                                        .font(theme::text::caption())
                                         .color(p.text_muted),
                                 );
                             });
@@ -520,7 +441,7 @@ fn suggestion(ui: &mut Ui, p: &Palette, entry: usize, card: &Suggestion, did: &m
                             ui.add(
                                 egui::Label::new(
                                     RichText::new(&item.reason)
-                                        .font(theme::regular(12.0))
+                                        .font(theme::text::caption())
                                         .color(p.text_muted),
                                 )
                                 .wrap(),
@@ -548,7 +469,7 @@ fn suggestion(ui: &mut Ui, p: &Palette, entry: usize, card: &Suggestion, did: &m
             if card.added {
                 ui.label(
                     RichText::new("Added to Cleanup")
-                        .font(theme::medium(13.0))
+                        .font(theme::text::label())
                         .color(p.text_muted),
                 );
             } else {
@@ -580,7 +501,7 @@ fn ask(ui: &mut Ui, p: &Palette, chat: &mut Chat, did: &mut Vec<Did>) {
                 let width = ui.available_width() - 32.0 - 8.0;
                 let edit = egui::TextEdit::multiline(&mut chat.input)
                     .hint_text("Ask about this scan…")
-                    .font(theme::regular(14.0))
+                    .font(theme::text::body())
                     .text_color(p.text)
                     .frame(Frame::NONE)
                     .desired_rows(2)
@@ -593,7 +514,10 @@ fn ask(ui: &mut Ui, p: &Palette, chat: &mut Chat, did: &mut Vec<Did>) {
                 let entered = response.has_focus()
                     && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift);
                 ui.with_layout(Layout::bottom_up(Align::Max), |ui| {
-                    if send_button(ui, p, can_send).clicked() || (entered && can_send) {
+                    if widgets::primary_icon_button(ui, Icon::SortUp, "Send", can_send, 32.0)
+                        .clicked()
+                        || (entered && can_send)
+                    {
                         did.push(Did::Send);
                     }
                 });
@@ -601,29 +525,7 @@ fn ask(ui: &mut Ui, p: &Palette, chat: &mut Chat, did: &mut Vec<Did>) {
         });
     ui.label(
         RichText::new(SENDS)
-            .font(theme::regular(12.0))
+            .font(theme::text::caption())
             .color(p.text_faint),
     );
-}
-
-/// The square button with an arrow that sends the question.
-fn send_button(ui: &mut Ui, p: &Palette, enabled: bool) -> egui::Response {
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (rect, response) = ui.allocate_exact_size(Vec2::splat(32.0), sense);
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, "Send"));
-    if ui.is_rect_visible(rect) {
-        let (fill, ink) = if enabled {
-            (p.accent_fill, p.accent_fill_text)
-        } else {
-            (p.sunk, p.text_faint)
-        };
-        ui.painter().rect_filled(rect, p.r_control, fill);
-        let icon = Rect::from_center_size(rect.center(), Vec2::splat(14.0));
-        widgets::icons::paint(ui.painter(), icon, Icon::SortUp, ink);
-    }
-    response
 }

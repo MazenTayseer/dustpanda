@@ -9,6 +9,8 @@ mod fonts;
 mod ramp;
 mod themes;
 
+pub mod text;
+
 pub use fonts::{Font, bold, condensed, heavy, medium, mono, regular, semibold};
 pub use ramp::{AGE_STEPS, Ramp, age_step, size_steps};
 pub use themes::ThemeId;
@@ -234,11 +236,11 @@ fn style(ctx: &egui::Context, theme: Theme, p: &Palette) {
     ctx.style_mut_of(theme, |style| {
         use egui::TextStyle::*;
         style.text_styles = [
-            (Small, regular(12.0)),
-            (Body, regular(14.0)),
-            (Button, semibold(14.0)),
-            (Heading, bold(20.0)),
-            (Monospace, mono(12.0)),
+            (Small, text::caption()),
+            (Body, text::body()),
+            (Button, text::button()),
+            (Heading, text::heading()),
+            (Monospace, text::code()),
         ]
         .into();
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);

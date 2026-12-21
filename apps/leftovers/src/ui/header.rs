@@ -6,7 +6,7 @@ use crate::inventory::Tab;
 use eframe::egui::{self, Align2, Rect, RichText, Sense, Ui, pos2, vec2};
 use kit::format;
 use kit::theme::{self, AGE_STEPS};
-use kit::widgets::{self, icons};
+use kit::widgets;
 use std::time::Instant;
 
 /// How tall the header is.
@@ -100,7 +100,7 @@ pub fn header(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
     let words = widgets::text_line(
         painter,
         &words,
-        theme::bold(19.0),
+        theme::text::title(),
         p.text,
         (words_right - big.right() - 12.0).max(40.0),
     );
@@ -113,7 +113,7 @@ pub fn header(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
     let line = widgets::text_line(
         painter,
         &line,
-        theme::regular(13.0),
+        theme::text::small(),
         p.text_muted,
         (words_right - top.left()).max(80.0),
     );
@@ -131,7 +131,7 @@ pub fn header(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
         .count() as u64;
     if blocked > 0 && shown.opened().is_none() && shown.full_disk_access == Some(false) {
         let text = format!("{} not fully measured", format::plural(blocked, "place"));
-        let link = painter.layout_no_wrap(text.clone(), theme::regular(13.0), p.text);
+        let link = painter.layout_no_wrap(text.clone(), theme::text::small(), p.text);
         let at = pos2(line_rect.left(), line_rect.bottom() + 4.0);
         let link_rect = Rect::from_min_size(at, link.size());
         painter.galley(at, link, p.text);
@@ -153,23 +153,11 @@ pub fn header(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
 
 /// The map's place while the apps are looked through.
 pub fn waiting(ui: &mut Ui, started: Option<Instant>) {
-    let p = theme::palette(ui.ctx());
-    ui.vertical_centered(|ui| {
-        ui.add_space((ui.available_height() / 2.0 - 60.0).max(16.0));
-        ui.add(egui::Spinner::new().size(28.0).color(p.text_muted));
-        ui.add_space(14.0);
-        ui.label(RichText::new("Looking through your apps").font(theme::bold(20.0)));
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new("Measuring each app and what it keeps in your Library.")
-                .color(p.text_muted),
-        );
-        if started.is_some_and(|t| t.elapsed().as_secs() >= 4) {
-            ui.label(
-                RichText::new("Large apps and libraries take a little longer.").color(p.text_muted),
-            );
-        }
-    });
+    let mut lines = vec!["Measuring each app and what it keeps in your Library."];
+    if started.is_some_and(|t| t.elapsed().as_secs() >= 4) {
+        lines.push("Large apps and libraries take a little longer.");
+    }
+    widgets::waiting_state(ui, Some("Looking through your apps"), &lines);
 }
 
 /// The app panel while the apps are looked through.
@@ -185,7 +173,6 @@ pub fn waiting_list(ui: &mut Ui) {
 
 /// The map's place when the list shown has no apps.
 pub fn nothing(ui: &mut Ui, shown: &Shown) {
-    let p = shown.palette;
     let searching = !shown.view.search.trim().is_empty();
     let (title, text) = match (searching, shown.view.tab) {
         (true, _) => (
@@ -201,20 +188,5 @@ pub fn nothing(ui: &mut Ui, shown: &Shown) {
             "Tidybara Apps looked in /Applications and in the Applications folder of your home folder.".to_string(),
         ),
     };
-    ui.vertical_centered(|ui| {
-        ui.add_space((ui.available_height() / 2.0 - 110.0).max(16.0));
-        let (badge, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
-        ui.painter().rect_filled(badge, p.r_panel, p.accent_fill);
-        icons::paint(
-            ui.painter(),
-            badge.shrink(14.0),
-            icons::Icon::Check,
-            p.accent_fill_text,
-        );
-        ui.add_space(14.0);
-        ui.label(RichText::new(title).font(theme::bold(20.0)));
-        ui.add_space(4.0);
-        ui.set_max_width(420.0);
-        ui.label(RichText::new(text).color(p.text_muted));
-    });
+    widgets::empty_state(ui, &title, &text, None);
 }

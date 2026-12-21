@@ -145,7 +145,7 @@ pub fn folders(ui: &mut Ui, browser: &mut Browser) -> Option<Pick> {
         pos2(title.left() + 14.0, title.center().y + 2.0),
         Align2::LEFT_CENTER,
         "Folders",
-        theme::medium(13.0),
+        theme::text::label(),
         p.text_muted,
     );
     egui::ScrollArea::vertical()

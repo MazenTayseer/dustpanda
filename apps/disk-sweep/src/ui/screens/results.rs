@@ -58,7 +58,7 @@ pub fn header(
 
     // "306 GB in sam": the total, then where.
     let (value, unit) = format::split_bytes(folder.size);
-    let total = painter.layout_no_wrap(format!("{value} {unit}"), theme::heavy(38.0), p.text);
+    let total = painter.layout_no_wrap(format!("{value} {unit}"), theme::text::display(), p.text);
     let total_rect = Rect::from_min_size(pos2(top.left(), top.top() + 2.0), total.size());
     let total_width = total.size().x;
     painter.galley(total_rect.min, total, p.text);
@@ -74,7 +74,7 @@ pub fn header(
     let where_ = widgets::text_line(
         painter,
         format!("in {name}"),
-        theme::semibold(19.0),
+        theme::text::display_place(),
         p.text,
         (text_right - top.left() - total_width - 10.0).max(10.0),
     );
@@ -107,7 +107,7 @@ pub fn header(
         pos2(top.left(), total_rect.bottom() + 12.0),
         Align2::LEFT_CENTER,
         meta,
-        theme::regular(14.0),
+        theme::text::body(),
         p.text_muted,
     );
     if is_root {
@@ -125,10 +125,10 @@ pub fn header(
             pos2(meta_rect.right(), meta_rect.center().y),
             Align2::LEFT_CENTER,
             " · ",
-            theme::regular(14.0),
+            theme::text::body(),
             p.text_muted,
         );
-        let link = painter.layout_no_wrap(text.clone(), theme::regular(14.0), p.text);
+        let link = painter.layout_no_wrap(text.clone(), theme::text::body(), p.text);
         let link_rect = Rect::from_min_size(
             pos2(dot.right(), meta_rect.center().y - link.size().y / 2.0),
             link.size(),

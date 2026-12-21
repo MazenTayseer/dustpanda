@@ -225,7 +225,7 @@ fn paint_header(painter: &egui::Painter, t: &Tile, r: Rect, p: &theme::Palette) 
     let name_width = name.size().x;
     let whole = name.text() == label.as_str();
     painter.galley(at, name, p.text);
-    let size = painter.layout_no_wrap(format::bytes(t.size), theme::regular(13.0), p.text_muted);
+    let size = painter.layout_no_wrap(format::bytes(t.size), theme::text::small(), p.text_muted);
     if whole && name_width + 5.0 + size.size().x <= max {
         painter.galley(pos2(at.x + name_width + 5.0, at.y), size, p.text_muted);
     }
@@ -244,7 +244,7 @@ fn paint_label(painter: &egui::Painter, t: &Tile, r: Rect, fill: Color32, p: &th
     let (name_font, size_font) = if large {
         (theme::semibold(15.0), theme::heavy(20.0))
     } else {
-        (theme::medium(12.0), theme::regular(12.0))
+        (theme::medium(12.0), theme::text::caption())
     };
     let at = r.min + vec2(pad, if large { 8.0 } else { 4.0 });
     let name = widgets::text_line(painter, label.as_str(), name_font, ink, max);

@@ -38,7 +38,7 @@ pub fn unreadable(ctx: &egui::Context, tree: Option<&Tree>, actions: &mut Vec<Ac
                                     text += "  (needs Full Disk Access)";
                                 }
                                 ui.add(
-                                    egui::Label::new(RichText::new(text).font(theme::mono(12.0)))
+                                    egui::Label::new(RichText::new(text).font(theme::text::code()))
                                         .selectable(true),
                                 );
                             }

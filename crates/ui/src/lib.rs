@@ -2,10 +2,10 @@
 //! workspace root for the rules behind it.
 //!
 //! - `frame`          the shared window: slate top bar (with the window buttons), cleanup
-//!   bar, rounded panels
+//!   bar, rounded panels, banners
 //! - `theme`          colors (Light and Dark), fonts and sizes; `theme::install` once at startup
-//! - `widgets`        buttons, segmented controls, bin plates, the capacity gauge, meters,
-//!   links and the line icons
+//! - `widgets`        buttons (Back/Forward and Settings too), segmented controls, bin plates,
+//!   the capacity gauge, meters, empty states, links and the line icons
 //! - `format`         sizes, counts, percents and times as people read them
 //! - `window_buttons` macOS: centers the window buttons in the app's top bar
 

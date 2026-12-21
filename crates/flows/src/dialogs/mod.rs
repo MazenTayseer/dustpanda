@@ -30,7 +30,7 @@ pub fn dialog(
         .show(ctx, |ui| {
             ui.set_width(520.0);
             ui.spacing_mut().item_spacing.y = 10.0;
-            ui.label(RichText::new(title).font(theme::bold(19.0)));
+            ui.label(RichText::new(title).font(theme::text::title()));
             content(ui);
             ui.add_space(6.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| buttons(ui));

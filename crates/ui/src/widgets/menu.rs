@@ -55,7 +55,7 @@ pub fn row(ui: &mut Ui, icon: Icon, name: &str, value: &str, current: bool) -> e
             p.text_muted,
         );
     }
-    let galley = super::text_line(painter, name, theme::medium(13.0), p.text, room);
+    let galley = super::text_line(painter, name, theme::text::label(), p.text, room);
     painter.galley(pos2(left + 26.0, y - galley.size().y / 2.0), galley, p.text);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

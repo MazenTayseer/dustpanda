@@ -30,7 +30,7 @@ pub fn scanning(ui: &mut Ui, status: &ScanStatus) -> bool {
         ui.horizontal(|ui| {
             let value_width = ui
                 .painter()
-                .layout_no_wrap(value.clone(), theme::heavy(96.0), p.text)
+                .layout_no_wrap(value.clone(), theme::text::counter(), p.text)
                 .size()
                 .x;
             let unit_text = format!("{unit} found");
@@ -41,7 +41,7 @@ pub fn scanning(ui: &mut Ui, status: &ScanStatus) -> bool {
                 .x;
             ui.add_space((ui.available_width() - value_width - unit_width - 14.0) / 2.0);
             ui.spacing_mut().item_spacing.x = 14.0;
-            ui.label(RichText::new(value).font(theme::heavy(96.0)));
+            ui.label(RichText::new(value).font(theme::text::counter()));
             ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
                 ui.add_space(16.0);
                 ui.label(RichText::new(unit_text).font(theme::bold(28.0)));
@@ -95,7 +95,7 @@ pub fn scanning(ui: &mut Ui, status: &ScanStatus) -> bool {
                 pos2(x, rect.top() + 36.0),
                 Align2::CENTER_CENTER,
                 *label,
-                theme::regular(13.0),
+                theme::text::small(),
                 p.text_muted,
             );
         }

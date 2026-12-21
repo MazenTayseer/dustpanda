@@ -1,9 +1,8 @@
 //! Notices under the toolbar: an error, folders macOS kept from the scan, a folder being rescanned.
 
-use crate::ui::widgets::{self, Kind};
 use crate::ui::{Action, format, theme};
-use eframe::egui::{self, Align, Frame, Layout, Margin, RichText, Stroke, Ui};
-use kit::frame::Surface;
+use eframe::egui::{self, Margin, Ui};
+use kit::frame::{self, Surface, Tone};
 use sweep::scan::Session;
 
 /// Problems and notices: an error, folders macOS kept from the scan, a folder being rescanned.
@@ -19,16 +18,8 @@ pub fn banners(
 ) {
     let p = theme::palette(ui.ctx());
     let mut banner =
-        |ui: &mut Ui, id: &str, warning: bool, text: String, buttons: &[(&str, Action)]| {
-            let (fill, line) = if warning {
-                (p.warning_bg, p.warning_border)
-            } else {
-                (p.sunk, p.border)
-            };
-            let frame = Frame::new()
-                .fill(fill)
-                .inner_margin(Margin::symmetric(16, 8))
-                .stroke(Stroke::new(1.0, line));
+        |ui: &mut Ui, id: &str, tone: Tone, text: String, buttons: &[(&str, Action)]| {
+            let frame = frame::banner_frame(p, tone);
             let frame = match surface {
                 Surface::Panels => frame,
                 Surface::Card => frame.corner_radius(p.r_control).outer_margin(Margin {
@@ -38,24 +29,14 @@ pub fn banners(
                     bottom: 0,
                 }),
             };
+            let labels: Vec<&str> = buttons.iter().map(|(label, _)| *label).collect();
             egui::Panel::top(format!("disk-{id}"))
                 .frame(frame)
                 .show_separator_line(surface == Surface::Panels)
                 .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            for (label, action) in buttons.iter().rev() {
-                                if widgets::button_sized(ui, label, Kind::Normal, true, 26.0)
-                                    .clicked()
-                                {
-                                    actions.push(action.clone());
-                                }
-                            }
-                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                ui.add(egui::Label::new(RichText::new(text).color(p.text)).wrap());
-                            });
-                        });
-                    });
+                    if let Some(i) = frame::banner_content(ui, tone, &text, &labels) {
+                        actions.push(buttons[i].1.clone());
+                    }
                 });
         };
 
@@ -65,7 +46,13 @@ pub fn banners(
             buttons.push(("How to Allow Access", Action::ShowFullDiskAccess));
         }
         buttons.push(("Dismiss", Action::DismissError));
-        banner(ui, "error-banner", true, message.to_string(), &buttons);
+        banner(
+            ui,
+            "error-banner",
+            Tone::Caution,
+            message.to_string(),
+            &buttons,
+        );
     }
     let blocked = session.summary().map_or(0, |s| s.privacy_blocked_count);
     if blocked > 0 && !hide_access_banner && !session.is_scanning() {
@@ -76,7 +63,7 @@ pub fn banners(
         banner(
             ui,
             "access-banner",
-            true,
+            Tone::Caution,
             text,
             &[
                 ("How to Allow Access", Action::ShowFullDiskAccess),
@@ -93,7 +80,7 @@ pub fn banners(
         banner(
             ui,
             "rescan-banner",
-            false,
+            Tone::Quiet,
             text,
             &[("Cancel", Action::CancelScan)],
         );

@@ -7,13 +7,13 @@ use crate::find::{self, Domain, Kind as PieceKind, Places};
 use crate::gather::Search;
 use crate::inventory::{Entry, Inventory, Tab};
 use crate::system;
-use eframe::egui::{self, Align, Frame, Layout, Margin, RichText, Ui};
+use eframe::egui::{self, Align, Layout, Margin, Ui};
 use flows::{Collector, Review};
 use kit::format;
-use kit::frame::{self, PANEL_GAP, Surface};
+use kit::frame::{self, PANEL_GAP, Surface, Tone};
 use kit::theme::{self, Palette, ThemeId};
 use kit::widgets::icons::Icon;
-use kit::widgets::{self, Kind};
+use kit::widgets::{self, Kind, Nav};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -773,13 +773,11 @@ fn toolbar(
     let opened = shown.and_then(|s| s.opened());
     let can_forward = shown.is_some_and(|s| s.view.forward.is_some());
     if nav {
-        if widgets::icon_button(ui, Icon::Back, "Back", false, opened.is_some()).clicked() {
-            actions.push(Action::Back);
+        match widgets::nav_buttons(ui, opened.is_some(), can_forward) {
+            Some(Nav::Back) => actions.push(Action::Back),
+            Some(Nav::Forward) => actions.push(Action::Forward),
+            None => {}
         }
-        if widgets::icon_button(ui, Icon::Forward, "Forward", false, can_forward).clicked() {
-            actions.push(Action::Forward);
-        }
-        ui.add_space(12.0);
     }
     let tab = shown.map_or(Tab::Installed, |s| s.view.tab);
     let place = match tab {
@@ -793,7 +791,7 @@ fn toolbar(
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         ui.add_space(12.0);
         ui.spacing_mut().item_spacing.x = 10.0;
-        if widgets::icon_button(ui, Icon::Settings, "Settings (⌘,)", false, true).clicked() {
+        if widgets::settings_button(ui).clicked() {
             actions.push(Action::ShowSettings);
         }
         if widgets::button_sized(ui, "Choose App…", Kind::Normal, !searching, 36.0)
@@ -824,28 +822,15 @@ fn toolbar(
 
 /// A problem, across the top of the work area, with a way to dismiss it.
 fn error_strip(ui: &mut Ui, message: &str, actions: &mut Vec<Action>) {
-    let p = theme::palette(ui.ctx());
-    Frame::new()
-        .fill(p.warning_bg)
-        .stroke(egui::Stroke::new(1.0, p.warning_border))
-        .corner_radius(p.r_panel)
-        .inner_margin(Margin::symmetric(14, 8))
-        .outer_margin(Margin {
-            left: PANEL_GAP,
-            right: PANEL_GAP,
-            top: 0,
-            bottom: PANEL_GAP,
-        })
-        .show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(message).color(p.caution));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::button_sized(ui, "Dismiss", Kind::Normal, true, 30.0).clicked() {
-                        actions.push(Action::DismissError);
-                    }
-                });
-            });
-        });
+    let margin = Margin {
+        left: PANEL_GAP,
+        right: PANEL_GAP,
+        top: 0,
+        bottom: PANEL_GAP,
+    };
+    if frame::banner(ui, Tone::Caution, message, &["Dismiss"], margin).is_some() {
+        actions.push(Action::DismissError);
+    }
 }
 
 /// The time now, in seconds since 1970.
@@ -983,48 +968,40 @@ impl flows::Screen for Screen {
         if let Some(message) = &self.error {
             error_strip(ui, message, &mut actions);
         }
-        egui::Panel::left("leftovers-apps")
-            .resizable(true)
-            .default_size(330.0)
-            .size_range(300.0..=(ui.available_width() - 520.0).max(300.0))
-            .show_separator_line(surface.divides())
-            .frame(Frame::new().inner_margin(surface.side_margin()))
-            .show(ui, |ui| {
-                frame::pane(ui, surface, Margin::symmetric(0, 4), |ui| match &shown {
-                    Some(shown) => {
-                        egui::Panel::bottom("leftovers-details")
-                            .frame(Frame::new())
-                            .show_separator_line(false)
-                            .show(ui, |ui| list::details(ui, shown, &mut actions));
-                        list::list(ui, shown, &mut actions);
-                    }
-                    None => header::waiting_list(ui),
-                });
-            });
-        egui::CentralPanel::default()
-            .frame(Frame::new().inner_margin(surface.main_margin()))
-            .show(ui, |ui| match &shown {
-                None => frame::pane(ui, surface, Margin::same(16), |ui| {
-                    header::waiting(ui, self.search.as_ref().map(|s| s.started))
-                }),
+        frame::side_panel(
+            ui,
+            surface,
+            "leftovers-apps",
+            300.0,
+            520.0,
+            |ui| match &shown {
                 Some(shown) => {
-                    ui.add_space(4.0);
-                    Frame::new()
-                        .inner_margin(Margin::symmetric(4, 0))
-                        .show(ui, |ui| header::header(ui, shown, &mut actions));
-                    ui.add_space(10.0);
-                    let margin = if shown.opened().is_some() { 16 } else { 8 };
-                    frame::pane(ui, surface, Margin::same(margin), |ui| {
-                        if let Some(entry) = shown.opened() {
-                            opened::opened(ui, shown, entry, &mut actions);
-                        } else if shown.apps().is_empty() {
-                            header::nothing(ui, shown);
-                        } else {
-                            shelves::shelves(ui, shown, &mut actions);
-                        }
+                    frame::details_strip(ui, "leftovers-details", |ui| {
+                        list::details(ui, shown, &mut actions)
                     });
+                    list::list(ui, shown, &mut actions);
                 }
-            });
+                None => header::waiting_list(ui),
+            },
+        );
+        frame::main_panel(ui, surface, |ui| match &shown {
+            None => frame::pane(ui, surface, Margin::same(16), |ui| {
+                header::waiting(ui, self.search.as_ref().map(|s| s.started))
+            }),
+            Some(shown) => {
+                frame::main_header(ui, |ui| header::header(ui, shown, &mut actions));
+                let margin = if shown.opened().is_some() { 16 } else { 8 };
+                frame::pane(ui, surface, Margin::same(margin), |ui| {
+                    if let Some(entry) = shown.opened() {
+                        opened::opened(ui, shown, entry, &mut actions);
+                    } else if shown.apps().is_empty() {
+                        header::nothing(ui, shown);
+                    } else {
+                        shelves::shelves(ui, shown, &mut actions);
+                    }
+                });
+            }
+        });
         self.queued.extend(actions);
     }
 

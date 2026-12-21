@@ -103,7 +103,7 @@ pub fn header(
         pos2(top.left() + 2.0, top.top() + TAB_HEIGHT + 16.0),
         Align2::LEFT_CENTER,
         meta,
-        theme::regular(13.0),
+        theme::text::small(),
         p.text_muted,
     );
     if let Some(d) = duration {
@@ -117,10 +117,10 @@ pub fn header(
             pos2(meta_rect.right(), meta_rect.center().y),
             Align2::LEFT_CENTER,
             " · ",
-            theme::regular(13.0),
+            theme::text::small(),
             p.text_muted,
         );
-        let link = painter.layout_no_wrap(text.clone(), theme::regular(13.0), p.text);
+        let link = painter.layout_no_wrap(text.clone(), theme::text::small(), p.text);
         let link_rect = Rect::from_min_size(
             pos2(dot.right(), meta_rect.center().y - link.size().y / 2.0),
             link.size(),
@@ -167,7 +167,7 @@ fn tab_card(
         .layout_no_wrap(format!("{value} {unit}"), theme::heavy(28.0), ink);
     let words = ui
         .painter()
-        .layout_no_wrap(label.to_string(), theme::semibold(13.0), ink);
+        .layout_no_wrap(label.to_string(), theme::text::small_strong(), ink);
     let arrow = if on { 0.0 } else { 14.0 };
     let width = size.size().x.max(words.size().x + arrow) + 34.0;
     let rect = Rect::from_min_size(at, vec2(width, TAB_HEIGHT));
@@ -242,7 +242,6 @@ pub fn used(last_touched: u64, now: u64) -> String {
 
 /// The map's place when the side shown has nothing to clear.
 pub fn nothing(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
-    let p = scan.palette;
     let name = super::file_name(&scan.tree.root_path);
     let (title, text) = match scan.view.tab {
         Tab::Projects => (
@@ -256,28 +255,10 @@ pub fn nothing(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
             "Tidybara Dev looked in your home folder for the caches of Xcode, Gradle, npm, Yarn, Cargo, pip, Homebrew, CocoaPods and Go, and found none.".to_string(),
         ),
     };
-    ui.vertical_centered(|ui| {
-        ui.add_space((ui.available_height() / 2.0 - 120.0).max(16.0));
-        let (badge, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
-        ui.painter().rect_filled(badge, p.r_panel, p.accent_fill);
-        icons::paint(
-            ui.painter(),
-            badge.shrink(14.0),
-            Icon::Check,
-            p.accent_fill_text,
-        );
-        ui.add_space(14.0);
-        ui.label(RichText::new(title).font(theme::bold(20.0)));
-        ui.add_space(4.0);
-        ui.set_max_width(400.0);
-        ui.label(RichText::new(text).color(p.text_muted));
-        if scan.view.tab == Tab::Projects {
-            ui.add_space(14.0);
-            if widgets::button(ui, "Scan Folder…", Kind::Primary, true).clicked() {
-                actions.push(Action::ChooseFolder);
-            }
-        }
-    });
+    let button = (scan.view.tab == Tab::Projects).then_some("Scan Folder…");
+    if widgets::empty_state(ui, title, &text, button) {
+        actions.push(Action::ChooseFolder);
+    }
 }
 
 /// The strip under the list: what is selected, how it comes back, where it is, and what
@@ -397,9 +378,9 @@ pub fn selection_bar(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
             for line in lines {
                 let is_path = line.starts_with('/') || line.starts_with('~');
                 let (font, color) = if warm.as_ref() == Some(&line) {
-                    (theme::semibold(13.0), p.caution)
+                    (theme::text::small_strong(), p.caution)
                 } else {
-                    (theme::regular(13.0), p.text_muted)
+                    (theme::text::small(), p.text_muted)
                 };
                 let label = egui::Label::new(RichText::new(line).font(font).color(color));
                 // Sentences wrap; paths are cut.
@@ -416,7 +397,7 @@ pub fn selection_bar(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
                         .font(theme::bold(11.0))
                         .color(p.text_muted),
                 );
-                command_box(ui, line, width, p);
+                widgets::command_box(ui, line, width, false);
             }
             ui.add_space(10.0);
             if one_place {
@@ -473,23 +454,4 @@ pub fn command_line(args: &[String]) -> String {
         .chain(parts.cloned())
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-/// A command in a sunken box with a terminal icon.
-fn command_box(ui: &mut Ui, line: &str, width: f32, p: &theme::Palette) {
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
-    let painter = ui.painter();
-    painter.rect_filled(rect, p.r_control, p.sunk);
-    icons::paint(
-        painter,
-        Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), vec2(14.0, 14.0)),
-        Icon::Terminal,
-        p.text_muted,
-    );
-    let text = widgets::text_line(painter, line, theme::mono(12.0), p.text, width - 40.0);
-    painter.galley(
-        pos2(rect.left() + 30.0, rect.center().y - text.size().y / 2.0),
-        text,
-        p.text,
-    );
 }

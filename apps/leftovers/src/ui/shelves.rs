@@ -50,7 +50,7 @@ pub fn shelves(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
             pos2(column.right() - 2.0, column.top() + 12.0),
             Align2::RIGHT_CENTER,
             total_text,
-            theme::regular(12.0),
+            theme::text::caption(),
             p.text_muted,
         );
         let label = widgets::text_line(
@@ -142,7 +142,7 @@ fn block(ui: &mut Ui, shown: &Shown, entry: &Entry, rect: Rect, actions: &mut Ve
         let name = widgets::text_line(
             &painter,
             &entry.name,
-            theme::semibold(13.0),
+            theme::text::small_strong(),
             ink,
             inner.width(),
         );
@@ -163,7 +163,7 @@ fn block(ui: &mut Ui, shown: &Shown, entry: &Entry, rect: Rect, actions: &mut Ve
         };
         if rect.height() >= 96.0 {
             let line =
-                widgets::text_line(&painter, &line, theme::regular(12.0), ink, inner.width());
+                widgets::text_line(&painter, &line, theme::text::caption(), ink, inner.width());
             painter.galley(pos2(inner.left(), big.bottom() + 3.0), line, ink);
         }
     } else {
@@ -171,7 +171,7 @@ fn block(ui: &mut Ui, shown: &Shown, entry: &Entry, rect: Rect, actions: &mut Ve
         let line = widgets::text_line(
             &painter,
             &text,
-            theme::semibold(12.0),
+            theme::text::caption_strong(),
             ink,
             inner.width() - 20.0,
         );
@@ -217,7 +217,7 @@ fn more(ui: &mut Ui, shown: &Shown, rest: &[&Entry], rect: Rect, fill: egui::Col
     let line = widgets::text_line(
         painter,
         &text,
-        theme::semibold(12.0),
+        theme::text::caption_strong(),
         ink,
         rect.width() - 18.0,
     );

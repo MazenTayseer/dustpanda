@@ -325,7 +325,7 @@ pub fn sunburst(
             let title = widgets::text_line(
                 &painter,
                 name,
-                theme::semibold(13.0),
+                theme::text::small_strong(),
                 p.text_muted,
                 g.hole * 1.6,
             );
@@ -336,7 +336,7 @@ pub fn sunburst(
             let note = widgets::text_line(
                 &painter,
                 share,
-                theme::regular(12.0),
+                theme::text::caption(),
                 p.text_muted,
                 g.hole * 1.6,
             );
@@ -369,7 +369,7 @@ pub fn sunburst(
             let name = widgets::text_line(
                 &painter,
                 folder_name.clone(),
-                theme::regular(13.0),
+                theme::text::small(),
                 p.text_muted,
                 g.hole * 1.5,
             );
@@ -547,7 +547,7 @@ fn paint_list(
         .count();
     let items = painter.layout_no_wrap(
         format::plural(count as u64, "item"),
-        theme::regular(12.0),
+        theme::text::caption(),
         p.text_muted,
     );
     let head_y = list.min.y + 4.0;
@@ -560,7 +560,7 @@ fn paint_list(
     let title = widgets::text_line(
         &painter,
         format!("In {folder_name}"),
-        theme::semibold(13.0),
+        theme::text::small_strong(),
         p.text_muted,
         list.width() - 2.0 * pad - items_w - 8.0,
     );
@@ -594,7 +594,7 @@ fn paint_list(
                 p,
             ),
         }
-        let size = painter.layout_no_wrap(format::bytes(row.size), theme::semibold(14.0), p.text);
+        let size = painter.layout_no_wrap(format::bytes(row.size), theme::text::strong(), p.text);
         let size_w = size.size().x;
         let right = r.max.x - pad;
         painter.galley(
@@ -604,7 +604,7 @@ fn paint_list(
         );
         let pct = painter.layout_no_wrap(
             format::percent(row.size as f64 * 100.0 / shown as f64),
-            theme::regular(13.0),
+            theme::text::small(),
             p.text_muted,
         );
         let pct_x = right - size_w.max(62.0) - 10.0 - pct.size().x;
@@ -616,7 +616,7 @@ fn paint_list(
             if focused {
                 theme::bold(14.0)
             } else {
-                theme::semibold(14.0)
+                theme::text::strong()
             },
             p.text,
             (pct_x - 8.0 - name_x).max(10.0),
@@ -640,7 +640,7 @@ fn paint_list(
 
     let hint = painter.layout(
         "Point at a ring or a row to follow it. Double-click a folder to open it.".into(),
-        theme::regular(12.0),
+        theme::text::caption(),
         p.text_muted,
         list.width() - 2.0 * pad,
     );

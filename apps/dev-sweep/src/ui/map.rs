@@ -225,7 +225,7 @@ pub fn map(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
     let response = response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_ui(|ui| {
-            ui.label(egui::RichText::new(&item.name).font(theme::semibold(14.0)));
+            ui.label(egui::RichText::new(&item.name).font(theme::text::strong()));
             ui.label(format!("{} · {}", format::bytes(item.size), item.under));
             if let Selected::Project(_) = item.target {
                 ui.label(egui::RichText::new("Double-click to open").color(p.text_muted));
@@ -346,14 +346,14 @@ fn label(painter: &egui::Painter, tile: Rect, item: &Item, p: &theme::Palette) {
         (
             theme::semibold(15.0),
             theme::heavy(20.0),
-            theme::regular(13.0),
+            theme::text::small(),
             10.0,
         )
     } else {
         (
-            theme::semibold(12.0),
-            theme::semibold(12.0),
-            theme::regular(12.0),
+            theme::text::caption_strong(),
+            theme::text::caption_strong(),
+            theme::text::caption(),
             6.0,
         )
     };

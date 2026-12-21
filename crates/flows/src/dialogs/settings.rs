@@ -61,7 +61,7 @@ pub fn settings(
                 })
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.label(RichText::new("Appearance").font(theme::semibold(13.0)));
+                    ui.label(RichText::new("Appearance").font(theme::text::small_strong()));
                     ui.label(
                         RichText::new(appearance).color(p.text_muted),
                     );
@@ -79,7 +79,7 @@ pub fn settings(
                     });
                     if kit::frame::MAC {
                         ui.add_space(24.0);
-                        ui.label(RichText::new("Protected folders").font(theme::semibold(13.0)));
+                        ui.label(RichText::new("Protected folders").font(theme::text::small_strong()));
                         if full_disk_access == Some(true) {
                             ui.label(
                                 RichText::new(
@@ -133,7 +133,7 @@ fn card(ui: &mut Ui, id: ThemeId, selected: bool, width: f32) -> egui::Response 
         pos2(rect.left() + 2.0, preview.bottom() + 17.0),
         egui::Align2::LEFT_CENTER,
         id.name(),
-        theme::semibold(14.0),
+        theme::text::strong(),
         chrome.text,
     );
     response.clone().on_hover_text(id.blurb());

@@ -9,7 +9,7 @@ use crate::ui::views::folder_list;
 use crate::ui::views::maps::{self, MapCache};
 use crate::ui::views::{MapView, View};
 use crate::ui::{format, theme};
-use eframe::egui::{self, Align, Frame, Layout, Margin, Ui};
+use eframe::egui::{self, Align, Layout, Margin, Ui};
 use flows::{Collector, Review};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -577,96 +577,73 @@ impl flows::Screen for Screen {
             _ => None,
         };
         // The folder panel on the left: the scan's folders, or places to scan.
-        egui::Panel::left("disk-folders")
-            .resizable(true)
-            .default_size(330.0)
-            .size_range(280.0..=(ui.available_width() - 480.0).max(280.0))
-            .show_separator_line(surface.divides())
-            .frame(Frame::new().inner_margin(surface.side_margin()))
-            .show(ui, |ui| {
-                frame::pane(ui, surface, Margin::symmetric(0, 4), |ui| {
-                    if let Some((tree, _)) = results {
-                        let collected = self.collector.ids();
-                        let coloring = self.view.coloring(tree, p);
-                        let scan = Scan {
-                            tree,
-                            version: self.session.version(),
-                            collected: &collected,
-                            suggested: &self.suggested,
-                            scanning,
-                            coloring: &coloring,
-                        };
-                        egui::Panel::bottom("disk-selection")
-                            .frame(Frame::new())
-                            .show_separator_line(false)
-                            .show(ui, |ui| {
-                                results::selection_bar(
-                                    ui,
-                                    scan,
-                                    &self.view,
-                                    protection.as_ref(),
-                                    &mut actions,
-                                )
-                            });
-                        folder_list::list(ui, scan, &mut self.view, &mut actions);
-                    } else {
-                        welcome::folders(ui, &mut self.browser, &self.places, &mut actions);
+        frame::side_panel(ui, surface, "disk-folders", 280.0, 480.0, |ui| {
+            if let Some((tree, _)) = results {
+                let collected = self.collector.ids();
+                let coloring = self.view.coloring(tree, p);
+                let scan = Scan {
+                    tree,
+                    version: self.session.version(),
+                    collected: &collected,
+                    suggested: &self.suggested,
+                    scanning,
+                    coloring: &coloring,
+                };
+                frame::details_strip(ui, "disk-selection", |ui| {
+                    results::selection_bar(ui, scan, &self.view, protection.as_ref(), &mut actions)
+                });
+                folder_list::list(ui, scan, &mut self.view, &mut actions);
+            } else {
+                welcome::folders(ui, &mut self.browser, &self.places, &mut actions);
+            }
+        });
+        frame::main_panel(ui, surface, |ui| {
+            if let Some(status) = &new_scan {
+                frame::pane(ui, surface, Margin::same(0), |ui| {
+                    if flows::scanning(ui, status) {
+                        actions.push(Action::CancelScan);
                     }
                 });
-            });
-        egui::CentralPanel::default()
-            .frame(Frame::new().inner_margin(surface.main_margin()))
-            .show(ui, |ui| {
-                if let Some(status) = &new_scan {
-                    frame::pane(ui, surface, Margin::same(0), |ui| {
-                        if flows::scanning(ui, status) {
-                            actions.push(Action::CancelScan);
-                        }
-                    });
-                } else if let Some((tree, summary)) = results {
-                    let version = self.session.version();
-                    let collected = self.collector.ids();
-                    let coloring = self.view.coloring(tree, p);
-                    let scan = Scan {
-                        tree,
-                        version,
-                        collected: &collected,
-                        suggested: &self.suggested,
-                        scanning,
-                        coloring: &coloring,
-                    };
-                    ui.add_space(4.0);
-                    egui::Frame::new()
-                        .inner_margin(Margin::symmetric(4, 0))
-                        .show(ui, |ui| {
-                            results::header(
-                                ui,
-                                scan,
-                                summary,
-                                &self.view,
-                                self.session.last_duration(),
-                                self.places.volume_of(&summary.root_path),
-                                &mut actions,
-                            );
-                        });
-                    ui.add_space(10.0);
-                    let mut map = |ui: &mut Ui, actions: &mut Vec<Action>| match self.view.map {
-                        MapView::Treemap => {
-                            maps::treemap(ui, scan, &self.view, &mut self.maps, actions)
-                        }
-                        MapView::Sunburst => {
-                            maps::sunburst(ui, scan, &self.view, &mut self.maps, actions)
-                        }
-                    };
-                    if p.map_on_panel {
-                        frame::pane(ui, surface, Margin::same(6), |ui| map(ui, &mut actions));
-                    } else {
-                        map(ui, &mut actions);
+            } else if let Some((tree, summary)) = results {
+                let version = self.session.version();
+                let collected = self.collector.ids();
+                let coloring = self.view.coloring(tree, p);
+                let scan = Scan {
+                    tree,
+                    version,
+                    collected: &collected,
+                    suggested: &self.suggested,
+                    scanning,
+                    coloring: &coloring,
+                };
+                frame::main_header(ui, |ui| {
+                    results::header(
+                        ui,
+                        scan,
+                        summary,
+                        &self.view,
+                        self.session.last_duration(),
+                        self.places.volume_of(&summary.root_path),
+                        &mut actions,
+                    );
+                });
+                let mut map = |ui: &mut Ui, actions: &mut Vec<Action>| match self.view.map {
+                    MapView::Treemap => {
+                        maps::treemap(ui, scan, &self.view, &mut self.maps, actions)
                     }
+                    MapView::Sunburst => {
+                        maps::sunburst(ui, scan, &self.view, &mut self.maps, actions)
+                    }
+                };
+                if p.map_on_panel {
+                    frame::pane(ui, surface, Margin::same(6), |ui| map(ui, &mut actions));
                 } else {
-                    welcome::show(ui, &self.places, &self.recent, now_secs(), &mut actions);
+                    map(ui, &mut actions);
                 }
-            });
+            } else {
+                welcome::show(ui, &self.places, &self.recent, now_secs(), &mut actions);
+            }
+        });
         self.queued.extend(actions);
     }
 

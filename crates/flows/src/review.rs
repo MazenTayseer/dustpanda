@@ -215,7 +215,7 @@ pub fn review_parts(
             (title, "Move them to the Trash to keep a way back, or delete them permanently to free the space right away.".into())
         });
         Frame::new().inner_margin(Margin { left: 24, right: 24, top: 24, bottom: 12 }).show(ui, |ui| {
-            ui.label(RichText::new(title).font(theme::bold(19.0)));
+            ui.label(RichText::new(title).font(theme::text::title()));
             ui.add_space(2.0);
             ui.label(RichText::new(blurb).color(p.text_muted));
         });
@@ -230,7 +230,7 @@ pub fn review_parts(
                 if parts.len() > 1 && last_part != Some(part) {
                     last_part = Some(part);
                     Frame::new().inner_margin(Margin { left: 24, right: 24, top: 12, bottom: 6 }).show(ui, |ui| {
-                        ui.label(RichText::new(part_name).font(theme::semibold(12.0)).color(p.text_muted));
+                        ui.label(RichText::new(part_name).font(theme::text::caption_strong()).color(p.text_muted));
                     });
                 }
                 ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0, p.border));
@@ -261,13 +261,13 @@ pub fn review_parts(
                                         ui.painter().rect_filled(mark.shrink(5.0), 2, p.text_faint);
                                     }
                                 }
-                                ui.add(egui::Label::new(RichText::new(&name).font(theme::medium(13.0)).color(ink)).truncate());
+                                ui.add(egui::Label::new(RichText::new(&name).font(theme::text::label()).color(ink)).truncate());
                             });
                             let place = marks.place(id).unwrap_or_else(|| tree.path(id).display().to_string());
                             ui.add(egui::Label::new(RichText::new(place).font(theme::mono(11.0)).color(p.text_faint)).truncate());
                             // What the app has to say about it (Tidybara Dev: how it comes back).
                             if let Some(note) = marks.note(id) {
-                                ui.label(RichText::new(note).font(theme::regular(12.0)).color(p.text_muted));
+                                ui.label(RichText::new(note).font(theme::text::caption()).color(p.text_muted));
                             }
                             let note = match protection {
                                 Protection::Blocked(why) => format!("Protected: {why}"),
@@ -277,14 +277,14 @@ pub fn review_parts(
                                     None => return,
                                 },
                             };
-                            ui.label(RichText::new(note).font(theme::regular(12.0)).color(p.caution));
+                            ui.label(RichText::new(note).font(theme::text::caption()).color(p.caution));
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             let label = format!("Remove {name} from Cleanup");
                             if review.from_collector && widgets::icon_button(ui, Icon::Close, &label, false, true).clicked() {
                                 remove = Some(*item);
                             }
-                            ui.label(RichText::new(format::bytes(crate::size_of(marks, tree, id))).font(theme::mono(12.0)).color(ink));
+                            ui.label(RichText::new(format::bytes(crate::size_of(marks, tree, id))).font(theme::text::code()).color(ink));
                         });
                     });
                 });
@@ -308,7 +308,7 @@ pub fn review_parts(
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     ui.label(RichText::new(format::bytes(freed)).font(theme::medium(22.0)));
-                    ui.label(RichText::new(count).font(theme::regular(12.0)).color(p.text_muted));
+                    ui.label(RichText::new(count).font(theme::text::caption()).color(p.text_muted));
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
@@ -379,7 +379,7 @@ fn confirm_delete(
             ([item], None) => format!("Delete “{}” permanently?", name_of(item)),
             _ => format!("Delete {} permanently?", format::plural(ids.len() as u64, "item")),
         };
-        ui.label(RichText::new(title).font(theme::bold(19.0)));
+        ui.label(RichText::new(title).font(theme::text::title()));
         let freed: u64 = ids.iter().map(size_of).sum();
         let body = match trash_failed {
             Some(_) => {
@@ -391,14 +391,14 @@ fn confirm_delete(
         };
         ui.label(RichText::new(body).color(p.text_muted));
         if let Some(reason) = trash_failed {
-            ui.add(egui::Label::new(RichText::new(reason).font(theme::regular(12.0)).color(p.text_faint)).wrap());
+            ui.add(egui::Label::new(RichText::new(reason).font(theme::text::caption()).color(p.text_faint)).wrap());
         }
         Frame::new().fill(p.sunk).corner_radius(p.r_panel).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 4.0;
             for item in ids.iter().take(6) {
                 let place = place_of(item);
-                ui.add(egui::Label::new(RichText::new(place).font(theme::mono(12.0)).color(p.text_muted)).truncate());
+                ui.add(egui::Label::new(RichText::new(place).font(theme::text::code()).color(p.text_muted)).truncate());
             }
             if ids.len() > 6 {
                 ui.label(RichText::new(format!("and {} more", format::count(ids.len() as u64 - 6))).color(p.text_muted));

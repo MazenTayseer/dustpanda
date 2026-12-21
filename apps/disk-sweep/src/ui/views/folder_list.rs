@@ -21,7 +21,7 @@ pub fn list(ui: &mut Ui, scan: Scan, view: &mut View, actions: &mut Vec<Action>)
         pos2(title.left() + 14.0, title.center().y + 2.0),
         Align2::LEFT_CENTER,
         "Folders",
-        theme::medium(13.0),
+        theme::text::label(),
         p.text_muted,
     );
 
@@ -265,7 +265,7 @@ fn node_row(
         pos2(cols.size.right(), mid),
         Align2::RIGHT_CENTER,
         format::bytes(node.size),
-        theme::medium(13.0),
+        theme::text::label(),
         p.text,
     );
 

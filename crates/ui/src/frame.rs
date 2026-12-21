@@ -218,3 +218,120 @@ fn window_drag_area(ui: &mut Ui) {
         ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized));
     }
 }
+
+/// How a banner reads.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tone {
+    /// A problem or something in the way: `caution` text on `warning_bg`.
+    Caution,
+    /// News that needs nothing done, like a folder being rescanned: on `sunk`.
+    Quiet,
+}
+
+/// The box of a banner in `tone`: its fill, edge and inner margin, square and with no
+/// space around it. `banner` rounds it; a banner across the top of a window is left square.
+pub fn banner_frame(p: &theme::Palette, tone: Tone) -> Frame {
+    let (fill, edge) = match tone {
+        Tone::Caution => (p.warning_bg, p.warning_border),
+        Tone::Quiet => (p.sunk, p.border),
+    };
+    Frame::new()
+        .fill(fill)
+        .stroke(egui::Stroke::new(1.0, edge))
+        .inner_margin(Margin::symmetric(16, 8))
+}
+
+/// What goes inside a banner's box: `text` on the left, wrapping when it runs long,
+/// and `buttons` at the right end in the order given. Returns the index of the button
+/// clicked.
+pub fn banner_content(ui: &mut Ui, tone: Tone, text: &str, buttons: &[&str]) -> Option<usize> {
+    let p = theme::palette(ui.ctx());
+    let ink = match tone {
+        Tone::Caution => p.caution,
+        Tone::Quiet => p.text,
+    };
+    let mut clicked = None;
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            for (i, label) in buttons.iter().enumerate().rev() {
+                let kind = crate::widgets::Kind::Normal;
+                if crate::widgets::button_sized(ui, label, kind, true, BANNER_BUTTON_HEIGHT)
+                    .clicked()
+                {
+                    clicked = Some(i);
+                }
+            }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(egui::RichText::new(text).color(ink)).wrap());
+            });
+        });
+    });
+    clicked
+}
+
+/// How tall a banner's buttons are, so a banner stays a slim strip.
+pub const BANNER_BUTTON_HEIGHT: f32 = 30.0;
+
+/// A rounded banner in the flow of `ui`, with `margin` around it: a problem above a
+/// screen's panels, with buttons such as Dismiss. Returns the index of the button clicked.
+pub fn banner(
+    ui: &mut Ui,
+    tone: Tone,
+    text: &str,
+    buttons: &[&str],
+    margin: Margin,
+) -> Option<usize> {
+    let p = theme::palette(ui.ctx());
+    banner_frame(p, tone)
+        .corner_radius(p.r_panel)
+        .outer_margin(margin)
+        .show(ui, |ui| banner_content(ui, tone, text, buttons))
+        .inner
+}
+
+/// The folder panel on the left of a screen: resizable, `330` wide at first, never under
+/// `min_width` and never so wide that the main area gets less than `main_min_width`.
+/// `id` also keeps the width the person dragged it to. On `Surface::Card` a line splits
+/// it from the main area; on rounded panels a gap does.
+pub fn side_panel(
+    ui: &mut Ui,
+    surface: Surface,
+    id: &str,
+    min_width: f32,
+    main_min_width: f32,
+    add: impl FnOnce(&mut Ui),
+) {
+    egui::Panel::left(id.to_owned())
+        .resizable(true)
+        .default_size(330.0)
+        .size_range(min_width..=(ui.available_width() - main_min_width).max(min_width))
+        .show_separator_line(surface.divides())
+        .frame(Frame::new().inner_margin(surface.side_margin()))
+        .show(ui, |ui| pane(ui, surface, Margin::symmetric(0, 4), add));
+}
+
+/// The details strip along the foot of the side panel: what is selected and what can be
+/// done with it. Call it first, then draw the list above it.
+pub fn details_strip(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui)) {
+    egui::Panel::bottom(id.to_owned())
+        .frame(Frame::new())
+        .show_separator_line(false)
+        .show(ui, add);
+}
+
+/// The main area, right of the side panel: the header and the map, or the welcome screen.
+pub fn main_panel(ui: &mut Ui, surface: Surface, add: impl FnOnce(&mut Ui)) {
+    egui::CentralPanel::default()
+        .frame(Frame::new().inner_margin(surface.main_margin()))
+        .show(ui, add);
+}
+
+/// The header at the top of the main area (the total, the legend), lined up with the
+/// pane under it.
+pub fn main_header(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.add_space(4.0);
+    Frame::new()
+        .inner_margin(Margin::symmetric(4, 0))
+        .show(ui, add);
+    ui.add_space(10.0);
+}

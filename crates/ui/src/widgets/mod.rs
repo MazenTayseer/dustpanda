@@ -54,7 +54,7 @@ fn button_with(
     let p = theme::palette_in(ui);
     let galley = ui.painter().layout_no_wrap(
         text.to_string(),
-        theme::semibold(14.0),
+        theme::text::button(),
         Color32::PLACEHOLDER,
     );
     let padding = if height >= 34.0 { 16.0 } else { 12.0 };
@@ -153,7 +153,7 @@ pub fn split_button(
     let p = theme::palette_in(ui);
     let galley = ui.painter().layout_no_wrap(
         text.to_string(),
-        theme::semibold(14.0),
+        theme::text::button(),
         Color32::PLACEHOLDER,
     );
     let arrow_width = 30.0;
@@ -289,6 +289,208 @@ pub fn icon_button(
     response.on_hover_text(label)
 }
 
+/// A button with an icon before its label that stays filled while what it opens is open
+/// (the AI Helper button): drawn like a Normal button when off, a Primary one when on.
+pub fn toggle_button(ui: &mut Ui, icon: Icon, label: &str, on: bool) -> Response {
+    let p = theme::palette_in(ui);
+    let galley = ui.painter().layout_no_wrap(
+        label.to_string(),
+        theme::text::button(),
+        Color32::PLACEHOLDER,
+    );
+    let size = vec2(
+        14.0 + 16.0 + 7.0 + galley.size().x + 14.0,
+        theme::CONTROL_HEIGHT,
+    );
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, label));
+    if ui.is_rect_visible(rect) {
+        let kind = if on { Kind::Primary } else { Kind::Normal };
+        let (fill, border, ink) = colors(
+            p,
+            kind,
+            response.hovered(),
+            response.is_pointer_button_down_on(),
+        );
+        ui.painter().rect(
+            rect,
+            p.r_control,
+            fill,
+            Stroke::new(1.0, border),
+            StrokeKind::Inside,
+        );
+        let icon_rect =
+            Rect::from_min_size(rect.left_center() + vec2(14.0, -8.0), Vec2::splat(16.0));
+        icons::paint(ui.painter(), icon_rect, icon, ink);
+        ui.painter().galley(
+            icon_rect.right_top() + vec2(7.0, 8.0 - galley.size().y / 2.0),
+            galley,
+            ink,
+        );
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A square button `size` wide, filled in the main action's color, showing only an icon
+/// (Send). Dimmed on a sunk square while it can't be used. `label` is its accessible name.
+pub fn primary_icon_button(
+    ui: &mut Ui,
+    icon: Icon,
+    label: &str,
+    enabled: bool,
+    size: f32,
+) -> Response {
+    let p = theme::palette_in(ui);
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(size), sense);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, label));
+    if ui.is_rect_visible(rect) {
+        let (fill, ink) = if enabled {
+            (p.accent_fill, p.accent_fill_text)
+        } else {
+            (p.sunk, p.text_faint)
+        };
+        ui.painter().rect_filled(rect, p.r_control, fill);
+        let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(size * 0.4375));
+        icons::paint(ui.painter(), icon_rect, icon, ink);
+    }
+    response
+}
+
+/// A small muted label on a sunk ground, beside a title ("Claude Code").
+pub fn pill(ui: &mut Ui, text: &str) {
+    let p = theme::palette_in(ui);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), theme::medium(12.0), p.text_muted);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(galley.size().x + 16.0, 22.0), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+    ui.painter().rect_filled(rect, p.r_control.min(6), p.sunk);
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, p.text_muted);
+}
+
+/// A command to run, on a sunk line `width` wide: a terminal icon, the command (cut to
+/// fit), and with `copy` a Copy button at the end. Returns whether Copy was clicked.
+pub fn command_box(ui: &mut Ui, command: &str, width: f32, copy: bool) -> bool {
+    let p = theme::palette_in(ui);
+    let height = if copy { 38.0 } else { 28.0 };
+    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    // The ground first, so the Copy button draws over it.
+    ui.painter().rect_filled(rect, p.r_control, p.sunk);
+    let mut copied = false;
+    let mut right = rect.right() - 10.0;
+    if copy {
+        let button = Rect::from_min_max(
+            pos2(rect.right() - 76.0, rect.top() + 4.0),
+            pos2(rect.right() - 4.0, rect.bottom() - 4.0),
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(button)
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        copied = button_sized(&mut child, "Copy", Kind::Normal, true, button.height()).clicked();
+        right = child.min_rect().left() - 8.0;
+    }
+    let painter = ui.painter();
+    icons::paint(
+        painter,
+        Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), Vec2::splat(14.0)),
+        Icon::Terminal,
+        p.text_muted,
+    );
+    let x = rect.left() + 30.0;
+    let text = text_line(painter, command, theme::text::code(), p.text, right - x);
+    painter.galley(pos2(x, rect.center().y - text.size().y / 2.0), text, p.text);
+    copied
+}
+
+/// What a pane shows while it waits on something: a spinner, an optional `title` in bold,
+/// and `lines` under it, centered in the pane.
+pub fn waiting_state(ui: &mut Ui, title: Option<&str>, lines: &[&str]) {
+    let p = theme::palette_in(ui);
+    ui.vertical_centered(|ui| {
+        // Roughly centered: half the room, less about half of what is drawn.
+        let half = if title.is_some() { 60.0 } else { 30.0 };
+        ui.add_space((ui.available_height() / 2.0 - half).max(16.0));
+        ui.add(egui::Spinner::new().size(28.0).color(p.text_muted));
+        ui.add_space(14.0);
+        if let Some(title) = title {
+            ui.label(egui::RichText::new(title).font(theme::text::heading()));
+            ui.add_space(4.0);
+        }
+        for line in lines {
+            ui.label(egui::RichText::new(*line).color(p.text_muted));
+        }
+    });
+}
+
+/// The gear at the right end of a top bar. ⌘, opens the same settings.
+pub fn settings_button(ui: &mut Ui) -> Response {
+    icon_button(ui, Icon::Settings, "Settings (⌘,)", false, true)
+}
+
+/// Which way a top bar's history buttons were clicked.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Nav {
+    Back,
+    Forward,
+}
+
+/// Back and Forward at the start of a top bar, then the space before what follows.
+/// Returns the one clicked.
+pub fn nav_buttons(ui: &mut Ui, can_back: bool, can_forward: bool) -> Option<Nav> {
+    let mut clicked = None;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if icon_button(ui, Icon::Back, "Back", false, can_back).clicked() {
+            clicked = Some(Nav::Back);
+        }
+        if icon_button(ui, Icon::Forward, "Forward", false, can_forward).clicked() {
+            clicked = Some(Nav::Forward);
+        }
+    });
+    ui.add_space(12.0);
+    clicked
+}
+
+/// What a pane shows when there is nothing in it: a tick on a square in the main
+/// action's color, `title` in bold and `text` under it, centered in the pane, with an
+/// optional main button below. Returns whether the button was clicked.
+pub fn empty_state(ui: &mut Ui, title: &str, text: &str, button: Option<&str>) -> bool {
+    let p = theme::palette_in(ui);
+    let mut clicked = false;
+    ui.vertical_centered(|ui| {
+        // Roughly centered: half the room, less about half of what is drawn.
+        let half = if button.is_some() { 120.0 } else { 110.0 };
+        ui.add_space((ui.available_height() / 2.0 - half).max(16.0));
+        let (badge, _) = ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
+        ui.painter().rect_filled(badge, p.r_panel, p.accent_fill);
+        icons::paint(
+            ui.painter(),
+            badge.shrink(14.0),
+            Icon::Check,
+            p.accent_fill_text,
+        );
+        ui.add_space(14.0);
+        ui.label(egui::RichText::new(title).font(theme::text::heading()));
+        ui.add_space(4.0);
+        ui.set_max_width(420.0);
+        ui.label(egui::RichText::new(text).color(p.text_muted));
+        if let Some(label) = button {
+            ui.add_space(14.0);
+            clicked = self::button(ui, label, Kind::Primary, true).clicked();
+        }
+    });
+    clicked
+}
+
 /// A switch between a few options; the chosen one is filled in the main action's color.
 /// Returns the option clicked, if any.
 pub fn segmented<T: PartialEq + Copy>(
@@ -298,7 +500,7 @@ pub fn segmented<T: PartialEq + Copy>(
     width: Option<f32>,
 ) -> Option<T> {
     let p = theme::palette_in(ui);
-    let font = theme::semibold(14.0);
+    let font = theme::text::button();
     let widths: Vec<f32> = options
         .iter()
         .map(|(_, label)| {
@@ -459,7 +661,7 @@ pub fn paint_legend(
         rect.left_top(),
         Align2::LEFT_TOP,
         title,
-        theme::regular(12.0),
+        theme::text::caption(),
         p.text_muted,
     );
     let w = rect.width() / 6.0;
@@ -556,7 +758,7 @@ pub fn segmented_small<T: PartialEq + Copy>(
     options: &[(T, &str)],
 ) -> Option<T> {
     let p = theme::palette_in(ui);
-    let font = theme::medium(13.0);
+    let font = theme::text::label();
     let widths: Vec<f32> = options
         .iter()
         .map(|(_, label)| {
@@ -614,7 +816,7 @@ pub fn breadcrumbs(ui: &mut Ui, parts: &[(String, bool)]) -> Option<usize> {
         let font = if bold {
             theme::bold(14.0)
         } else {
-            theme::medium(14.0)
+            theme::text::row()
         };
         ui.painter()
             .layout_no_wrap(text.to_string(), font, Color32::PLACEHOLDER)
@@ -669,7 +871,7 @@ pub fn breadcrumbs(ui: &mut Ui, parts: &[(String, bool)]) -> Option<usize> {
         }
         let label = egui::Label::new(
             egui::RichText::new(name)
-                .font(theme::medium(14.0))
+                .font(theme::text::row())
                 .color(p.text_muted),
         );
         if *clickable {
