@@ -4,11 +4,13 @@
 //! and signed in to. Tidybara never holds a key and makes no network calls itself.
 //!
 //! - `detect`    finding `claude` and whether it is signed in
+//! - `session`   a conversation with it, one JSON message per line
 //!
 //! Every part that starts a program does its waiting on its own thread and is read
 //! with a non-blocking `poll`, so the window never waits on Claude Code.
 
 pub mod detect;
+pub mod session;
 
 /// Fake programs for tests: shell scripts standing in for `claude`.
 #[doc(hidden)]

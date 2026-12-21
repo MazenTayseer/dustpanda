@@ -9,6 +9,8 @@ use kit::frame::{PANEL_GAP, Surface};
 use kit::theme::{self, Palette};
 use kit::widgets::{self, Kind, icons::Icon};
 
+use super::chat::{Chat, Entry};
+
 /// The panel's width, without the gap to the window's edge.
 pub(crate) const WIDTH: f32 = 360.0;
 
@@ -31,7 +33,15 @@ pub(crate) enum Did {
     CheckAgain,
     CopySignIn,
     GetClaudeCode,
+    Send,
+    NewChat,
 }
+
+/// The line an empty chat shows.
+pub(crate) const EMPTY_CHAT: &str =
+    "Ask what takes the space, what something is, or what's safe to clear.";
+/// What the panel says it sends, under the question.
+pub(crate) const SENDS: &str = "Sends names, sizes and dates. Never what's inside your files.";
 
 /// "AI Helper" with the sparkle, filled while the panel is open.
 pub(crate) fn toggle_button(ui: &mut Ui, open: bool) -> egui::Response {
@@ -73,7 +83,13 @@ pub(crate) fn toggle_button(ui: &mut Ui, open: bool) -> egui::Response {
 }
 
 /// The panel on the window's right.
-pub(crate) fn show(ui: &mut Ui, surface: Surface, view: &View, did: &mut Vec<Did>) {
+pub(crate) fn show(
+    ui: &mut Ui,
+    surface: Surface,
+    view: &View,
+    chat: &mut Chat,
+    did: &mut Vec<Did>,
+) {
     let p = theme::palette(ui.ctx());
     let (margin, outer) = match surface {
         Surface::Panels => (
@@ -95,21 +111,21 @@ pub(crate) fn show(ui: &mut Ui, surface: Surface, view: &View, did: &mut Vec<Did
         .show(ui, |ui| {
             kit::frame::pane(ui, surface, Margin::ZERO, |ui| {
                 ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-                header(ui, p, did);
+                header(ui, p, matches!(view, View::Ready), did);
                 match view {
                     View::Off => off(ui, p, did),
                     View::Checking => checking(ui, p),
                     View::Missing => missing(ui, p, did),
                     View::SignedOut => signed_out(ui, p, did),
                     View::Failed(why) => failed(ui, p, why, did),
-                    View::Ready => ready(ui, p),
+                    View::Ready => ready(ui, p, chat, did),
                 }
             });
         });
 }
 
 /// The sparkle, "AI helper", and the close button, over a line.
-fn header(ui: &mut Ui, p: &Palette, did: &mut Vec<Did>) {
+fn header(ui: &mut Ui, p: &Palette, ready: bool, did: &mut Vec<Did>) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 48.0), Sense::hover());
     let mut bar = ui.new_child(
         egui::UiBuilder::new()
@@ -125,9 +141,16 @@ fn header(ui: &mut Ui, p: &Palette, did: &mut Vec<Did>) {
             .font(theme::bold(15.0))
             .color(p.text),
     );
+    if ready {
+        bar.add_space(2.0);
+        pill(&mut bar, p, "Claude Code");
+    }
     bar.with_layout(Layout::right_to_left(Align::Center), |bar| {
         if widgets::icon_button(bar, Icon::Close, "Close AI helper", false, true).clicked() {
             did.push(Did::Close);
+        }
+        if ready && widgets::icon_button(bar, Icon::Plus, "New chat", false, true).clicked() {
+            did.push(Did::NewChat);
         }
     });
     ui.painter().hline(
@@ -337,13 +360,167 @@ fn failed(ui: &mut Ui, p: &Palette, why: &str, did: &mut Vec<Did>) {
     );
 }
 
-fn ready(ui: &mut Ui, p: &Palette) {
-    notice(
-        ui,
-        p,
-        Icon::Sparkle,
-        "Ask about this scan",
-        "Claude Code is ready.",
-        |_| {},
+/// A small label on a sunk background: which program the helper runs on.
+fn pill(ui: &mut Ui, p: &Palette, text: &str) {
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), theme::medium(12.0), p.text_muted);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(galley.size().x + 16.0, 22.0), Sense::hover());
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+    ui.painter().rect_filled(rect, p.r_control.min(6), p.sunk);
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, p.text_muted);
+}
+
+/// The chat: what was said, scrolling, over the question box.
+fn ready(ui: &mut Ui, p: &Palette, chat: &mut Chat, did: &mut Vec<Did>) {
+    egui::Panel::bottom("ai-helper-ask")
+        .show_separator_line(false)
+        .frame(Frame::new().inner_margin(Margin {
+            left: 12,
+            right: 12,
+            top: 10,
+            bottom: 12,
+        }))
+        .show(ui, |ui| ask(ui, p, chat, did));
+    let rect = ui.available_rect_before_wrap();
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() - 0.5,
+        Stroke::new(1.0, p.border),
     );
+    egui::CentralPanel::default()
+        .frame(Frame::new().inner_margin(Margin::symmetric(14, 12)))
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .auto_shrink(false)
+                .stick_to_bottom(true)
+                .show(ui, |ui| conversation(ui, p, chat));
+        });
+}
+
+fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat) {
+    ui.spacing_mut().item_spacing.y = 12.0;
+    if chat.entries.is_empty() {
+        ui.label(
+            RichText::new(EMPTY_CHAT)
+                .font(theme::regular(14.0))
+                .color(p.text_muted),
+        );
+    }
+    for entry in &chat.entries {
+        match entry {
+            Entry::User(text) => {
+                ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                    Frame::new()
+                        .fill(p.sunk)
+                        .corner_radius(p.r_panel)
+                        .inner_margin(Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.set_max_width(260.0);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(text).font(theme::regular(14.0)).color(p.text),
+                                )
+                                .wrap(),
+                            );
+                        });
+                });
+            }
+            Entry::Assistant(text) => {
+                ui.add(
+                    egui::Label::new(RichText::new(text).font(theme::regular(14.0)).color(p.text))
+                        .wrap(),
+                );
+            }
+            Entry::Notice(text) => {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(text)
+                            .font(theme::regular(13.0))
+                            .color(p.caution),
+                    )
+                    .wrap(),
+                );
+            }
+        }
+    }
+    if chat.waiting && !matches!(chat.entries.last(), Some(Entry::Assistant(_))) {
+        ui.horizontal(|ui| {
+            ui.add(egui::Spinner::new().size(13.0).color(p.text_muted));
+            ui.label(
+                RichText::new("Thinking…")
+                    .font(theme::regular(13.0))
+                    .color(p.text_muted),
+            );
+        });
+    }
+}
+
+/// The question box, its Send button, and what it sends.
+fn ask(ui: &mut Ui, p: &Palette, chat: &mut Chat, did: &mut Vec<Did>) {
+    ui.spacing_mut().item_spacing.y = 8.0;
+    let can_send = !chat.waiting && !chat.input.trim().is_empty();
+    Frame::new()
+        .stroke(Stroke::new(1.0, p.border_strong))
+        .corner_radius(p.r_control)
+        .inner_margin(Margin {
+            left: 12,
+            right: 8,
+            top: 8,
+            bottom: 8,
+        })
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let width = ui.available_width() - 32.0 - 8.0;
+                let edit = egui::TextEdit::multiline(&mut chat.input)
+                    .hint_text("Ask about this scan…")
+                    .font(theme::regular(14.0))
+                    .text_color(p.text)
+                    .frame(Frame::NONE)
+                    .desired_rows(2)
+                    .desired_width(width)
+                    .return_key(egui::KeyboardShortcut::new(
+                        egui::Modifiers::SHIFT,
+                        egui::Key::Enter,
+                    ));
+                let response = ui.add(edit);
+                let entered = response.has_focus()
+                    && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift);
+                ui.with_layout(Layout::bottom_up(Align::Max), |ui| {
+                    if send_button(ui, p, can_send).clicked() || (entered && can_send) {
+                        did.push(Did::Send);
+                    }
+                });
+            });
+        });
+    ui.label(
+        RichText::new(SENDS)
+            .font(theme::regular(12.0))
+            .color(p.text_faint),
+    );
+}
+
+/// The square button with an arrow that sends the question.
+fn send_button(ui: &mut Ui, p: &Palette, enabled: bool) -> egui::Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(32.0), sense);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, "Send"));
+    if ui.is_rect_visible(rect) {
+        let (fill, ink) = if enabled {
+            (p.accent_fill, p.accent_fill_text)
+        } else {
+            (p.sunk, p.text_faint)
+        };
+        ui.painter().rect_filled(rect, p.r_control, fill);
+        let icon = Rect::from_center_size(rect.center(), Vec2::splat(14.0));
+        widgets::icons::paint(ui.painter(), icon, Icon::SortUp, ink);
+    }
+    response
 }

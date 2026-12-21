@@ -32,6 +32,8 @@ pub enum Icon {
     Terminal,
     /// Three filled stars: the AI helper.
     Sparkle,
+    /// A plus: start something new.
+    Plus,
 }
 
 /// Paints `icon` centered in `rect`.
@@ -140,6 +142,10 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             );
             line(&[p(4.5, 6.2), p(6.5, 8.0), p(4.5, 9.8)]);
             line(&[p(8.5, 10.0), p(11.5, 10.0)]);
+        }
+        Icon::Plus => {
+            line(&[p(8.0, 3.0), p(8.0, 13.0)]);
+            line(&[p(3.0, 8.0), p(13.0, 8.0)]);
         }
         Icon::Sparkle => {
             // One big four-pointed star and two small ones, filled.

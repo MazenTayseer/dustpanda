@@ -16,3 +16,4 @@ sweep.workspace = true
 egui.workspace = true
 ai.workspace = true
 serde.workspace = true
+serde_json.workspace = true

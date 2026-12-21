@@ -8,12 +8,17 @@
 //! - **Missing, signed out, or failed:** a short line and Check Again.
 //! - **Ready:** the chat.
 
+mod chat;
 mod panel;
 
 use ai::detect::Check;
 pub use ai::detect::{Finder, Status};
+use ai::session::Options;
+use chat::Chat;
 use egui::{Context, Ui};
 use kit::frame::Surface;
+use std::path::PathBuf;
+use std::time::Duration;
 
 use crate::{Event, Picks};
 
@@ -26,6 +31,13 @@ pub struct HelperSettings {
     /// The panel was open.
     pub open: bool,
 }
+
+/// What Claude Code is told about its part, after its own instructions.
+const RULES: &str = "You are the AI helper inside Tidybara, a Mac app that shows what takes \
+up disk space and helps people clear it. You help the person decide what to keep and \
+what to clear. Answer in plain text without Markdown: short paragraphs, no headings, no \
+bold, no tables. Be brief and concrete. You cannot move, delete or open files, and you \
+must never claim to have done so.";
 
 /// Where the helper stands with Claude Code.
 pub(crate) enum Stage {
@@ -40,6 +52,9 @@ pub struct Helper {
     settings: HelperSettings,
     finder: Finder,
     stage: Stage,
+    chat: Chat,
+    /// The model Claude Code uses; its default when None.
+    model: Option<String>,
 }
 
 impl Default for Helper {
@@ -54,6 +69,8 @@ impl Helper {
             settings,
             finder: Finder::default(),
             stage: Stage::Unchecked,
+            chat: Chat::default(),
+            model: None,
         }
     }
 
@@ -94,7 +111,19 @@ impl Helper {
         self.stage = Stage::Checking(Check::start(self.finder.clone()));
     }
 
-    /// Picks up a finished check. Called every frame while the panel is open.
+    /// Types `text` and sends it, as the person would (tests).
+    pub fn ask(&mut self, text: &str) {
+        self.chat.input = text.to_owned();
+        self.send();
+    }
+
+    /// Whether an answer is being written.
+    pub fn is_waiting(&self) -> bool {
+        self.chat.waiting
+    }
+
+    /// Picks up a finished check and what Claude Code said. Called every frame while
+    /// the panel is open.
     fn poll(&mut self, ctx: &Context) {
         if self.settings.turned_on && matches!(self.stage, Stage::Unchecked) {
             self.check_again();
@@ -102,8 +131,12 @@ impl Helper {
         if let Stage::Checking(check) = &self.stage {
             match check.poll() {
                 Some(status) => self.stage = Stage::Found(status),
-                None => ctx.request_repaint_after(std::time::Duration::from_millis(100)),
+                None => ctx.request_repaint_after(Duration::from_millis(100)),
             }
+        }
+        let _tools = self.chat.poll();
+        if self.chat.waiting {
+            ctx.request_repaint_after(Duration::from_millis(50));
         }
     }
 
@@ -125,7 +158,8 @@ impl Helper {
         self.poll(ui.ctx());
         let _ = picks;
         let mut did = Vec::new();
-        panel::show(ui, surface, &self.view(), &mut did);
+        let view = self.view();
+        panel::show(ui, surface, &view, &mut self.chat, &mut did);
         for action in did {
             self.act(ui.ctx(), action, &mut events);
         }
@@ -145,6 +179,25 @@ impl Helper {
         }
     }
 
+    fn claude(&self) -> Option<PathBuf> {
+        match &self.stage {
+            Stage::Found(Status::Ready(path)) => Some(path.clone()),
+            _ => None,
+        }
+    }
+
+    fn send(&mut self) {
+        let Some(claude) = self.claude() else { return };
+        let model = self.model.clone();
+        self.chat.send(|| Options {
+            claude,
+            cwd: std::env::temp_dir().join(format!("tidybara-ai-{}", std::process::id())),
+            system_prompt: RULES.into(),
+            model,
+            ..Default::default()
+        });
+    }
+
     fn act(&mut self, ctx: &Context, action: panel::Did, _events: &mut Vec<Event>) {
         match action {
             panel::Did::TurnOn => self.turn_on(),
@@ -154,6 +207,8 @@ impl Helper {
             panel::Did::GetClaudeCode => {
                 ctx.open_url(egui::OpenUrl::new_tab("https://code.claude.com"));
             }
+            panel::Did::Send => self.send(),
+            panel::Did::NewChat => self.chat.clear(),
         }
     }
 }

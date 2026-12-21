@@ -639,6 +639,7 @@ dependencies = [
  "cleaning-kits-ui",
  "egui",
  "serde",
+ "serde_json",
 ]
 
 [[package]]

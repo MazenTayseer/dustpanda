@@ -516,7 +516,7 @@ fn the_ai_helper_asks_to_sign_in_and_finds_claude_after_check_again() {
 
     ai::testing::fake_program(claude.path(), "claude", r#"echo '{"loggedIn": true}'"#);
     harness.get_by_label("Check Again").click();
-    wait_for(&mut harness, "Claude Code is ready");
+    wait_for(&mut harness, "what's safe to clear");
 }
 
 #[test]
@@ -531,4 +531,91 @@ fn turning_the_ai_helper_on_is_remembered() {
     eframe::App::save(harness.state_mut(), &mut storage);
     let saved = eframe::Storage::get_string(&storage, eframe::APP_KEY).unwrap();
     assert!(saved.contains("turned_on:true"), "{saved}");
+}
+
+/// A fake `claude` that is signed in and answers every question with `answer`, streamed
+/// in two pieces as Claude Code does.
+fn answering(answer: &str) -> String {
+    let (first, rest) = answer.split_at(answer.len() / 2);
+    let lines = [
+        r#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[]}"#.to_string(),
+        format!(
+            r#"{{"type":"stream_event","event":{{"type":"content_block_delta","delta":{{"type":"text_delta","text":"{first}"}}}}}}"#
+        ),
+        format!(
+            r#"{{"type":"stream_event","event":{{"type":"content_block_delta","delta":{{"type":"text_delta","text":"{rest}"}}}}}}"#
+        ),
+        format!(
+            r#"{{"type":"assistant","message":{{"content":[{{"type":"text","text":"{answer}"}}]}}}}"#
+        ),
+        format!(r#"{{"type":"result","subtype":"success","is_error":false,"result":"{answer}"}}"#),
+    ];
+    let echo: Vec<String> = lines.iter().map(|l| format!("echo '{l}'")).collect();
+    format!(
+        "case \"$1\" in auth) echo '{{\"loggedIn\": true}}'; exit 0;; esac\nwhile read line; do\n{}\ndone",
+        echo.join("\n")
+    )
+}
+
+/// Opens the helper, turns it on and waits for the chat.
+fn open_chat(harness: &mut Harness<'_, App>) {
+    harness.get_by_label("AI Helper").click();
+    harness.run_steps(2);
+    harness.get_by_label("Turn On AI Helper").click();
+    wait_for(harness, "what's safe to clear");
+}
+
+/// Steps until the answer being written is finished.
+fn wait_for_answer(harness: &mut Harness<'_, App>) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    harness.run_steps(2);
+    while harness.state().helper.is_waiting() {
+        harness.step();
+        assert!(Instant::now() < deadline, "the answer never finished");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run_steps(3);
+}
+
+#[test]
+fn the_ai_helper_streams_an_answer_and_starts_over() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let _claude = with_helper(
+        &mut harness,
+        Some(&answering("Movies takes the most space.")),
+    );
+    open_chat(&mut harness);
+    harness.get_by_label("Claude Code");
+    harness.state_mut().helper.ask("What takes the most space?");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("What takes the most space?");
+    // The pieces and the whole text arrive both: it shows once.
+    assert_eq!(
+        harness
+            .query_all_by_label("Movies takes the most space.")
+            .count(),
+        1
+    );
+    screenshot(&mut harness, "helper-chat");
+
+    harness.get_by_label("New chat").click();
+    harness.run_steps(2);
+    assert!(
+        harness
+            .query_by_label("What takes the most space?")
+            .is_none()
+    );
+    harness.get_by_label_contains("what's safe to clear");
+}
+
+#[test]
+fn the_ai_helper_says_when_claude_code_stops() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let script = "case \"$1\" in auth) echo '{\"loggedIn\": true}'; exit 0;; esac\n\
+                  read line; echo 'Usage limit reached' >&2; exit 1";
+    let _claude = with_helper(&mut harness, Some(script));
+    open_chat(&mut harness);
+    harness.state_mut().helper.ask("Hello?");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("Claude Code stopped: Usage limit reached");
 }
