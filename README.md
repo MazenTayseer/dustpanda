@@ -4,6 +4,16 @@ A family of small, native apps that find what takes up space on your computer
 and help you remove it safely. Written in Rust with egui. They don't use the
 network or collect telemetry.
 
+**AI helper (optional, off until you turn it on).** Each app has an AI helper
+that answers questions about the scan and suggests what to clear. It runs on
+your own [Claude Code](https://code.claude.com), signed in with your account;
+Tidybara holds no key and makes no network calls itself. When you ask something,
+Claude Code is sent the names, paths, sizes and dates of the biggest items in
+the scan, never what is inside your files. It runs with no built-in tools, none
+of your Claude Code settings, and only Tidybara's own read-only tools. It can't
+move or delete anything: its suggestions reach Cleanup only when you tick and
+add them, and the usual review still comes before anything goes to the Trash.
+
 | App | What it does | Status |
 |---|---|---|
 | [Tidybara](apps/hub) | All three in one window, with one Cleanup basket for everything you pick | new |

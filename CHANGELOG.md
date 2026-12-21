@@ -18,3 +18,13 @@ All notable changes are listed here. The format follows
 - Tidybara Apps: remove apps with everything they keep in your Library, and find
   what removed apps left behind.
 - Daylight and Ember themes.
+- AI helper in every app, off until turned on: ask about the scan in a panel on
+  the right and get suggestions to tick and add to Cleanup. It runs on your own
+  Claude Code and sends only names, paths, sizes and dates. Tidybara Dev suggests
+  only build folders and caches, Tidybara Apps only whole apps, and in Tidybara the
+  helper is about the section shown.
+
+### Fixed
+
+- Items inside a folder scanned apart from the rest are found by their path
+  even when that folder sits under the scanned one (Tidybara Apps' apps).
