@@ -10,14 +10,19 @@
 
 mod chat;
 mod panel;
+mod scan;
 
 use ai::detect::Check;
 pub use ai::detect::{Finder, Status};
+use ai::mcp;
 use ai::session::Options;
-use chat::Chat;
+use ai::snapshot::Workspace;
+use chat::{Chat, Entry};
 use egui::{Context, Ui};
 use kit::frame::Surface;
+use scan::Fingerprint;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use crate::{Event, Picks};
@@ -36,8 +41,14 @@ pub struct HelperSettings {
 const RULES: &str = "You are the AI helper inside Tidybara, a Mac app that shows what takes \
 up disk space and helps people clear it. You help the person decide what to keep and \
 what to clear. Answer in plain text without Markdown: short paragraphs, no headings, no \
-bold, no tables. Be brief and concrete. You cannot move, delete or open files, and you \
+bold, no tables. Be brief and concrete. Look at the scan with the tidybara tools before \
+answering, and never guess sizes or paths. When you suggest what to clear, call \
+propose_cleanup with the items and a short reason for each: the person sees them as a \
+list and decides what to add to Cleanup. You cannot move, delete or open files, and you \
 must never claim to have done so.";
+
+/// Gives each helper in this process its own folder.
+static RUNS: AtomicUsize = AtomicUsize::new(0);
 
 /// Where the helper stands with Claude Code.
 pub(crate) enum Stage {
@@ -55,6 +66,13 @@ pub struct Helper {
     chat: Chat,
     /// The model Claude Code uses; its default when None.
     model: Option<String>,
+    /// The app's name and what its scan covers, for the snapshot.
+    app: &'static str,
+    scope: &'static str,
+    /// The folder with the snapshot, made once Claude Code is ready.
+    workspace: Option<Workspace>,
+    /// The scan the snapshot was taken of.
+    written: Option<Fingerprint>,
 }
 
 impl Default for Helper {
@@ -71,7 +89,19 @@ impl Helper {
             stage: Stage::Unchecked,
             chat: Chat::default(),
             model: None,
+            app: "Tidybara",
+            scope: "the scan",
+            workspace: None,
+            written: None,
         }
+    }
+
+    /// Names the app and what its scan covers ("the folder the person scanned"), for
+    /// Claude Code.
+    pub fn for_app(mut self, app: &'static str, scope: &'static str) -> Self {
+        self.app = app;
+        self.scope = scope;
+        self
     }
 
     /// Where it looks for `claude` (tests point it at a folder with a fake one).
@@ -134,7 +164,6 @@ impl Helper {
                 None => ctx.request_repaint_after(Duration::from_millis(100)),
             }
         }
-        let _tools = self.chat.poll();
         if self.chat.waiting {
             ctx.request_repaint_after(Duration::from_millis(50));
         }
@@ -156,7 +185,14 @@ impl Helper {
             return events;
         }
         self.poll(ui.ctx());
-        let _ = picks;
+        if let Some(picks) = &picks {
+            self.refresh(picks);
+        }
+        for (name, input) in self.chat.poll() {
+            if let Some(line) = looked_at(&name, &input) {
+                self.chat.entries.push(Entry::Looked(line));
+            }
+        }
         let mut did = Vec::new();
         let view = self.view();
         panel::show(ui, surface, &view, &mut self.chat, &mut did);
@@ -186,15 +222,63 @@ impl Helper {
         }
     }
 
+    /// Rewrites the snapshot when what the screen shows has changed, once Claude Code
+    /// is ready.
+    fn refresh(&mut self, picks: &Picks<'_>) {
+        if self.claude().is_none() {
+            return;
+        }
+        let fingerprint = Fingerprint::of(picks);
+        if self.written.as_ref() == Some(&fingerprint) {
+            return;
+        }
+        if self.workspace.is_none() {
+            let run = RUNS.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!("tidybara-ai-{}-{run}", std::process::id()));
+            match Workspace::create(dir) {
+                Ok(workspace) => self.workspace = Some(workspace),
+                Err(err) => {
+                    eprintln!("AI helper: no folder for the snapshot: {err}");
+                    return;
+                }
+            }
+        }
+        let Some(workspace) = &self.workspace else {
+            return;
+        };
+        let snapshot = scan::snapshot(self.app, self.scope, picks, scan::MAX);
+        match snapshot.write(&workspace.snapshot()) {
+            Ok(()) => self.written = Some(fingerprint),
+            Err(err) => eprintln!("AI helper: the snapshot wasn't written: {err}"),
+        }
+    }
+
     fn send(&mut self) {
         let Some(claude) = self.claude() else { return };
         let model = self.model.clone();
+        let mcp_config = self.workspace.as_ref().and_then(|workspace| {
+            let program = std::env::current_exe().ok()?;
+            workspace.mcp_config(&program, &[mcp::FLAG]).ok()
+        });
+        let cwd = match &self.workspace {
+            Some(workspace) => workspace.cwd(),
+            None => std::env::temp_dir(),
+        };
+        let allowed_tools = match mcp_config {
+            Some(_) => mcp::TOOLS.iter().map(|tool| mcp::full_name(tool)).collect(),
+            None => Vec::new(),
+        };
+        let system_prompt = format!(
+            "{RULES} You are in {}, looking at {}.",
+            self.app, self.scope
+        );
         self.chat.send(|| Options {
             claude,
-            cwd: std::env::temp_dir().join(format!("tidybara-ai-{}", std::process::id())),
-            system_prompt: RULES.into(),
+            cwd,
+            mcp_config,
+            allowed_tools,
+            system_prompt,
             model,
-            ..Default::default()
         });
     }
 
@@ -210,5 +294,51 @@ impl Helper {
             panel::Did::Send => self.send(),
             panel::Did::NewChat => self.chat.clear(),
         }
+    }
+}
+
+/// The line the chat shows when Claude Code used a tool to look at the scan.
+fn looked_at(name: &str, input: &serde_json::Value) -> Option<String> {
+    let last = |path: &str| {
+        std::path::Path::new(path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| path.to_owned())
+    };
+    Some(match mcp::tool_of(name)? {
+        "overview" => "Looked at the scan".to_owned(),
+        "biggest" => match input["under"].as_str() {
+            Some(under) => format!("Looked at the biggest items in {}", last(under)),
+            None => "Looked at the biggest items".to_owned(),
+        },
+        "item" => format!(
+            "Looked at {}",
+            last(input["path"].as_str().unwrap_or("an item"))
+        ),
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn says_what_it_looked_at() {
+        assert_eq!(
+            looked_at("mcp__tidybara__overview", &json!({})).as_deref(),
+            Some("Looked at the scan")
+        );
+        assert_eq!(
+            looked_at("mcp__tidybara__biggest", &json!({"under": "/x/Movies/"})).as_deref(),
+            Some("Looked at the biggest items in Movies")
+        );
+        assert_eq!(
+            looked_at("mcp__tidybara__item", &json!({"path": "/x/a.zip"})).as_deref(),
+            Some("Looked at a.zip")
+        );
+        assert_eq!(looked_at("mcp__tidybara__propose_cleanup", &json!({})), None);
+        assert_eq!(looked_at("Bash", &json!({})), None);
     }
 }

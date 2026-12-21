@@ -40,7 +40,8 @@ impl App {
             .unwrap_or_default();
         theme::apply(&cc.egui_ctx, settings.theme_id);
         App {
-            helper: flows::Helper::new(settings.helper),
+            helper: flows::Helper::new(settings.helper)
+                .for_app("Tidybara Disk", "the folder the person scanned"),
             screen: Screen::new(ScreenSettings {
                 map: settings.map,
                 recent: settings.recent,

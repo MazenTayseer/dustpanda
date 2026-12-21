@@ -619,3 +619,30 @@ fn the_ai_helper_says_when_claude_code_stops() {
     wait_for_answer(&mut harness);
     harness.get_by_label("Claude Code stopped: Usage limit reached");
 }
+
+#[test]
+fn the_ai_helper_gets_the_scan_and_says_what_it_looked_at() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    // Answers whether it was given the tools and the snapshot holds the scan, after
+    // "looking" with one of the tools.
+    let script = r#"case "$1" in auth) echo '{"loggedIn": true}'; exit 0;; esac
+config=""; allowed=""
+while [ $# -gt 0 ]; do
+  case "$1" in --mcp-config) config="$2";; --allowedTools) allowed="$2";; esac
+  shift
+done
+snapshot="$(dirname "$config")/snapshot.json"
+answer="no-scan"
+grep -q Movies "$snapshot" && grep -q -- --tidybara-mcp "$config" && echo "$allowed" | grep -q mcp__tidybara__propose_cleanup && answer="has-the-scan"
+while read line; do
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__tidybara__biggest","input":{"under":"/x/Movies"}}]}}'
+echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"$answer\"}]}}"
+echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
+done"#;
+    let _claude = with_helper(&mut harness, Some(script));
+    open_chat(&mut harness);
+    harness.state_mut().helper.ask("What's big?");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("Looked at the biggest items in Movies");
+    harness.get_by_label("has-the-scan");
+}

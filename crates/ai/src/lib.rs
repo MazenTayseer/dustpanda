@@ -5,12 +5,16 @@
 //!
 //! - `detect`    finding `claude` and whether it is signed in
 //! - `session`   a conversation with it, one JSON message per line
+//! - `snapshot`  what it may know about a scan, in a file only its user can read
+//! - `mcp`       the read-only tools it gets, served by the app itself
 //!
 //! Every part that starts a program does its waiting on its own thread and is read
 //! with a non-blocking `poll`, so the window never waits on Claude Code.
 
 pub mod detect;
+pub mod mcp;
 pub mod session;
+pub mod snapshot;
 
 /// Fake programs for tests: shell scripts standing in for `claude`.
 #[doc(hidden)]

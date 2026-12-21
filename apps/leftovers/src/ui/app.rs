@@ -40,7 +40,10 @@ impl App {
             screen.open(app);
         }
         App {
-            helper: flows::Helper::new(settings.helper),
+            helper: flows::Helper::new(settings.helper).for_app(
+                "Tidybara Apps",
+                "the apps installed and the files apps left behind",
+            ),
             screen,
             window_buttons: WindowButtons::new(cc),
             theme: settings.theme_id,

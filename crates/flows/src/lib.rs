@@ -26,6 +26,9 @@ mod scanning;
 mod screen;
 mod toast;
 
+/// Runs the AI helper's tools when the app was started as their server, and returns the
+/// exit code; None when it wasn't. Every app's `main` calls it first.
+pub use ai::mcp::run_from_args as run_helper_tools;
 pub use bar::{bar, basket};
 pub use browser::{Browser, Pick, Root, folders};
 pub use collector::Collector;

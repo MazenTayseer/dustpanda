@@ -434,6 +434,18 @@ fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat) {
                         .wrap(),
                 );
             }
+            Entry::Looked(text) => {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let (icon, _) = ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
+                    widgets::icons::paint(ui.painter(), icon, Icon::Check, p.text_faint);
+                    ui.label(
+                        RichText::new(text)
+                            .font(theme::regular(12.0))
+                            .color(p.text_faint),
+                    );
+                });
+            }
             Entry::Notice(text) => {
                 ui.add(
                     egui::Label::new(

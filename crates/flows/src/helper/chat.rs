@@ -11,6 +11,8 @@ pub(crate) enum Entry {
     Assistant(String),
     /// A line about something that went wrong.
     Notice(String),
+    /// What Claude Code looked at with a tool ("Looked at Movies").
+    Looked(String),
 }
 
 /// The conversation: what was said, the session, and the question being typed.

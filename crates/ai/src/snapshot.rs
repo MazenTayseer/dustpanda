@@ -1,0 +1,232 @@
+//! What the helper may know about a scan: the biggest items with their sizes, dates and
+//! notes. The app writes it to a file only its user can read; the MCP server
+//! (`mcp`) reads it for every question, so a new scan is seen without restarting.
+//! Nothing inside the files is ever in it.
+
+use serde::{Deserialize, Serialize};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+/// The most items a snapshot lists; smaller ones are left out (`truncated`).
+pub const MAX_ITEMS: usize = 2000;
+
+/// A scan, as the helper sees it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    /// Which app took it ("Tidybara Disk").
+    pub app: String,
+    /// What the scan covers, in the app's words ("the scanned folder").
+    pub scope: String,
+    /// The scanned folder.
+    pub root: String,
+    pub total_size: u64,
+    pub total_files: u64,
+    /// Paths already in Cleanup.
+    pub in_cleanup: Vec<String>,
+    /// The biggest items, biggest first. A folder comes before what is in it.
+    pub items: Vec<Item>,
+    /// Smaller items were left out.
+    pub truncated: bool,
+}
+
+/// One file or folder.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Item {
+    pub path: String,
+    pub size: u64,
+    pub files: u64,
+    /// Last change, in seconds since 1970 (0 when unknown).
+    pub modified: u64,
+    pub folder: bool,
+    /// What the app knows about it (Tidybara Dev: how it comes back).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+impl Snapshot {
+    /// Writes it to `path`, readable by its owner only, replacing what was there
+    /// in one step.
+    pub fn write(&self, path: &Path) -> io::Result<()> {
+        let json = serde_json::to_vec(self).map_err(io::Error::other)?;
+        let partial = path.with_extension("partial");
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&partial)?;
+        file.write_all(&json)?;
+        file.sync_all()?;
+        std::fs::rename(&partial, path)
+    }
+
+    pub fn read(path: &Path) -> io::Result<Snapshot> {
+        let bytes = std::fs::read(path)?;
+        serde_json::from_slice(&bytes).map_err(io::Error::other)
+    }
+
+    /// The item at `path`.
+    pub fn item(&self, path: &str) -> Option<&Item> {
+        let path = trim(path);
+        self.items.iter().find(|item| item.path == path)
+    }
+
+    /// The items directly inside `path`, biggest first.
+    pub fn children(&self, path: &str) -> Vec<&Item> {
+        let path = trim(path);
+        let mut children: Vec<&Item> = self
+            .items
+            .iter()
+            .filter(|item| Path::new(&item.path).parent() == Some(Path::new(path)))
+            .collect();
+        children.sort_by(|a, b| b.size.cmp(&a.size));
+        children
+    }
+
+    /// Whether `path` is `under` or inside it.
+    pub fn is_under(path: &str, under: &str) -> bool {
+        Path::new(path).starts_with(trim(under))
+    }
+}
+
+/// A path without a slash at its end ("/" stays).
+fn trim(path: &str) -> &str {
+    match path.trim_end_matches('/') {
+        "" if path.starts_with('/') => "/",
+        trimmed => trimmed,
+    }
+}
+
+/// Where the helper keeps its files for one run of the app: a folder only its user can
+/// open, removed when the app quits.
+pub struct Workspace {
+    dir: PathBuf,
+}
+
+impl Workspace {
+    /// Makes `dir` (and empties it if an earlier run left it behind).
+    pub fn create(dir: PathBuf) -> io::Result<Workspace> {
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&dir)?;
+        Ok(Workspace { dir })
+    }
+
+    /// The folder Claude Code runs in: empty, so there is nothing around it to read.
+    pub fn cwd(&self) -> PathBuf {
+        self.dir.join("cwd")
+    }
+
+    pub fn snapshot(&self) -> PathBuf {
+        self.dir.join("snapshot.json")
+    }
+
+    /// Writes the MCP config that starts `program args… <snapshot>` as the server
+    /// "tidybara", and returns its path.
+    pub fn mcp_config(&self, program: &Path, args: &[&str]) -> io::Result<PathBuf> {
+        std::fs::create_dir_all(self.cwd())?;
+        let mut all: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+        all.push(self.snapshot().to_string_lossy().into_owned());
+        let config = serde_json::json!({
+            "mcpServers": {
+                crate::mcp::SERVER: {
+                    "type": "stdio",
+                    "command": program,
+                    "args": all,
+                }
+            }
+        });
+        let path = self.dir.join("mcp.json");
+        std::fs::write(&path, config.to_string())?;
+        Ok(path)
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(crate) fn sample() -> Snapshot {
+        let item = |path: &str, size, folder| Item {
+            path: path.into(),
+            size,
+            files: 1,
+            modified: 0,
+            folder,
+            note: None,
+        };
+        Snapshot {
+            app: "Tidybara Disk".into(),
+            scope: "the scanned folder".into(),
+            root: "/home".into(),
+            total_size: 100,
+            total_files: 4,
+            in_cleanup: vec![],
+            items: vec![
+                item("/home/Movies", 60, true),
+                item("/home/Movies/big.mov", 50, false),
+                item("/home/Downloads", 30, true),
+                item("/home/Movies/small.mov", 10, false),
+            ],
+            truncated: false,
+        }
+    }
+
+    #[test]
+    fn writes_and_reads_back_for_its_owner_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.json");
+        sample().write(&path).unwrap();
+        assert_eq!(Snapshot::read(&path).unwrap(), sample());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+    }
+
+    #[test]
+    fn finds_items_and_their_children() {
+        let snapshot = sample();
+        assert_eq!(snapshot.item("/home/Movies/").unwrap().size, 60);
+        let children: Vec<_> = snapshot
+            .children("/home/Movies")
+            .iter()
+            .map(|i| i.path.as_str())
+            .collect();
+        assert_eq!(children, ["/home/Movies/big.mov", "/home/Movies/small.mov"]);
+        assert!(Snapshot::is_under("/home/Movies/big.mov", "/home/Movies/"));
+        assert!(!Snapshot::is_under("/home/MoviesOld", "/home/Movies"));
+    }
+
+    #[test]
+    fn the_workspace_is_removed_when_dropped() {
+        let parent = tempfile::tempdir().unwrap();
+        let dir = parent.path().join("tidybara-ai");
+        let workspace = Workspace::create(dir.clone()).unwrap();
+        let config = workspace
+            .mcp_config(Path::new("/Applications/Tidybara"), &["--tidybara-mcp"])
+            .unwrap();
+        let text = std::fs::read_to_string(config).unwrap();
+        assert!(text.contains("--tidybara-mcp"));
+        assert!(text.contains("snapshot.json"));
+        assert!(workspace.cwd().is_dir());
+        drop(workspace);
+        assert!(!dir.exists());
+    }
+}
