@@ -171,6 +171,41 @@ impl Workspace {
     }
 }
 
+/// What every helper folder's name starts with, before the run's process id.
+pub const PREFIX: &str = "tidybara-ai-";
+
+/// Removes the folders in `parent` that runs which have ended left behind (a crash or a
+/// force quit skips the cleanup on quitting). Folders of runs still going are kept.
+pub fn remove_stale(parent: &Path) {
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name
+            .to_str()
+            .and_then(|name| name.strip_prefix(PREFIX))
+            .and_then(|rest| rest.split('-').next())
+            .and_then(|pid| pid.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if pid != std::process::id() && !running(pid) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
+/// Whether a process with this id is running (and is this user's).
+fn running(pid: u32) -> bool {
+    std::process::Command::new("/bin/kill")
+        .args(["-0", &pid.to_string()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 impl Drop for Workspace {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
@@ -241,6 +276,23 @@ mod tests {
         let tops: Vec<_> = attached.tops().iter().map(|i| i.path.as_str()).collect();
         assert_eq!(tops, ["/home/Movies", "/elsewhere/.npm", "/home/Downloads"]);
         assert!(!Snapshot::is_under("/home/MoviesOld", "/home/Movies"));
+    }
+
+    #[test]
+    fn folders_left_by_runs_that_ended_are_removed() {
+        let parent = tempfile::tempdir().unwrap();
+        // No process has an id this high on macOS or Linux.
+        let ended = parent.path().join(format!("{PREFIX}99999999-0"));
+        let mine = parent
+            .path()
+            .join(format!("{PREFIX}{}-3", std::process::id()));
+        let other = parent.path().join("tidybara-notes");
+        for dir in [&ended, &mine, &other] {
+            std::fs::create_dir_all(dir.join("cwd")).unwrap();
+        }
+        remove_stale(parent.path());
+        assert!(!ended.exists());
+        assert!(mine.exists() && other.exists());
     }
 
     #[test]
