@@ -79,6 +79,10 @@ pub struct App {
     window_buttons: Option<WindowButtons>,
     /// The theme in use, for saving (`save` gets no context to read it from).
     theme: ThemeId,
+    /// The AI helper, about the section shown.
+    pub(super) helper: flows::Helper,
+    /// The section the helper was last about.
+    helper_section: Option<Section>,
 }
 
 /// What is kept between runs: the theme, the section, and each screen's own settings.
@@ -90,6 +94,7 @@ struct Settings {
     disk: disksweep::ui::ScreenSettings,
     dev: devsweep::ui::ScreenSettings,
     apps: leftovers::ui::ScreenSettings,
+    helper: flows::HelperSettings,
 }
 
 impl App {
@@ -107,6 +112,7 @@ impl App {
             section: settings.section,
             window_buttons: WindowButtons::new(cc),
             theme: settings.theme_id,
+            helper: flows::Helper::new(settings.helper),
             ..App::default()
         }
     }
@@ -258,6 +264,50 @@ fn picked(picks: Option<Picks<'_>>) -> Option<Picks<'_>> {
     picks.filter(|p| !p.collector.items().is_empty())
 }
 
+impl App {
+    /// Points the helper at the section shown: a new chat when it changes, and the
+    /// section it was about no longer marks its suggestions.
+    fn follow_section(&mut self, section: Section) {
+        if let Some(was) = self.helper_section.filter(|&was| was != section) {
+            self.screen(was).handle(flows::Event::Suggest(Vec::new()));
+        }
+        self.helper_section = Some(section);
+        let (app, scope) = match section {
+            Section::Disk => disksweep::ui::AI_HELPER,
+            Section::Dev => devsweep::ui::AI_HELPER,
+            Section::Apps => leftovers::ui::AI_HELPER,
+        };
+        self.helper.set_app(app, scope);
+    }
+
+    /// The helper's panel on the right, about the section shown, and what the person did
+    /// in it carried out there.
+    fn helper_panel(&mut self, ui: &mut Ui, section: Section) {
+        let ctx = ui.ctx().clone();
+        let mut events = Vec::new();
+        {
+            let App {
+                disk,
+                dev,
+                apps,
+                helper,
+                ..
+            } = &mut *self;
+            let screen: &dyn Screen = match section {
+                Section::Disk => disk,
+                Section::Dev => dev,
+                Section::Apps => apps,
+            };
+            screen.picks(&ctx, &mut |picks| {
+                events = helper.panel(ui, picks, Surface::Panels);
+            });
+        }
+        for event in events {
+            self.screen(section).handle(event);
+        }
+    }
+}
+
 impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         let settings = Settings {
@@ -266,6 +316,7 @@ impl eframe::App for App {
             disk: self.disk.settings(),
             dev: self.dev.settings(),
             apps: self.apps.settings(),
+            helper: self.helper.settings(),
         };
         eframe::set_value(storage, eframe::APP_KEY, &settings);
     }
@@ -285,12 +336,15 @@ impl eframe::App for App {
         }
 
         let section = self.section;
+        self.follow_section(section);
+        let has_results = self.screen(section).has_results();
         {
             let App {
                 disk,
                 dev,
                 apps,
                 window_buttons,
+                helper,
                 ..
             } = &mut *self;
             let screen: &mut dyn Screen = match section {
@@ -299,8 +353,16 @@ impl eframe::App for App {
                 Section::Apps => apps,
             };
             frame::top_bar(ui, window_buttons.as_ref(), |ui, inset| {
-                ui.add_space(inset);
-                screen.toolbar(ui, Surface::Card);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.add_space(12.0);
+                    if has_results {
+                        helper.button(ui);
+                    }
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        ui.add_space(inset);
+                        screen.toolbar(ui, Surface::Card);
+                    });
+                });
             });
         }
         let any_results = Section::ALL.iter().any(|&s| self.screen(s).has_results());
@@ -327,6 +389,9 @@ impl eframe::App for App {
                             self.section = picked;
                         }
                     });
+                if has_results {
+                    self.helper_panel(ui, section);
+                }
                 egui::CentralPanel::default()
                     .frame(Frame::new().inner_margin(Margin {
                         left: 12,

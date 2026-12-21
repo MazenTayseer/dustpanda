@@ -18,6 +18,7 @@ devsweep.workspace = true
 leftovers.workspace = true
 
 [dev-dependencies]
+ai.workspace = true
 testkit.workspace = true
 egui_kittest = { version = "0.37", features = ["wgpu", "snapshot", "eframe"] }
 tempfile = "3.27.0"

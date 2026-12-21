@@ -399,3 +399,60 @@ fn a_sections_notices_sit_inside_the_card() {
         "the hub's bar has no back"
     );
 }
+
+#[test]
+fn the_ai_helper_is_about_the_section_shown_and_starts_over_on_another() {
+    let (files, code, home) = (temp_dir(), temp_dir(), temp_dir());
+    write(
+        files.path(),
+        &[("Movies/trip.mov", 40_000), ("notes.txt", 2_000)],
+    );
+    write(
+        code.path(),
+        &[("app/package.json", 100), ("app/node_modules/x.js", 9_000)],
+    );
+    let mut harness = both_scanned(files.path(), code.path(), home.path());
+    let trip = {
+        let mut path = None;
+        harness.state().disk.picks(&harness.ctx, &mut |picks| {
+            let tree = picks.unwrap().tree;
+            path = Some(tree.root_path.join("Movies/trip.mov"));
+        });
+        path.unwrap()
+    };
+    let claude = temp_dir();
+    let script = ai::testing::answering_with(&[ai::testing::proposing(&[(&trip, "An old video")])]);
+    ai::testing::fake_program(claude.path(), "claude", &script);
+    harness.state_mut().helper =
+        flows::Helper::default().with_finder(flows::helper::Finder::only(vec![
+            claude.path().to_path_buf(),
+        ]));
+
+    harness.get_by_label(Section::Disk.label()).click();
+    harness.run_steps(2);
+    harness.get_by_label("AI Helper").click();
+    harness.run_steps(2);
+    harness.get_by_label("Turn On AI Helper").click();
+    wait(&mut harness, "the chat", |app| {
+        matches!(app.helper.status(), Some(flows::helper::Status::Ready(_)))
+    });
+    harness.state_mut().helper.ask("What can go?");
+    harness.run_steps(2);
+    wait(&mut harness, "the answer", |app| !app.helper.is_waiting());
+    harness.get_by_label("An old video");
+    screenshot(&mut harness, "helper");
+    harness.get_by_label_contains("Add 1 to Cleanup").click();
+    harness.run_steps(3);
+    let mut in_cleanup = 0;
+    harness.state().disk.picks(&harness.ctx, &mut |picks| {
+        in_cleanup = picks.unwrap().collector.items().len();
+    });
+    assert_eq!(in_cleanup, 1);
+
+    // Another section: a new chat, about it.
+    harness.get_by_label(Section::Dev.label()).click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("An old video").is_none());
+    assert!(!harness.state().helper.has_chat());
+    harness.get_by_label_contains("what's safe to clear");
+}

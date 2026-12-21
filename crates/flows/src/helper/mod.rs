@@ -104,9 +104,31 @@ impl Helper {
     /// Names the app and what its scan covers ("the folder the person scanned"), for
     /// Claude Code.
     pub fn for_app(mut self, app: &'static str, scope: &'static str) -> Self {
-        self.app = app;
-        self.scope = scope;
+        self.set_app(app, scope);
         self
+    }
+
+    /// Talks about another app's scan from now on (the hub, when the section changes):
+    /// starts a new chat, as Claude Code was told about the other one.
+    pub fn set_app(&mut self, app: &'static str, scope: &'static str) {
+        if (self.app, self.scope) != (app, scope) {
+            self.app = app;
+            self.scope = scope;
+            self.start_over();
+        }
+    }
+
+    /// Forgets the conversation and its suggestions, and stops Claude Code. The screen
+    /// that was shown its suggestions should be told `Event::Suggest` with none.
+    pub fn start_over(&mut self) {
+        self.chat.clear();
+        self.marked.clear();
+        self.written = None;
+    }
+
+    /// Whether the conversation has anything in it.
+    pub fn has_chat(&self) -> bool {
+        !self.chat.entries.is_empty()
     }
 
     /// Where it looks for `claude` (tests point it at a folder with a fake one).
