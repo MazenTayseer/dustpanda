@@ -71,6 +71,8 @@ pub struct Scan<'a> {
     pub version: u64,
     /// Items in the cleanup collector, marked in the list and the maps.
     pub collected: &'a HashSet<NodeId>,
+    /// Items the AI helper suggests, outlined on the maps.
+    pub suggested: &'a HashSet<NodeId>,
     /// While a scan runs, actions that change the data are turned off.
     pub scanning: bool,
     /// How items of the shown folder are colored.
@@ -97,6 +99,10 @@ pub enum Action {
     CopyPath(NodeId),
     ToggleCleanup(NodeId),
     RemoveFromCleanup(NodeId),
+    /// Put the AI helper's suggestions the person chose in Cleanup.
+    AddToCleanup(Vec<NodeId>),
+    /// The items the AI helper suggests now.
+    Suggest(Vec<NodeId>),
     /// Review items, then choose the Trash or deleting permanently.
     AskToRemove(Vec<NodeId>),
     /// Ask "Delete permanently?" straight away.
@@ -125,6 +131,8 @@ impl From<flows::Event> for Action {
             Event::ShowFullDiskAccess => Action::ShowFullDiskAccess,
             Event::OpenFullDiskAccessSettings => Action::OpenFullDiskAccessSettings,
             Event::CloseDialog => Action::CloseDialog,
+            Event::AddToCleanup(ids) => Action::AddToCleanup(ids),
+            Event::Suggest(ids) => Action::Suggest(ids),
         }
     }
 }
@@ -158,6 +166,8 @@ pub struct Screen {
     pub(super) hide_access_banner: bool,
     /// A short message at the bottom of the window, and when it appeared.
     pub(super) toast: Option<(String, Instant)>,
+    /// What the AI helper suggests (outlined on the maps).
+    pub(super) suggested: HashSet<NodeId>,
     /// To notice when the window comes back into focus (e.g. after plugging in a disk).
     pub(super) was_focused: bool,
     /// What the person did while this frame was drawn. The window must call
@@ -296,6 +306,24 @@ impl Screen {
                 }
             }
             Action::RemoveFromCleanup(id) => self.collector.remove(&[id]),
+            Action::AddToCleanup(ids) => {
+                let Some(tree) = self.session.tree() else {
+                    return;
+                };
+                let mut refused = None;
+                for id in ids.into_iter().filter(|&id| tree.contains(id)) {
+                    self.suggested.remove(&id);
+                    if !self.collector.items().contains(&id)
+                        && let Some(message) = self.collector.add(tree, id)
+                    {
+                        refused.get_or_insert(message);
+                    }
+                }
+                if let Some(message) = refused {
+                    self.show_message(&message);
+                }
+            }
+            Action::Suggest(ids) => self.suggested = ids.into_iter().collect(),
             Action::AskToRemove(ids) => self.ask_to_remove(&ids, false),
             Action::AskToDelete(ids) => self.ask_to_remove(&ids, true),
             Action::Remove(ids, how) => self.remove(&ids, how),
@@ -564,6 +592,7 @@ impl flows::Screen for Screen {
                             tree,
                             version: self.session.version(),
                             collected: &collected,
+                            suggested: &self.suggested,
                             scanning,
                             coloring: &coloring,
                         };
@@ -602,6 +631,7 @@ impl flows::Screen for Screen {
                         tree,
                         version,
                         collected: &collected,
+                        suggested: &self.suggested,
                         scanning,
                         coloring: &coloring,
                     };

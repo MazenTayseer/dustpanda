@@ -1,0 +1,168 @@
+//! Claude Code's suggestions: what it proposed with `propose_cleanup`, kept to items in
+//! the scan, for the person to tick and add to Cleanup.
+
+use std::collections::HashSet;
+use std::path::PathBuf;
+use sweep::scan::{NodeId, Tree};
+
+use crate::Picks;
+
+/// One suggestion card.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Suggestion {
+    pub items: Vec<Suggested>,
+    /// The ticked items went to Cleanup.
+    pub added: bool,
+}
+
+/// One item on the card.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Suggested {
+    pub id: NodeId,
+    pub path: PathBuf,
+    pub name: String,
+    pub size: u64,
+    pub reason: String,
+    pub ticked: bool,
+}
+
+impl Suggestion {
+    /// The card for a `propose_cleanup` call: only items found in the scan and not in
+    /// Cleanup yet, each once, everything ticked. None when nothing is left.
+    pub fn from_call(input: &serde_json::Value, picks: &Picks<'_>) -> Option<Suggestion> {
+        let mut seen = HashSet::new();
+        let items: Vec<Suggested> = input["items"]
+            .as_array()?
+            .iter()
+            .filter_map(|item| {
+                let path = PathBuf::from(item["path"].as_str()?.trim_end_matches('/'));
+                let id = picks.tree.find(&path)?;
+                if !seen.insert(id) || picks.collector.items().contains(&id) {
+                    return None;
+                }
+                Some(Suggested {
+                    id,
+                    name: picks.tree.name(id),
+                    size: picks.tree.node(id).size,
+                    reason: item["reason"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_owned(),
+                    path,
+                    ticked: true,
+                })
+            })
+            .collect();
+        (!items.is_empty()).then_some(Suggestion {
+            items,
+            added: false,
+        })
+    }
+
+    /// How many items are ticked, and their size together.
+    pub fn ticked(&self) -> (usize, u64) {
+        self.items
+            .iter()
+            .filter(|item| item.ticked)
+            .fold((0, 0), |(n, size), item| (n + 1, size + item.size))
+    }
+
+    /// Finds the items again after the scan changed; drops those that are gone.
+    pub fn relink(&mut self, tree: &Tree) {
+        self.items.retain_mut(|item| match tree.find(&item.path) {
+            Some(id) => {
+                item.id = id;
+                item.size = tree.node(id).size;
+                true
+            }
+            None => false,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Collector, Marks};
+    use egui::Color32;
+    use serde_json::json;
+    use std::path::Path;
+    use sweep::scan::scanner::ScannedEntry;
+
+    struct NoMarks;
+    impl Marks for NoMarks {
+        fn color(&self, _: NodeId) -> Option<Color32> {
+            None
+        }
+    }
+
+    fn sample() -> Tree {
+        Tree::from_scan(
+            PathBuf::from("/x"),
+            ScannedEntry::dir(
+                "root",
+                vec![
+                    ScannedEntry::dir("downloads", vec![ScannedEntry::file("old.zip", 600)]),
+                    ScannedEntry::file("movie.mov", 1000),
+                ],
+            ),
+        )
+    }
+
+    #[test]
+    fn keeps_items_in_the_scan_once_and_not_already_in_cleanup() {
+        let tree = sample();
+        let mut collector = Collector::default();
+        collector.add(&tree, tree.find(Path::new("/x/movie.mov")).unwrap());
+        let picks = Picks {
+            tree: &tree,
+            marks: &NoMarks,
+            collector: &collector,
+        };
+        let input = json!({"items": [
+            {"path": "/x/downloads/old.zip", "reason": "an old download"},
+            {"path": "/x/downloads/old.zip", "reason": "twice"},
+            {"path": "/x/movie.mov", "reason": "already in Cleanup"},
+            {"path": "/etc/hosts", "reason": "not in the scan"},
+            {"path": "/x/downloads/", "reason": "the folder"},
+        ]});
+        let mut card = Suggestion::from_call(&input, &picks).unwrap();
+        let names: Vec<_> = card.items.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["old.zip", "downloads"]);
+        assert_eq!(card.items[0].reason, "an old download");
+        assert_eq!(card.ticked(), (2, 1200));
+        card.items[1].ticked = false;
+        assert_eq!(card.ticked(), (1, 600));
+
+        assert!(Suggestion::from_call(&json!({"items": [{"path": "/etc"}]}), &picks).is_none());
+        assert!(Suggestion::from_call(&json!({}), &picks).is_none());
+    }
+
+    #[test]
+    fn relinks_after_a_new_scan() {
+        let tree = sample();
+        let collector = Collector::default();
+        let picks = Picks {
+            tree: &tree,
+            marks: &NoMarks,
+            collector: &collector,
+        };
+        let input = json!({"items": [
+            {"path": "/x/movie.mov", "reason": ""},
+            {"path": "/x/downloads/old.zip", "reason": ""},
+        ]});
+        let mut card = Suggestion::from_call(&input, &picks).unwrap();
+        let fresh = Tree::from_scan(
+            PathBuf::from("/x"),
+            ScannedEntry::dir("root", vec![ScannedEntry::file("movie.mov", 2000)]),
+        );
+        card.relink(&fresh);
+        assert_eq!(card.items.len(), 1);
+        assert_eq!(card.items[0].size, 2000);
+        assert_eq!(
+            card.items[0].id,
+            fresh.find(Path::new("/x/movie.mov")).unwrap()
+        );
+    }
+}

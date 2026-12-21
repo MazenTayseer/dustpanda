@@ -2,6 +2,8 @@
 
 use ai::session::{Message, Options, Session};
 
+use super::suggest::Suggestion;
+
 /// One thing in the conversation, in the order it happened.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Entry {
@@ -13,6 +15,8 @@ pub(crate) enum Entry {
     Notice(String),
     /// What Claude Code looked at with a tool ("Looked at Movies").
     Looked(String),
+    /// Items it suggests clearing.
+    Suggestion(Suggestion),
 }
 
 /// The conversation: what was said, the session, and the question being typed.

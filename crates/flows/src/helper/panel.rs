@@ -10,6 +10,9 @@ use kit::theme::{self, Palette};
 use kit::widgets::{self, Kind, icons::Icon};
 
 use super::chat::{Chat, Entry};
+use super::suggest::Suggestion;
+use kit::format;
+use kit::widgets::Tick;
 
 /// The panel's width, without the gap to the window's edge.
 pub(crate) const WIDTH: f32 = 360.0;
@@ -35,6 +38,10 @@ pub(crate) enum Did {
     GetClaudeCode,
     Send,
     NewChat,
+    /// Tick or untick item `.1` of the suggestion card at entry `.0`.
+    Tick(usize, usize),
+    /// Add the ticked items of the card at this entry to Cleanup.
+    AddToCleanup(usize),
 }
 
 /// The line an empty chat shows.
@@ -396,11 +403,11 @@ fn ready(ui: &mut Ui, p: &Palette, chat: &mut Chat, did: &mut Vec<Did>) {
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
                 .stick_to_bottom(true)
-                .show(ui, |ui| conversation(ui, p, chat));
+                .show(ui, |ui| conversation(ui, p, chat, did));
         });
 }
 
-fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat) {
+fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat, did: &mut Vec<Did>) {
     ui.spacing_mut().item_spacing.y = 12.0;
     if chat.entries.is_empty() {
         ui.label(
@@ -409,8 +416,9 @@ fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat) {
                 .color(p.text_muted),
         );
     }
-    for entry in &chat.entries {
+    for (index, entry) in chat.entries.iter().enumerate() {
         match entry {
+            Entry::Suggestion(card) => suggestion(ui, p, index, card, did),
             Entry::User(text) => {
                 ui.with_layout(Layout::top_down(Align::Max), |ui| {
                     Frame::new()
@@ -468,6 +476,89 @@ fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat) {
             );
         });
     }
+}
+
+/// A suggestion card: the items with a tick box, size and reason, and the button that
+/// adds the ticked ones to Cleanup.
+fn suggestion(ui: &mut Ui, p: &Palette, entry: usize, card: &Suggestion, did: &mut Vec<Did>) {
+    Frame::new()
+        .fill(p.bg)
+        .stroke(Stroke::new(1.0, p.border))
+        .corner_radius(p.r_panel)
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.label(
+                RichText::new("Suggested to clear")
+                    .font(theme::bold(13.0))
+                    .color(p.text),
+            );
+            for (index, item) in card.items.iter().enumerate() {
+                let tick = if item.ticked { Tick::On } else { Tick::Off };
+                let row = ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    let (boxed, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                    widgets::paint_checkbox(ui.painter(), boxed, tick, p);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(&item.name)
+                                    .font(theme::medium(13.0))
+                                    .color(p.text),
+                            );
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(
+                                    RichText::new(format::bytes(item.size))
+                                        .font(theme::regular(12.0))
+                                        .color(p.text_muted),
+                                );
+                            });
+                        });
+                        if !item.reason.is_empty() {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(&item.reason)
+                                        .font(theme::regular(12.0))
+                                        .color(p.text_muted),
+                                )
+                                .wrap(),
+                            );
+                        }
+                    });
+                });
+                let response = ui.interact(
+                    row.response.rect,
+                    ui.scope_id().with(("suggested", entry, index)),
+                    if card.added {
+                        Sense::hover()
+                    } else {
+                        Sense::click()
+                    },
+                );
+                response.widget_info(|| {
+                    WidgetInfo::selected(Role::CheckBox, !card.added, item.ticked, &item.name)
+                });
+                if response.clicked() {
+                    did.push(Did::Tick(entry, index));
+                }
+            }
+            let (count, size) = card.ticked();
+            if card.added {
+                ui.label(
+                    RichText::new("Added to Cleanup")
+                        .font(theme::medium(13.0))
+                        .color(p.text_muted),
+                );
+            } else {
+                let text = format!("Add {count} to Cleanup · {}", format::bytes(size));
+                let width = ui.available_width();
+                if widgets::button_wide(ui, &text, Kind::Primary, count > 0, width).clicked() {
+                    did.push(Did::AddToCleanup(entry));
+                }
+            }
+        });
 }
 
 /// The question box, its Send button, and what it sends.

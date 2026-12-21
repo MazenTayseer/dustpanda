@@ -21,6 +21,7 @@ pub fn treemap(
         tree,
         version,
         collected,
+        suggested,
         ..
     } = scan;
     let p = theme::palette(ui.ctx());
@@ -73,6 +74,18 @@ pub fn treemap(
     let hovered = response
         .hover_pos()
         .and_then(|pos| tile_at(tiles, pos - rect.min.to_vec2()));
+    for t in tiles.iter().filter(|t| {
+        t.kind != TileKind::Group
+            && t.depth > 0
+            && suggested.contains(&t.id)
+            && !collected.contains(&t.id)
+    }) {
+        flows::paint_suggested(
+            &painter,
+            &flows::rect_points(frame_rect(t, at(t)).shrink(1.5)),
+            p,
+        );
+    }
     for t in tiles
         .iter()
         .filter(|t| t.kind != TileKind::Group && t.depth > 0 && collected.contains(&t.id))

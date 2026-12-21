@@ -212,7 +212,7 @@ pub fn call(snapshot: &Snapshot, tool: &str, args: &Value, now: u64) -> Result<S
                     _ => true,
                 })
                 .collect();
-            items.sort_by(|a, b| b.size.cmp(&a.size));
+            items.sort_by_key(|item| std::cmp::Reverse(item.size));
             let total = items.len();
             json!({
                 "items": items.into_iter().skip(offset).take(limit).map(describe).collect::<Vec<_>>(),

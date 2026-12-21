@@ -11,6 +11,7 @@
 mod chat;
 mod panel;
 mod scan;
+mod suggest;
 
 use ai::detect::Check;
 pub use ai::detect::{Finder, Status};
@@ -24,6 +25,7 @@ use scan::Fingerprint;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
+use suggest::Suggestion;
 
 use crate::{Event, Picks};
 
@@ -73,6 +75,8 @@ pub struct Helper {
     workspace: Option<Workspace>,
     /// The scan the snapshot was taken of.
     written: Option<Fingerprint>,
+    /// The suggested items the screen was last told to mark.
+    marked: Vec<sweep::scan::NodeId>,
 }
 
 impl Default for Helper {
@@ -93,6 +97,7 @@ impl Helper {
             scope: "the scan",
             workspace: None,
             written: None,
+            marked: Vec::new(),
         }
     }
 
@@ -191,6 +196,11 @@ impl Helper {
         for (name, input) in self.chat.poll() {
             if let Some(line) = looked_at(&name, &input) {
                 self.chat.entries.push(Entry::Looked(line));
+            } else if mcp::tool_of(&name) == Some(mcp::PROPOSE)
+                && let Some(picks) = &picks
+                && let Some(card) = Suggestion::from_call(&input, picks)
+            {
+                self.chat.entries.push(Entry::Suggestion(card));
             }
         }
         let mut did = Vec::new();
@@ -199,7 +209,33 @@ impl Helper {
         for action in did {
             self.act(ui.ctx(), action, &mut events);
         }
+        let marked = self.suggested();
+        if marked != self.marked {
+            self.marked = marked.clone();
+            events.push(Event::Suggest(marked));
+        }
         events
+    }
+
+    /// The items on suggestion cards not added yet, for the screen to mark.
+    fn suggested(&self) -> Vec<sweep::scan::NodeId> {
+        self.chat
+            .entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Suggestion(card) if !card.added => Some(card),
+                _ => None,
+            })
+            .flat_map(|card| card.items.iter().map(|item| item.id))
+            .collect()
+    }
+
+    /// The suggestion card at `entry`.
+    fn card(&mut self, entry: usize) -> Option<&mut Suggestion> {
+        match self.chat.entries.get_mut(entry) {
+            Some(Entry::Suggestion(card)) => Some(card),
+            _ => None,
+        }
     }
 
     fn view(&self) -> panel::View {
@@ -231,6 +267,11 @@ impl Helper {
         let fingerprint = Fingerprint::of(picks);
         if self.written.as_ref() == Some(&fingerprint) {
             return;
+        }
+        for entry in &mut self.chat.entries {
+            if let Entry::Suggestion(card) = entry {
+                card.relink(picks.tree);
+            }
         }
         if self.workspace.is_none() {
             let run = RUNS.fetch_add(1, Ordering::Relaxed);
@@ -282,7 +323,7 @@ impl Helper {
         });
     }
 
-    fn act(&mut self, ctx: &Context, action: panel::Did, _events: &mut Vec<Event>) {
+    fn act(&mut self, ctx: &Context, action: panel::Did, events: &mut Vec<Event>) {
         match action {
             panel::Did::TurnOn => self.turn_on(),
             panel::Did::NotNow | panel::Did::Close => self.settings.open = false,
@@ -293,8 +334,51 @@ impl Helper {
             }
             panel::Did::Send => self.send(),
             panel::Did::NewChat => self.chat.clear(),
+            panel::Did::Tick(entry, item) => {
+                if let Some(item) = self.card(entry).and_then(|card| card.items.get_mut(item)) {
+                    item.ticked = !item.ticked;
+                }
+            }
+            panel::Did::AddToCleanup(entry) => {
+                if let Some(card) = self.card(entry) {
+                    let ids: Vec<_> = card
+                        .items
+                        .iter()
+                        .filter(|item| item.ticked)
+                        .map(|item| item.id)
+                        .collect();
+                    if !ids.is_empty() {
+                        card.added = true;
+                        events.push(Event::AddToCleanup(ids));
+                    }
+                }
+            }
         }
     }
+}
+
+/// How the apps mark an item the helper suggests: a dashed line around `points` (a
+/// closed outline), in the accent color, so it reads apart from Cleanup's solid one.
+pub fn paint_suggested(painter: &egui::Painter, points: &[egui::Pos2], p: &kit::theme::Palette) {
+    let Some(&first) = points.first() else { return };
+    let mut closed = points.to_vec();
+    closed.push(first);
+    painter.extend(egui::Shape::dashed_line(
+        &closed,
+        egui::Stroke::new(2.0, p.accent),
+        6.0,
+        4.0,
+    ));
+}
+
+/// The corners of `rect`, for `paint_suggested`.
+pub fn rect_points(rect: egui::Rect) -> [egui::Pos2; 4] {
+    [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+    ]
 }
 
 /// The line the chat shows when Claude Code used a tool to look at the scan.

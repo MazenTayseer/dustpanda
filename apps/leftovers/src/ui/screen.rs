@@ -49,6 +49,10 @@ pub enum Action {
     Quit(NodeId),
     AskToRemove(Vec<NodeId>),
     RemoveFromCleanup(NodeId),
+    /// Put the AI helper's suggestions the person chose in Cleanup.
+    AddToCleanup(Vec<NodeId>),
+    /// The items the AI helper suggests now.
+    Suggest(Vec<NodeId>),
     Remove(Vec<NodeId>, Removal),
     CancelRemoval,
     ShowSettings,
@@ -73,6 +77,8 @@ impl From<flows::Event> for Action {
             Event::ShowFullDiskAccess => Action::ShowFullDiskAccess,
             Event::OpenFullDiskAccessSettings => Action::OpenFullDiskAccessSettings,
             Event::CloseDialog => Action::CloseDialog,
+            Event::AddToCleanup(ids) => Action::AddToCleanup(ids),
+            Event::Suggest(ids) => Action::Suggest(ids),
         }
     }
 }
@@ -369,6 +375,8 @@ pub struct Screen {
     search: Option<Search>,
     pub(super) view: View,
     collector: Collector,
+    /// What the AI helper suggests (marked in the list).
+    pub(super) suggested: HashSet<NodeId>,
     /// Pieces left out of their app's removal.
     left_out: HashSet<NodeId>,
     review: Option<Review>,
@@ -591,6 +599,15 @@ impl Screen {
                     .map(|inv| Review::new(&inv.tree, &ids, from_collector, false));
             }
             Action::RemoveFromCleanup(id) => self.collector.remove(&[id]),
+            Action::AddToCleanup(ids) => {
+                self.suggested.retain(|id| !ids.contains(id));
+                for id in ids {
+                    if !self.collector.ids().contains(&id) {
+                        self.toggle(id);
+                    }
+                }
+            }
+            Action::Suggest(ids) => self.suggested = ids.into_iter().collect(),
             Action::Remove(ids, how) => self.remove(&ids, how),
             Action::CancelRemoval => self.review = None,
             Action::ShowSettings => self.dialog = Some(Dialog::Settings),

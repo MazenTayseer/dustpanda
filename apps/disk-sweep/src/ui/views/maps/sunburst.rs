@@ -104,6 +104,7 @@ pub fn sunburst(
         tree,
         version,
         collected,
+        suggested,
         ..
     } = scan;
     let p = theme::palette(ui.ctx());
@@ -239,6 +240,15 @@ pub fn sunburst(
         painter.add(overlay);
     }
 
+    for arc in arcs.iter().filter(|a| {
+        still
+            && a.kind != ArcKind::Group
+            && suggested.contains(&a.id)
+            && !collected.contains(&a.id)
+            && focus.is_none_or(|f| f.holds(a))
+    }) {
+        flows::paint_suggested(&painter, &outline(&g, arc), p);
+    }
     for arc in arcs.iter().filter(|a| {
         still
             && a.kind != ArcKind::Group

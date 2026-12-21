@@ -32,7 +32,7 @@ pub use ai::mcp::run_from_args as run_helper_tools;
 pub use bar::{bar, basket};
 pub use browser::{Browser, Pick, Root, folders};
 pub use collector::Collector;
-pub use helper::{Helper, HelperSettings};
+pub use helper::{Helper, HelperSettings, paint_suggested, rect_points};
 pub use review::{Part, Review, review, review_parts};
 pub use scanning::scanning;
 pub use screen::{Picks, Screen, standalone};
@@ -61,6 +61,11 @@ pub enum Event {
     OpenFullDiskAccessSettings,
     /// Close the open dialog.
     CloseDialog,
+    /// Put these items in Cleanup (the AI helper's suggestions the person added).
+    AddToCleanup(Vec<NodeId>),
+    /// The AI helper suggests these items: mark them until they are added or the chat is
+    /// cleared (empty: none).
+    Suggest(Vec<NodeId>),
 }
 
 /// How the app marks an item in the shared parts.

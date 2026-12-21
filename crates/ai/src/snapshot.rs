@@ -81,7 +81,7 @@ impl Snapshot {
             .iter()
             .filter(|item| Path::new(&item.path).parent() == Some(Path::new(path)))
             .collect();
-        children.sort_by(|a, b| b.size.cmp(&a.size));
+        children.sort_by_key(|item| std::cmp::Reverse(item.size));
         children
     }
 

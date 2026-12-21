@@ -646,3 +646,52 @@ done"#;
     harness.get_by_label("Looked at the biggest items in Movies");
     harness.get_by_label("has-the-scan");
 }
+
+#[test]
+fn the_ai_helpers_suggestions_are_outlined_and_go_to_cleanup_when_added() {
+    let (folder, mut harness) = scanned(Theme::Light);
+    let root = folder.path().canonicalize().unwrap();
+    let root = harness
+        .state()
+        .screen
+        .session
+        .tree()
+        .map(|tree| tree.root_path.clone())
+        .unwrap_or(root);
+    let movies = root.join("Movies");
+    let notes = root.join("notes.txt");
+    let call = format!(
+        r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"t1","name":"mcp__tidybara__propose_cleanup","input":{{"items":[{{"path":"{}","reason":"Old films"}},{{"path":"{}","reason":"A note"}},{{"path":"/etc/hosts","reason":"not scanned"}}]}}}}]}}}}"#,
+        movies.display(),
+        notes.display()
+    );
+    let script = format!(
+        "case \"$1\" in auth) echo '{{\"loggedIn\": true}}'; exit 0;; esac\nwhile read line; do\necho '{call}'\necho '{{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"\"}}'\ndone"
+    );
+    let _claude = with_helper(&mut harness, Some(&script));
+    open_chat(&mut harness);
+    harness.state_mut().helper.ask("What can I clear?");
+    wait_for_answer(&mut harness);
+
+    harness.get_by_label("Suggested to clear");
+    harness.get_by_label("Old films");
+    assert!(
+        harness.query_by_label("hosts").is_none(),
+        "only items in the scan"
+    );
+    let (movies_id, notes_id) = (id_of(&harness, "Movies"), id_of(&harness, "notes.txt"));
+    let suggested = &harness.state().screen.suggested;
+    assert!(suggested.contains(&movies_id) && suggested.contains(&notes_id));
+    harness.get_by_label_contains("Add 2 to Cleanup");
+    screenshot(&mut harness, "helper-suggestion");
+
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::CheckBox, "notes.txt")
+        .click();
+    harness.run_steps(2);
+    harness.get_by_label_contains("Add 1 to Cleanup").click();
+    harness.run_steps(3);
+    harness.get_by_label("Added to Cleanup");
+    assert_eq!(harness.state().screen.collector.items(), [movies_id]);
+    assert!(harness.state().screen.suggested.is_empty());
+}
