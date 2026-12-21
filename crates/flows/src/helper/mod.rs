@@ -295,16 +295,8 @@ impl Helper {
                 card.relink(picks.tree);
             }
         }
-        if self.workspace.is_none() {
-            let run = RUNS.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::temp_dir().join(format!("tidybara-ai-{}-{run}", std::process::id()));
-            match Workspace::create(dir) {
-                Ok(workspace) => self.workspace = Some(workspace),
-                Err(err) => {
-                    eprintln!("AI helper: no folder for the snapshot: {err}");
-                    return;
-                }
-            }
+        if !self.make_workspace() {
+            return;
         }
         let Some(workspace) = &self.workspace else {
             return;
@@ -316,16 +308,47 @@ impl Helper {
         }
     }
 
+    /// Makes the helper's folder if it isn't there yet; false when it can't be made.
+    fn make_workspace(&mut self) -> bool {
+        if self.workspace.is_some() {
+            return true;
+        }
+        let run = RUNS.fetch_add(1, Ordering::Relaxed);
+        if run == 0 {
+            ai::snapshot::remove_stale(&std::env::temp_dir());
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "{}{}-{run}",
+            ai::snapshot::PREFIX,
+            std::process::id()
+        ));
+        match Workspace::create(dir) {
+            Ok(workspace) => {
+                self.workspace = Some(workspace);
+                true
+            }
+            Err(err) => {
+                eprintln!("AI helper: no folder for the snapshot: {err}");
+                false
+            }
+        }
+    }
+
     fn send(&mut self) {
         let Some(claude) = self.claude() else { return };
+        // Claude Code always runs in the helper's own empty folder, never elsewhere.
+        if !self.make_workspace() {
+            self.chat
+                .notice("Claude Code didn't start: no folder for it to run in.");
+            return;
+        }
         let model = self.model.clone();
         let mcp_config = self.workspace.as_ref().and_then(|workspace| {
             let program = std::env::current_exe().ok()?;
             workspace.mcp_config(&program, &[mcp::FLAG]).ok()
         });
-        let cwd = match &self.workspace {
-            Some(workspace) => workspace.cwd(),
-            None => std::env::temp_dir(),
+        let Some(cwd) = self.workspace.as_ref().map(Workspace::cwd) else {
+            return;
         };
         let allowed_tools = match mcp_config {
             Some(_) => mcp::TOOLS.iter().map(|tool| mcp::full_name(tool)).collect(),

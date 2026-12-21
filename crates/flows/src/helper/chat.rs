@@ -65,6 +65,11 @@ impl Chat {
         }
     }
 
+    /// Adds a line about something that went wrong.
+    pub fn notice(&mut self, text: &str) {
+        self.entries.push(Entry::Notice(text.to_owned()));
+    }
+
     /// Starts over: forgets the conversation and stops Claude Code.
     pub fn clear(&mut self) {
         *self = Chat::default();
@@ -85,8 +90,11 @@ impl Chat {
                     self.streamed = true;
                     self.answer().push_str(&text);
                 }
+                // Its pieces came first while partial messages are on: then the
+                // whole text, of this block or any other of the same answer, is
+                // already shown.
                 Message::Text(text) => {
-                    if !std::mem::take(&mut self.streamed) {
+                    if !self.streamed {
                         self.answer().push_str(&text);
                     }
                 }
