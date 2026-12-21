@@ -32,4 +32,38 @@ pub mod testing {
         }
         path
     }
+
+    /// A `claude` that is signed in and answers every message with `lines` (stream-json)
+    /// and a finished result.
+    pub fn answering_with(lines: &[String]) -> String {
+        let mut body = String::from(
+            "case \"$1\" in auth) echo '{\"loggedIn\": true}'; exit 0;; esac\n\
+             while read line; do\ncat <<'TIDYBARA_END'\n",
+        );
+        for line in lines {
+            body.push_str(line);
+            body.push('\n');
+        }
+        body.push_str(r#"{"type":"result","subtype":"success","is_error":false,"result":""}"#);
+        body.push_str("\nTIDYBARA_END\ndone");
+        body
+    }
+
+    /// A stream line in which Claude Code suggests `items` (path, reason) for Cleanup.
+    pub fn proposing(items: &[(&Path, &str)]) -> String {
+        let items: Vec<_> = items
+            .iter()
+            .map(|(path, reason)| serde_json::json!({"path": path, "reason": reason}))
+            .collect();
+        serde_json::json!({
+            "type": "assistant",
+            "message": {"content": [{
+                "type": "tool_use",
+                "id": "t1",
+                "name": crate::mcp::full_name(crate::mcp::PROPOSE),
+                "input": {"items": items},
+            }]},
+        })
+        .to_string()
+    }
 }

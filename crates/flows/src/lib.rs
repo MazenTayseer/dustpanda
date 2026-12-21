@@ -32,7 +32,7 @@ pub use ai::mcp::run_from_args as run_helper_tools;
 pub use bar::{bar, basket};
 pub use browser::{Browser, Pick, Root, folders};
 pub use collector::Collector;
-pub use helper::{Helper, HelperSettings, paint_suggested, rect_points};
+pub use helper::{Helper, HelperSettings, paint_suggested, paint_suggested_mark, rect_points};
 pub use review::{Part, Review, review, review_parts};
 pub use scanning::scanning;
 pub use screen::{Picks, Screen, standalone};
@@ -75,6 +75,11 @@ pub trait Marks {
     /// A line about the item for the review, under its path (Tidybara Dev: how it comes back).
     fn note(&self, _id: NodeId) -> Option<String> {
         None
+    }
+    /// Whether the AI helper may suggest the item for Cleanup (Tidybara Dev: only junk
+    /// folders that aren't kept). Its suggestions of anything else are left out.
+    fn can_suggest(&self, _id: NodeId) -> bool {
+        true
     }
     /// The item's name in the bar and the review, when its own name says too little
     /// (Tidybara Dev: "raycaster/target" instead of "target").

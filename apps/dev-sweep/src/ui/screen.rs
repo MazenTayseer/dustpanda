@@ -171,6 +171,8 @@ pub struct Scan<'a> {
     pub report: &'a Report,
     pub view: &'a View,
     pub collected: &'a HashSet<NodeId>,
+    /// What the AI helper suggests, marked in the list.
+    pub suggested: &'a HashSet<NodeId>,
     pub palette: &'static Palette,
     pub now: u64,
     pub scanning: bool,
@@ -293,6 +295,14 @@ impl flows::Marks for Scan<'_> {
         let tab = self.report.tab_of(id)?;
         let finding = self.report.side(tab).finding(id)?;
         Some(self.how_back(finding))
+    }
+
+    /// Only junk folders that aren't kept: never a whole project.
+    fn can_suggest(&self, id: NodeId) -> bool {
+        self.report
+            .tab_of(id)
+            .and_then(|tab| self.report.side(tab).finding(id))
+            .is_some_and(|finding| !finding.kept)
     }
 
     fn name(&self, id: NodeId) -> Option<String> {
@@ -493,6 +503,7 @@ macro_rules! shown {
                 report,
                 view: &$screen.view,
                 collected: $collected,
+                suggested: &$screen.suggested,
                 palette: $palette,
                 now: $screen.now,
                 scanning: $screen.session.is_scanning(),

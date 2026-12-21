@@ -396,6 +396,10 @@ fn project_row(ui: &mut Ui, scan: &Scan, rank: usize, actions: &mut Vec<Action>)
     );
     let swatch = Rect::from_center_size(pos2(size.left() - 17.0, y), vec2(10.0, 10.0));
     widgets::paint_swatch(painter, swatch, scan.group_color(rank), p);
+    let mut swatch = swatch;
+    if clearable.iter().any(|id| scan.suggested.contains(id)) {
+        swatch = flows::paint_suggested_mark(painter, pos2(swatch.left() - 14.0, y), p);
+    }
     let age = match project.last_touched {
         0 => "?".to_string(),
         t => short_age(scan.now.saturating_sub(t)),
@@ -483,6 +487,9 @@ fn folder_row(ui: &mut Ui, scan: &Scan, index: usize, actions: &mut Vec<Action>)
         let mark = Rect::from_center_size(pos2(right - 18.0, y), vec2(13.0, 13.0));
         icons::paint(painter, mark, Icon::Terminal, p.text_muted);
         right = mark.left();
+    }
+    if scan.suggested.contains(&finding.id) {
+        right = flows::paint_suggested_mark(painter, pos2(right - 18.0, y), p).left();
     }
     let text_left = x + 40.0;
     let name = widgets::text_line(

@@ -371,6 +371,18 @@ pub fn paint_suggested(painter: &egui::Painter, points: &[egui::Pos2], p: &kit::
     ));
 }
 
+/// How the apps mark a row the helper suggests: its sparkle, in the accent color,
+/// centered at `at`. Returns the space it took.
+pub fn paint_suggested_mark(
+    painter: &egui::Painter,
+    at: egui::Pos2,
+    p: &kit::theme::Palette,
+) -> egui::Rect {
+    let rect = egui::Rect::from_center_size(at, egui::Vec2::splat(14.0));
+    kit::widgets::icons::paint(painter, rect, kit::widgets::icons::Icon::Sparkle, p.accent);
+    rect
+}
+
 /// The corners of `rect`, for `paint_suggested`.
 pub fn rect_points(rect: egui::Rect) -> [egui::Pos2; 4] {
     [

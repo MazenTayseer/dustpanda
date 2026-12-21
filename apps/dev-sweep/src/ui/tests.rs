@@ -712,3 +712,63 @@ fn the_theme_sort_and_recent_scans_survive_a_restart() {
         scanned._folder.path()
     );
 }
+
+#[test]
+fn the_ai_helper_suggests_only_build_folders_and_marks_them_in_the_list() {
+    let (_scanned, mut harness) = scanned(Theme::Light);
+    let root = harness
+        .state()
+        .screen
+        .session
+        .tree()
+        .unwrap()
+        .root_path
+        .clone();
+    let project = root.join("raycaster");
+    let target = root.join("raycaster/target");
+    let dir = tempfile::tempdir().unwrap();
+    let script = ai::testing::answering_with(&[ai::testing::proposing(&[
+        (&project, "A whole project"),
+        (&target, "Rebuilt by cargo build"),
+    ])]);
+    ai::testing::fake_program(dir.path(), "claude", &script);
+    harness.state_mut().helper = flows::Helper::default()
+        .with_finder(flows::helper::Finder::only(vec![dir.path().to_path_buf()]));
+
+    harness.get_by_label("AI Helper").click();
+    harness.run_steps(2);
+    harness.get_by_label("Turn On AI Helper").click();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while harness
+        .query_by_label_contains("what's safe to clear")
+        .is_none()
+    {
+        harness.step();
+        assert!(Instant::now() < deadline, "the chat never opened");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.state_mut().helper.ask("What can I clear?");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    harness.run_steps(2);
+    while harness.state().helper.is_waiting() {
+        harness.step();
+        assert!(Instant::now() < deadline, "the answer never finished");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run_steps(3);
+
+    harness.get_by_label("Rebuilt by cargo build");
+    assert!(
+        harness.query_by_label("A whole project").is_none(),
+        "a project itself is never suggested"
+    );
+    let target_id = id_of(&harness, "target");
+    assert!(harness.state().screen.suggested.contains(&target_id));
+    harness.get_by_label_contains("Add 1 to Cleanup");
+    screenshot(&mut harness, "helper-suggestion");
+
+    harness.get_by_label_contains("Add 1 to Cleanup").click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().screen.collector.items(), [target_id]);
+    assert!(harness.state().screen.suggested.is_empty());
+}

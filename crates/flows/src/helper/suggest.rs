@@ -37,13 +37,16 @@ impl Suggestion {
             .filter_map(|item| {
                 let path = PathBuf::from(item["path"].as_str()?.trim_end_matches('/'));
                 let id = picks.tree.find(&path)?;
-                if !seen.insert(id) || picks.collector.items().contains(&id) {
+                if !picks.marks.can_suggest(id)
+                    || !seen.insert(id)
+                    || picks.collector.items().contains(&id)
+                {
                     return None;
                 }
                 Some(Suggested {
                     id,
-                    name: picks.tree.name(id),
-                    size: picks.tree.node(id).size,
+                    name: picks.marks.name(id).unwrap_or_else(|| picks.tree.name(id)),
+                    size: picks.marks.size(id).unwrap_or(picks.tree.node(id).size),
                     reason: item["reason"]
                         .as_str()
                         .unwrap_or_default()
