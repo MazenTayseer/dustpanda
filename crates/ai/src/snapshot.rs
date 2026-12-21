@@ -85,6 +85,27 @@ impl Snapshot {
         children
     }
 
+    /// What is directly inside the scanned folder, and the folders scanned apart from it
+    /// (those whose folder isn't listed), biggest first.
+    pub fn tops(&self) -> Vec<&Item> {
+        let paths: std::collections::HashSet<&str> =
+            self.items.iter().map(|item| item.path.as_str()).collect();
+        let root = Path::new(trim(&self.root));
+        let mut tops: Vec<&Item> = self
+            .items
+            .iter()
+            .filter(|item| item.path != self.root)
+            .filter(|item| match Path::new(&item.path).parent() {
+                Some(parent) => {
+                    parent == root || !paths.contains(parent.to_str().unwrap_or_default())
+                }
+                None => false,
+            })
+            .collect();
+        tops.sort_by_key(|item| std::cmp::Reverse(item.size));
+        tops
+    }
+
     /// Whether `path` is `under` or inside it.
     pub fn is_under(path: &str, under: &str) -> bool {
         Path::new(path).starts_with(trim(under))
@@ -211,6 +232,14 @@ mod tests {
             .collect();
         assert_eq!(children, ["/home/Movies/big.mov", "/home/Movies/small.mov"]);
         assert!(Snapshot::is_under("/home/Movies/big.mov", "/home/Movies/"));
+        let mut attached = snapshot.clone();
+        attached.items.push(Item {
+            path: "/elsewhere/.npm".into(),
+            size: 40,
+            ..Default::default()
+        });
+        let tops: Vec<_> = attached.tops().iter().map(|i| i.path.as_str()).collect();
+        assert_eq!(tops, ["/home/Movies", "/elsewhere/.npm", "/home/Downloads"]);
         assert!(!Snapshot::is_under("/home/MoviesOld", "/home/Movies"));
     }
 

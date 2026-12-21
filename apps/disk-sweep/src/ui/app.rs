@@ -41,7 +41,7 @@ impl App {
         theme::apply(&cc.egui_ctx, settings.theme_id);
         App {
             helper: flows::Helper::new(settings.helper)
-                .for_app("Tidybara Disk", "the folder the person scanned"),
+                .for_app(super::AI_HELPER.0, super::AI_HELPER.1),
             screen: Screen::new(ScreenSettings {
                 map: settings.map,
                 recent: settings.recent,

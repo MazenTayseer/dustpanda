@@ -163,8 +163,11 @@ fn app_row(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>)
         theme::semibold(13.0),
         p.text,
     );
-    let swatch = Rect::from_center_size(pos2(size.left() - 17.0, y), vec2(10.0, 10.0));
+    let mut swatch = Rect::from_center_size(pos2(size.left() - 17.0, y), vec2(10.0, 10.0));
     widgets::paint_swatch(painter, swatch, shown.color(entry), p);
+    if shown.suggested.contains(&anchor) {
+        swatch = flows::paint_suggested_mark(painter, pos2(swatch.left() - 14.0, y), p);
+    }
     let age = match entry.last_used {
         0 => "never".to_string(),
         t => super::short_age(shown.now.saturating_sub(t)),

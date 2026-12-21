@@ -53,13 +53,19 @@ pub(crate) fn snapshot(app: &str, scope: &str, picks: &Picks<'_>, max: usize) ->
             heap.push((tree.node(child).size, std::cmp::Reverse(child)));
         }
     }
-    let root = tree.node(Tree::ROOT);
+    // Attached folders count too (Tidybara Dev's tool caches; Tidybara Apps' apps, which
+    // are all it scans).
+    let tops = || {
+        std::iter::once(Tree::ROOT)
+            .chain(tree.attached())
+            .map(|id| tree.node(id))
+    };
     Snapshot {
         app: app.into(),
         scope: scope.into(),
         root: tree.root_path.to_string_lossy().into_owned(),
-        total_size: root.size,
-        total_files: root.file_count,
+        total_size: tops().map(|node| node.size).sum(),
+        total_files: tops().map(|node| node.file_count).sum(),
         in_cleanup: picks
             .collector
             .items()

@@ -127,7 +127,7 @@ fn tool_list() -> Value {
     json!([
         {
             "name": "overview",
-            "description": "What was scanned: the folder, its total size and file count, what is already in Cleanup, and the biggest items directly inside it. Start here.",
+            "description": "What was scanned: the folder, its total size and file count, what is already in Cleanup, and the biggest items at the top (directly inside it, or scanned apart from it). Start here.",
             "inputSchema": { "type": "object", "properties": {} },
         },
         {
@@ -189,7 +189,7 @@ pub fn call(snapshot: &Snapshot, tool: &str, args: &Value, now: u64) -> Result<S
             "files": snapshot.total_files,
             "in_cleanup": snapshot.in_cleanup,
             "biggest_inside": snapshot
-                .children(&snapshot.root)
+                .tops()
                 .into_iter()
                 .take(15)
                 .map(describe)

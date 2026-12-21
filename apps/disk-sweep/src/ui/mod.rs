@@ -27,6 +27,9 @@ pub(crate) use kit::{format, widgets, window_buttons};
 use app::App;
 pub(crate) use screen::{Action, MAC, Places, REVEAL_LABEL, RecentScan, Scan, file_name};
 pub use screen::{Screen, ScreenSettings};
+
+/// The app's name and what its scan covers, for the AI helper (the hub uses them too).
+pub const AI_HELPER: (&str, &str) = ("Tidybara Disk", "the folder the person scanned");
 pub use views::MapView;
 
 /// Opens the main window and runs until it is closed.

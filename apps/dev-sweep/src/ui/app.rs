@@ -44,10 +44,8 @@ impl App {
             screen.start_scan(folder);
         }
         App {
-            helper: flows::Helper::new(settings.helper).for_app(
-                "Tidybara Dev",
-                "the developer caches and build folders Tidybara Dev found",
-            ),
+            helper: flows::Helper::new(settings.helper)
+                .for_app(super::AI_HELPER.0, super::AI_HELPER.1),
             screen,
             window_buttons: WindowButtons::new(cc),
             theme: settings.theme_id,

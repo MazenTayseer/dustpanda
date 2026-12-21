@@ -551,3 +551,64 @@ fn the_password_step_waits_beside_the_window() {
     let toast = harness.state().screen.toast_text().unwrap_or_default();
     assert!(toast.starts_with("Moved 1 app to the Trash"), "{toast}");
 }
+
+#[test]
+fn the_ai_helper_suggests_whole_apps_and_marks_them_in_the_list() {
+    let (_dir, places) = computer();
+    let mut harness = harness(Theme::Light, places);
+    let (docker, steam) = (app(&harness, "Docker"), app(&harness, "Steam"));
+    let (docker_path, steam_support) = {
+        let inventory = harness.state().screen.inventory.as_ref().unwrap();
+        let steam_entry = inventory.entry(inventory.find(steam).unwrap());
+        (
+            inventory.tree.path(docker),
+            inventory.tree.path(steam_entry.pieces[1].id),
+        )
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let script = ai::testing::answering_with(&[ai::testing::proposing(&[
+        (&docker_path, "Not opened in a year"),
+        (&steam_support, "Steam's games"),
+    ])]);
+    ai::testing::fake_program(dir.path(), "claude", &script);
+    harness.state_mut().helper = flows::Helper::default()
+        .with_finder(flows::helper::Finder::only(vec![dir.path().to_path_buf()]));
+
+    harness.get_by_label("AI Helper").click();
+    harness.run_steps(2);
+    harness.get_by_label("Turn On AI Helper").click();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while harness
+        .query_by_label_contains("what's safe to clear")
+        .is_none()
+    {
+        harness.step();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the chat never opened"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    harness.state_mut().helper.ask("Which apps can go?");
+    harness.run_steps(2);
+    while harness.state().helper.is_waiting() {
+        harness.step();
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the answer never finished"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    harness.run_steps(3);
+
+    // A folder Steam keeps offers Steam itself, with everything it keeps.
+    harness.get_by_label("Steam's games");
+    let suggested = &harness.state().screen.suggested;
+    assert!(suggested.contains(&docker) && suggested.contains(&steam));
+    harness.get_by_label_contains("Add 2 to Cleanup");
+    screenshot(&mut harness, "helper-suggestion");
+    harness.get_by_label_contains("Add 2 to Cleanup").click();
+    harness.run_steps(3);
+    assert_eq!(harness.state().screen.cleanup_len(), 2);
+    assert!(harness.state().screen.suggested.is_empty());
+}

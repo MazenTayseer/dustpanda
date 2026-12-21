@@ -109,6 +109,8 @@ pub struct Shown<'a> {
     pub inventory: &'a Inventory,
     pub view: &'a View,
     pub collected: &'a HashSet<NodeId>,
+    /// What the AI helper suggests, marked in the list.
+    pub suggested: &'a HashSet<NodeId>,
     pub left_out: &'a HashSet<NodeId>,
     pub running: &'a [PathBuf],
     pub palette: &'static Palette,
@@ -316,6 +318,13 @@ impl flows::Marks for Shown<'_> {
         self.app(id).map(|e| self.goes_with(e))
     }
 
+    /// Only whole apps: a file an app keeps offers the app with everything it keeps.
+    fn suggest_as(&self, id: NodeId) -> Option<NodeId> {
+        self.app(id)
+            .or_else(|| self.owner(id))
+            .and_then(Entry::anchor)
+    }
+
     fn caution(&self, id: NodeId) -> Option<String> {
         let entry = self.app(id)?;
         if self.is_running(entry) {
@@ -417,6 +426,7 @@ macro_rules! shown {
             inventory,
             view: &$screen.view,
             collected: $collected,
+            suggested: &$screen.suggested,
             left_out: &$screen.left_out,
             running: &$screen.running,
             palette: $palette,

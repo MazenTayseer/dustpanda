@@ -298,11 +298,12 @@ impl flows::Marks for Scan<'_> {
     }
 
     /// Only junk folders that aren't kept: never a whole project.
-    fn can_suggest(&self, id: NodeId) -> bool {
+    fn suggest_as(&self, id: NodeId) -> Option<NodeId> {
         self.report
             .tab_of(id)
             .and_then(|tab| self.report.side(tab).finding(id))
             .is_some_and(|finding| !finding.kept)
+            .then_some(id)
     }
 
     fn name(&self, id: NodeId) -> Option<String> {

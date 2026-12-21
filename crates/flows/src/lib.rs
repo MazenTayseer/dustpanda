@@ -76,10 +76,11 @@ pub trait Marks {
     fn note(&self, _id: NodeId) -> Option<String> {
         None
     }
-    /// Whether the AI helper may suggest the item for Cleanup (Tidybara Dev: only junk
-    /// folders that aren't kept). Its suggestions of anything else are left out.
-    fn can_suggest(&self, _id: NodeId) -> bool {
-        true
+    /// What the AI helper offers for Cleanup when it suggests the item: the item itself,
+    /// what stands for it (Tidybara Apps: a file an app keeps offers the app), or None when
+    /// it can't be offered (Tidybara Dev: anything but a junk folder that isn't kept).
+    fn suggest_as(&self, id: NodeId) -> Option<NodeId> {
+        Some(id)
     }
     /// The item's name in the bar and the review, when its own name says too little
     /// (Tidybara Dev: "raycaster/target" instead of "target").

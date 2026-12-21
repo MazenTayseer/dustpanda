@@ -2,7 +2,7 @@
 //! the scan, for the person to tick and add to Cleanup.
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use sweep::scan::{NodeId, Tree};
 
 use crate::Picks;
@@ -27,22 +27,23 @@ pub(crate) struct Suggested {
 }
 
 impl Suggestion {
-    /// The card for a `propose_cleanup` call: only items found in the scan and not in
-    /// Cleanup yet, each once, everything ticked. None when nothing is left.
+    /// The card for a `propose_cleanup` call: only items found in the scan, as the app
+    /// offers them (`Marks::suggest_as`), not in Cleanup yet, each once, everything
+    /// ticked. None when nothing is left.
     pub fn from_call(input: &serde_json::Value, picks: &Picks<'_>) -> Option<Suggestion> {
         let mut seen = HashSet::new();
         let items: Vec<Suggested> = input["items"]
             .as_array()?
             .iter()
             .filter_map(|item| {
-                let path = PathBuf::from(item["path"].as_str()?.trim_end_matches('/'));
-                let id = picks.tree.find(&path)?;
-                if !picks.marks.can_suggest(id)
-                    || !seen.insert(id)
-                    || picks.collector.items().contains(&id)
-                {
+                let asked = picks
+                    .tree
+                    .find(Path::new(item["path"].as_str()?.trim_end_matches('/')))?;
+                let id = picks.marks.suggest_as(asked)?;
+                if !seen.insert(id) || picks.collector.items().contains(&id) {
                     return None;
                 }
+                let path = picks.tree.path(id);
                 Some(Suggested {
                     id,
                     name: picks.marks.name(id).unwrap_or_else(|| picks.tree.name(id)),
@@ -90,7 +91,6 @@ mod tests {
     use crate::{Collector, Marks};
     use egui::Color32;
     use serde_json::json;
-    use std::path::Path;
     use sweep::scan::scanner::ScannedEntry;
 
     struct NoMarks;

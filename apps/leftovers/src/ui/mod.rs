@@ -21,6 +21,12 @@ mod shelves;
 mod tests;
 
 pub use app::App;
+
+/// The app's name and what its scan covers, for the AI helper (the hub uses them too).
+pub const AI_HELPER: (&str, &str) = (
+    "Tidybara Apps",
+    "the apps installed on this Mac and the files they keep in the Library. Only whole apps can be suggested: clearing one moves the app and everything it keeps to the Trash",
+);
 use eframe::egui::{self, Align2, Color32, Rect, pos2};
 use kit::theme;
 pub use screen::{Screen, ScreenSettings};

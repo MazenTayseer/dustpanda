@@ -151,26 +151,23 @@ impl Tree {
         self.attached.iter().map(|(id, _)| *id)
     }
 
-    /// The item at `path`: inside the scanned folder or inside an attached one.
+    /// The item at `path`: inside the scanned folder or inside an attached one. An
+    /// attached folder may sit under the scanned one's path without being in it (Tidybara
+    /// Apps scans nothing at "/" and attaches each app), so each top is tried in turn.
     pub fn find(&self, path: &Path) -> Option<NodeId> {
         let tops = std::iter::once((Tree::ROOT, self.root_path.as_path()))
             .chain(self.attached.iter().map(|(id, p)| (*id, p.as_path())));
-        for (top, top_path) in tops {
-            let Ok(rest) = path.strip_prefix(top_path) else {
-                continue;
-            };
-            let mut current = top;
-            for part in rest.components() {
-                let name = part.as_os_str();
-                current = *self
-                    .node(current)
-                    .children
-                    .iter()
-                    .find(|&&c| &*self.node(c).name == name)?;
-            }
-            return Some(current);
-        }
-        None
+        tops.filter_map(|(top, top_path)| Some((top, path.strip_prefix(top_path).ok()?)))
+            .find_map(|(top, rest)| {
+                rest.components().try_fold(top, |current, part| {
+                    let name = part.as_os_str();
+                    self.node(current)
+                        .children
+                        .iter()
+                        .copied()
+                        .find(|&c| &*self.node(c).name == name)
+                })
+            })
     }
 
     pub fn node(&self, id: NodeId) -> &Node {
@@ -472,6 +469,23 @@ mod tests {
         );
         assert_eq!(tree.find(Path::new("/elsewhere")), None);
 
+        // A folder attached under the scanned folder's path, but not found in it.
+        let under = tree.attach(
+            PathBuf::from("/data/root/Apps/Tool.app"),
+            ScannedEntry::dir("ignored", vec![ScannedEntry::file("bin", 5)]),
+        );
+        assert_eq!(
+            tree.find(Path::new("/data/root/Apps/Tool.app")),
+            Some(under)
+        );
+        assert_eq!(
+            tree.path(
+                tree.find(Path::new("/data/root/Apps/Tool.app/bin"))
+                    .unwrap()
+            ),
+            PathBuf::from("/data/root/Apps/Tool.app/bin")
+        );
+
         // Removing inside it updates the attached folder, not the scanned one.
         tree.remove(inner);
         assert_eq!(tree.node(cache).size, 0);
@@ -479,6 +493,6 @@ mod tests {
         // Removing the attached folder itself takes it out of the tree.
         tree.remove(cache);
         assert!(!tree.contains(cache));
-        assert_eq!(tree.attached().count(), 0);
+        assert_eq!(tree.attached().collect::<Vec<_>>(), [under]);
     }
 }

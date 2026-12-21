@@ -21,6 +21,12 @@ mod welcome;
 mod tests;
 
 pub use app::App;
+
+/// The app's name and what its scan covers, for the AI helper (the hub uses them too).
+pub const AI_HELPER: (&str, &str) = (
+    "Tidybara Dev",
+    "the build folders and tool caches Tidybara Dev found (each one's note says how it comes back). Only those junk folders can be suggested, never a project itself",
+);
 use kit::theme;
 pub use screen::{Probe, Screen, ScreenSettings, SortBy};
 use std::path::{Path, PathBuf};
