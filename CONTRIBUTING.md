@@ -10,7 +10,6 @@ You need macOS, the Xcode Command Line Tools (`xcode-select --install`) and
 Rust 1.95 or newer.
 
 ```sh
-cd app
 cargo run --release -p hub     # run Tidybara
 cargo test --workspace         # run every test
 ```
@@ -21,7 +20,7 @@ for any change you can see.
 
 ## Before you open a pull request
 
-Run these checks, in `app/`:
+Run these checks:
 
 ```sh
 cargo fmt --all -- --check
