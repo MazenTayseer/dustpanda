@@ -13,8 +13,8 @@ use kit::widgets::{self, Kind};
 use kit::{format, theme};
 use std::collections::HashSet;
 use sweep::scan::{NodeId, NodeKind, Tree};
-use sweep::system::protection::{self, Context, Protection};
-use sweep::system::removal::Removal;
+use sweep::system::protection::{Context, Protection};
+use sweep::system::removal::{self, Removal};
 
 /// One app's share of a review: its scan, and how it names and colors its items.
 /// `name` heads its rows when a review holds more than one app.
@@ -112,7 +112,7 @@ fn rows(part: usize, tree: &Tree, ids: &[NodeId], context: &Context) -> Vec<(Ite
             let protection = if id == Tree::ROOT {
                 Protection::Blocked("This is the scanned folder itself.".into())
             } else {
-                protection::check_with(&tree.path(id), context)
+                removal::protection_of(tree, id, context)
             };
             ((part, id), protection)
         })

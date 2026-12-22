@@ -8,6 +8,7 @@ use kit::format;
 use kit::theme::{self, AGE_STEPS};
 use kit::widgets;
 use std::time::Instant;
+use sweep::system::locks::Lock;
 
 /// How tall the header is.
 const HEADER_HEIGHT: f32 = 76.0;
@@ -127,7 +128,7 @@ pub fn header(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
         .iter()
         .chain(&shown.inventory.removed)
         .flat_map(|e| &e.pieces)
-        .filter(|piece| tree.node(piece.id).flags.privacy_blocked)
+        .filter(|piece| tree.node(piece.id).flags.lock == Some(Lock::NeedsAccess))
         .count() as u64;
     if blocked > 0 && shown.opened().is_none() && shown.full_disk_access == Some(false) {
         let text = format!("{} not fully measured", format::plural(blocked, "place"));

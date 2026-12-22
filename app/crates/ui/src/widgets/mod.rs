@@ -5,6 +5,7 @@ mod button;
 mod checkbox;
 mod chip;
 mod command_box;
+mod hatch;
 pub mod icons;
 mod legend;
 mod link;
@@ -30,6 +31,7 @@ pub use button::{
 pub use checkbox::{Tick, TickWords, paint_checkbox, paint_tick_badge, tick_box};
 pub use chip::{CHIP_HEIGHT, ChipClick, ChipDetail, ChipWords, chip, color_chip};
 pub use command_box::command_box;
+pub use hatch::{paint_hatch, paint_hatch_swatch};
 pub use legend::{LEGEND_HEIGHT, paint_legend, paint_swatch};
 pub use link::link;
 pub use meter::{paint_meter, paint_usage};

@@ -4,10 +4,12 @@
 //! a finished result and reads live progress without waiting.
 
 use crate::scan::scanner::{self, Progress, ScanError, ScanOptions, ScannedEntry};
-use crate::scan::tree::{NodeId, NodeKind, Tree};
+use crate::scan::tree::{HiddenSpace, NodeId, NodeKind, Tree};
+use crate::system::locks::Lock;
 use crate::system::protection::Context;
 use crate::system::removal::{self, Polled, Removal, RemoveError, Worker};
-use std::path::PathBuf;
+use crate::system::volumes::{self, DiskUse};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -21,7 +23,10 @@ pub struct Summary {
     pub file_count: u64,
     pub dir_count: u64,
     pub unreadable_count: u64,
-    pub privacy_blocked_count: u64,
+    /// Those of them that Full Disk Access would open.
+    pub needs_access_count: u64,
+    /// For a scan of the whole disk: what is in use there but in no folder.
+    pub hidden: Option<HiddenSpace>,
 }
 
 /// Live numbers from the scan that is running.
@@ -40,7 +45,8 @@ pub struct ScanStatus {
 /// What a finished scan thread hands back.
 enum Outcome {
     NewTree(Tree),
-    Folder(NodeId, ScannedEntry),
+    /// A folder's new contents, and what the disk uses when it is the whole disk.
+    Folder(NodeId, ScannedEntry, Option<DiskUse>),
 }
 
 struct Job {
@@ -60,7 +66,15 @@ struct Removing {
     items: Vec<(NodeId, PathBuf)>,
     /// Items that were refused before anything was touched.
     refused: Vec<String>,
-    worker: Worker<Vec<Option<RemoveError>>>,
+    worker: Worker<Vec<Tried>>,
+}
+
+/// What became of one item of a removal.
+struct Tried {
+    error: Option<RemoveError>,
+    /// A folder that is still there after deleting it failed, scanned again: some of it
+    /// may be gone.
+    left: Option<ScannedEntry>,
 }
 
 /// How a removal is getting on, for the window to show.
@@ -79,6 +93,9 @@ pub struct Removed {
     /// The items that are gone, and how many bytes they used together.
     pub gone: Vec<NodeId>,
     pub freed: u64,
+    /// Folders whose delete stopped halfway. The scan shows what is left of them; items
+    /// that were inside have new ids or are gone.
+    pub halfway: Vec<NodeId>,
     /// Items that are fine to remove but could not go to the Trash, and why.
     pub untrashable: Vec<NodeId>,
     pub trash_error: Option<String>,
@@ -133,9 +150,25 @@ impl Session {
         self.job.is_some()
     }
 
+    /// Shows a tree made by hand instead of a scan's (tests, examples).
+    pub fn show(&mut self, tree: Tree) {
+        self.tree = Some(tree);
+        self.scan_count += 1;
+        self.changed();
+    }
+
     /// Starts scanning a folder. The previous result stays until the new one is ready.
+    /// Scanning the whole disk also measures what is in use outside its folders (see
+    /// `Tree::hidden_space`).
     pub fn start_scan(&mut self, path: PathBuf) -> Result<(), String> {
-        self.start_scan_with(path, Vec::new())
+        let root = path.clone();
+        self.spawn(path, None, move |scanned, _, _| {
+            let disk = volumes::disk_use(&root);
+            let found = scanned.size;
+            let mut tree = Tree::from_scan(root, scanned);
+            tree.set_hidden_space(disk.and_then(|disk| HiddenSpace::beside(found, disk)));
+            Outcome::NewTree(tree)
+        })
     }
 
     /// Starts scanning a folder, and with it the folders `extras` from elsewhere on the
@@ -213,8 +246,11 @@ impl Session {
             );
         }
         let path = tree.path(id);
+        // The hidden space goes with the contents of the whole disk: measure it again.
+        let whole_disk = (id == Tree::ROOT && tree.hidden_space().is_some()).then(|| path.clone());
         self.spawn(path, Some(id), move |scanned, _, _| {
-            Outcome::Folder(id, scanned)
+            let disk = whole_disk.and_then(|root| volumes::disk_use(&root));
+            Outcome::Folder(id, scanned, disk)
         })
     }
 
@@ -263,9 +299,15 @@ impl Session {
                 self.tree = Some(tree);
                 self.scan_count += 1;
             }
-            Ok(Outcome::Folder(id, scanned)) => match self.tree.as_mut() {
+            Ok(Outcome::Folder(id, scanned, disk)) => match self.tree.as_mut() {
                 // Only update it if the folder is still part of the scan.
-                Some(tree) if tree.contains(id) => tree.replace_contents(id, scanned),
+                Some(tree) if tree.contains(id) => {
+                    let found = scanned.size;
+                    tree.replace_contents(id, scanned);
+                    if let Some(disk) = disk {
+                        tree.set_hidden_space(HiddenSpace::beside(found, disk));
+                    }
+                }
                 _ => return false,
             },
             Err(ScanError::Cancelled) => return false,
@@ -304,12 +346,24 @@ impl Session {
         }
         let paths: Vec<PathBuf> = items.iter().map(|(_, path)| path.clone()).collect();
         let worker = Worker::start(paths.len(), move |steps| {
-            paths
+            let errors: Vec<_> = paths
                 .iter()
                 .map(|path| {
                     let result = removal::remove_path(path, how).err();
                     steps.step();
                     result
+                })
+                .collect();
+            // Only once all are tried: one may be inside another.
+            paths
+                .iter()
+                .zip(errors)
+                .map(|(path, error)| Tried {
+                    left: match how {
+                        Removal::Delete if error.is_some() => scan_again(path),
+                        _ => None,
+                    },
+                    error,
                 })
                 .collect()
         })?;
@@ -345,6 +399,7 @@ impl Session {
             how: removing.how,
             gone: Vec::new(),
             freed: 0,
+            halfway: Vec::new(),
             untrashable: Vec::new(),
             trash_error: None,
             failures: removing.refused,
@@ -353,8 +408,9 @@ impl Session {
             return Some(removed);
         };
         let mut results = results.into_iter();
+        let mut halfway = Vec::new();
         for (id, path) in removing.items {
-            let error = results.next().flatten();
+            let (error, left) = results.next().map_or((None, None), |t| (t.error, t.left));
             // Gone with a folder it was in: counted with that folder.
             if !tree.contains(id) {
                 continue;
@@ -377,8 +433,17 @@ impl Session {
                     .failures
                     .push(format!("{} is still there.", path.display())),
             }
+            halfway.extend(left.map(|left| (id, left)));
         }
-        if !removed.gone.is_empty() {
+        // After the loop, which needs the ids of what is inside these folders.
+        for (id, left) in halfway {
+            // Not part of the scan any more: inside a folder that was just updated.
+            if tree.contains(id) {
+                tree.replace_contents(id, left);
+                removed.halfway.push(id);
+            }
+        }
+        if !removed.gone.is_empty() || !removed.halfway.is_empty() {
             self.changed();
         }
         Some(removed)
@@ -463,6 +528,16 @@ impl Session {
     }
 }
 
+/// What is in the folder at `path` now; `None` when it is not a folder (any more) or
+/// can't be read.
+fn scan_again(path: &Path) -> Option<ScannedEntry> {
+    if !path.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
+        return None;
+    }
+    let (progress, cancel) = (Progress::default(), AtomicBool::new(false));
+    scanner::scan(path, &ScanOptions::default(), &progress, &cancel).ok()
+}
+
 fn summarize(tree: &Tree) -> Summary {
     let root = tree.node(Tree::ROOT);
     let mut summary = Summary {
@@ -471,12 +546,13 @@ fn summarize(tree: &Tree) -> Summary {
         file_count: root.file_count,
         dir_count: 0,
         unreadable_count: 0,
-        privacy_blocked_count: 0,
+        needs_access_count: 0,
+        hidden: tree.hidden_space().map(|(_, space)| space),
     };
     tree.walk(Tree::ROOT, |_, node| {
         summary.dir_count += u64::from(node.kind == NodeKind::Dir);
         summary.unreadable_count += u64::from(node.flags.unreadable);
-        summary.privacy_blocked_count += u64::from(node.flags.privacy_blocked);
+        summary.needs_access_count += u64::from(node.flags.lock == Some(Lock::NeedsAccess));
     });
     summary
 }

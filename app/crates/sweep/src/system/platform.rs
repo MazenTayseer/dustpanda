@@ -1,6 +1,7 @@
 //! Everything that works differently on macOS, Linux and Windows lives here,
 //! so the rest of the code can stay the same on every system.
 
+use crate::system::locks::Owner;
 use std::fs::Metadata;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -89,8 +90,8 @@ pub fn volume_rules(root: &Path) -> VolumeRules {
     rules
 }
 
-/// True when an error means "macOS privacy protection blocked this", which the
-/// user can fix by giving the app Full Disk Access.
+/// True when an error means macOS itself blocked this: a private folder, which Full Disk
+/// Access opens, or one it locks for every app (`locks` tells them apart).
 pub fn is_privacy_block(err: &io::Error) -> bool {
     // macOS reports privacy blocks as EPERM (1); ordinary permission problems are EACCES (13).
     cfg!(target_os = "macos") && err.raw_os_error() == Some(1)
@@ -123,20 +124,80 @@ pub fn full_disk_access() -> Option<bool> {
     }
 }
 
-/// Moves a file or folder to the Trash / Recycle Bin. Never deletes permanently.
-pub fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
+/// Whose the item at `path` is; `None` when that can't be told.
+pub fn owner(path: &Path) -> Option<Owner> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let uid = std::fs::symlink_metadata(path).ok()?.uid();
+        if uid == rustix::process::getuid().as_raw() {
+            return Some(Owner::You);
+        }
+        // People's accounts start at 501 on macOS and at 1000 on Linux.
+        if uid < if cfg!(target_os = "macos") { 501 } else { 1000 } {
+            return Some(Owner::System);
+        }
+        user_name(uid).map(Owner::Person)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// The short name of the account `uid`.
+#[cfg(target_os = "macos")]
+fn user_name(uid: u32) -> Option<String> {
+    let mut buffer = vec![0; 4096];
+    let mut entry = std::mem::MaybeUninit::<libc::passwd>::uninit();
+    let mut found = std::ptr::null_mut();
+    // SAFETY: the call fills in `entry`, whose texts point into `buffer`; both outlive it.
+    // `found` stays null unless it did.
+    unsafe {
+        let failed = libc::getpwuid_r(
+            uid,
+            entry.as_mut_ptr(),
+            buffer.as_mut_ptr(),
+            buffer.len(),
+            &mut found,
+        );
+        if failed != 0 || found.is_null() {
+            return None;
+        }
+        let name = std::ffi::CStr::from_ptr((*found).pw_name);
+        Some(name.to_string_lossy().into_owned())
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn user_name(_uid: u32) -> Option<String> {
+    None
+}
+
+/// Moves a file or folder to the Trash. Never deletes permanently. A symlink is moved
+/// itself, never what it points to.
+pub fn move_to_trash(path: &Path) -> io::Result<()> {
     #[cfg(target_os = "macos")]
     {
-        use trash::macos::{DeleteMethod, TrashContextExtMacos};
-        // The default method controls Finder via AppleScript, which makes macOS
-        // ask for an extra "Automation" permission. NSFileManager needs none.
-        let mut ctx = trash::TrashContext::default();
-        ctx.set_delete_method(DeleteMethod::NsFileManager);
-        ctx.delete(path)
+        use objc2_foundation::{NSFileManager, NSURL};
+        // Unlike asking Finder with AppleScript, this needs no "Automation" permission.
+        // The pool frees what it makes: this runs on a thread that has none.
+        objc2::rc::autoreleasepool(|_| {
+            let url = NSURL::from_file_path(path)
+                .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidFilename))?;
+            NSFileManager::defaultManager()
+                .trashItemAtURL_resultingItemURL_error(&url, None)
+                .map_err(|err| io::Error::other(err.localizedDescription().to_string()))
+        })
     }
     #[cfg(not(target_os = "macos"))]
     {
-        trash::delete(path)
+        let _ = path;
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "moving to the Trash only works on macOS",
+        ))
     }
 }
 

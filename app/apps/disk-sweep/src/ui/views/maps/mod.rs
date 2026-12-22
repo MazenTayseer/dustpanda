@@ -87,7 +87,9 @@ pub(super) fn interact(
                 ),
             )
         } else {
-            let kind = if hit.kind == NodeKind::Dir {
+            let kind = if tree.node(hit.id).flags.hidden_space {
+                "Not in any folder".to_string()
+            } else if hit.kind == NodeKind::Dir {
                 format::plural(tree.node(hit.id).file_count, "file")
             } else {
                 "File".to_string()
@@ -115,7 +117,8 @@ pub(super) fn interact(
                 );
             });
         // A "small items" tile stands for several, and its id is their folder's.
-        let can_gather = !hit.is_group && hit.id != Tree::ROOT;
+        let real = !hit.is_group && !tree.node(hit.id).flags.hidden_space;
+        let can_gather = real && hit.id != Tree::ROOT;
         if widgets::command_clicked(response) && can_gather {
             actions.push(Action::ToggleCleanup(hit.id));
             return;

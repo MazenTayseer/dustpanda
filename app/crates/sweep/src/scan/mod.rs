@@ -12,4 +12,4 @@ pub mod tree;
 
 pub use file_types::FileType;
 pub use session::{RemovalStatus, Removed, ScanStatus, Session, Summary};
-pub use tree::{Flags, NodeId, NodeKind, SortBy, Tree, TypeTotal};
+pub use tree::{Flags, HIDDEN_SPACE, HiddenSpace, NodeId, NodeKind, SortBy, Tree, TypeTotal};

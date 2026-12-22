@@ -14,15 +14,18 @@ name = "sweep"
 [dependencies]
 rayon = "1.12.0"
 sysinfo = { version = "0.40.1", default-features = false, features = ["disk"] }
-trash = "5.2.9"
 
-# To delete folders through open handles, so a link swapped in meanwhile is never followed.
+# To delete folders through open handles, so a link swapped in meanwhile is never followed,
+# and to tell whose a folder is.
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1.1", features = ["fs"] }
+rustix = { version = "1.1", features = ["fs", "process"] }
 
-# To list every mounted disk, also those Finder doesn't show.
 [target.'cfg(target_os = "macos")'.dependencies]
+# To list every mounted disk, also those Finder doesn't show, and measure what is in use.
 libc = "0.2"
+# To move things to the Trash.
+objc2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSError", "NSFileManager", "NSString", "NSURL"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

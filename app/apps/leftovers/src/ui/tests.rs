@@ -349,6 +349,31 @@ fn a_file_you_cannot_change_asks_for_the_password() {
     assert!(error.contains("password"), "{error}");
 }
 
+/// A delete that stops halfway: the folder stays listed, with the size of what is left.
+#[test]
+fn a_folder_deleted_halfway_shows_what_is_left() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, places) = computer();
+    let support = places.home.join("Library/Application Support/Figma");
+    let locked = support.join("locked");
+    fs::create_dir_all(locked.join("inner")).unwrap();
+    fs::write(locked.join("inner/big.bin"), vec![7u8; 400_000]).unwrap();
+    let mut harness = harness(Theme::Light, places);
+    let figma = app(&harness, "Figma");
+    let size = |harness: &Harness<'_, App>| {
+        let tree = &harness.state().screen.inventory.as_ref().unwrap().tree;
+        tree.node(tree.find(&support).expect("listed")).size
+    };
+    let before = size(&harness);
+
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    act(&mut harness, Action::Remove(vec![figma], Removal::Delete));
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(support.exists() && !locked.join("inner/big.bin").exists());
+    assert!(size(&harness) + 400_000 <= before, "the old size is shown");
+}
+
 #[test]
 fn what_the_password_script_did_not_remove_stays_listed() {
     let (_dir, places) = computer();

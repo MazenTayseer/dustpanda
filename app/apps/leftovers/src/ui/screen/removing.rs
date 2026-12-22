@@ -6,11 +6,13 @@
 
 use super::{AdminRemoval, Screen, Selected};
 use crate::find::{Domain, Places};
+use crate::inventory::measure;
 use crate::system;
 use kit::format;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use sweep::scan::NodeId;
+use sweep::scan::scanner::ScannedEntry;
 use sweep::system::protection::Context;
 use sweep::system::removal::{self, Polled, Removal, Worker};
 
@@ -32,6 +34,9 @@ pub(in crate::ui) struct Removing {
 struct Done {
     failures: Vec<String>,
     admin: Vec<PathBuf>,
+    /// Folders still there after deleting them failed, measured again: some of each may
+    /// be gone.
+    left: Vec<(PathBuf, ScannedEntry)>,
 }
 
 impl Removing {
@@ -105,6 +110,7 @@ impl Screen {
                 admin,
                 ..Done::default()
             };
+            let mut failed = Vec::new();
             for path in own {
                 match removal::remove_path(&path, how) {
                     Ok(()) => {}
@@ -112,7 +118,10 @@ impl Screen {
                     Err(err) if path.symlink_metadata().is_ok() && needs_admin(&err.message) => {
                         done.admin.push(path);
                     }
-                    Err(err) => done.failures.push(err.message),
+                    Err(err) => {
+                        done.failures.push(err.message);
+                        failed.push(path);
+                    }
                 }
                 steps.step();
             }
@@ -123,6 +132,14 @@ impl Screen {
                     done.failures
                         .push("Some items that need your password are still there.".into());
                 }
+            }
+            if how == Removal::Delete {
+                failed.extend(done.admin.iter().cloned());
+                failed.retain(|p| p.symlink_metadata().is_ok_and(|meta| meta.is_dir()));
+                done.left = failed
+                    .into_iter()
+                    .map(|p| (p.clone(), measure(&p)))
+                    .collect();
             }
             steps.step();
             done
@@ -152,7 +169,7 @@ impl Screen {
             Polled::Done(done) => done,
             Polled::Lost => Done {
                 failures: vec!["Removing stopped unexpectedly.".into()],
-                admin: Vec::new(),
+                ..Done::default()
             },
         };
         let removing = self.removing.take().expect("checked above");
@@ -174,6 +191,14 @@ impl Screen {
             } else if admin.contains(path) {
                 // An app counts as removed only once what needed the password is gone too.
                 kept.insert(*anchor);
+            }
+        }
+        for (path, left) in done.left {
+            let id = removing.pieces.iter().find(|(_, _, p)| *p == path);
+            if let Some(&(_, id, _)) = id
+                && inventory.tree.contains(id)
+            {
+                inventory.tree.replace_contents(id, left);
             }
         }
         let apps = gone_from.difference(&kept).count() as u64;

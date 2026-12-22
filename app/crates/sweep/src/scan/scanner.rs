@@ -8,6 +8,7 @@
 //! - Folders we cannot read are kept, marked `unreadable` and counted.
 
 use crate::scan::tree::{Flags, NodeKind};
+use crate::system::locks::Locks;
 use crate::system::platform;
 use rayon::prelude::*;
 use std::collections::HashSet;
@@ -148,7 +149,7 @@ pub fn scan(
         options,
         progress,
         cancel,
-        privacy_fixable,
+        locks: Locks::here(),
         allowed_devices,
         skip_paths: rules.skip_paths,
         seen_hard_links: Mutex::new(HashSet::new()),
@@ -184,8 +185,8 @@ struct Scanner<'a> {
     options: &'a ScanOptions,
     progress: &'a Progress,
     cancel: &'a AtomicBool,
-    /// False when the app already has Full Disk Access, so no folder is marked as needing it.
-    privacy_fixable: bool,
+    /// Tells what keeps a folder closed.
+    locks: Locks,
     allowed_devices: Vec<u64>,
     skip_paths: Vec<PathBuf>,
     /// (device, inode) of every hard-linked file seen so far.
@@ -204,8 +205,7 @@ impl Scanner<'_> {
             Ok(entries) => entries,
             Err(err) => {
                 dir.flags.unreadable = true;
-                dir.flags.privacy_blocked =
-                    self.privacy_fixable && platform::is_privacy_block(&err);
+                dir.flags.lock = self.locks.why(path, &err);
                 self.progress.errors.fetch_add(1, Ordering::Relaxed);
                 return dir;
             }

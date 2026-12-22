@@ -119,9 +119,20 @@ pub fn header(
         ui.interact(meta_rect, ui.scope_id().with("meta"), Sense::hover())
             .on_hover_text(details);
     }
-    // Unreadable folders end the same line, as a link to the explanation.
-    if is_root && summary.unreadable_count > 0 {
-        let text = format::plural(summary.unreadable_count, "unreadable folder");
+    // What the folders don't show ends the same line, as a link to the explanation: the
+    // hidden space of a whole disk, or the locked folders.
+    let missing = match summary.hidden {
+        Some(space) => Some((
+            format!("{} hidden", format::bytes(space.hidden)),
+            Action::ShowHiddenSpace,
+        )),
+        None if summary.unreadable_count > 0 => Some((
+            format::plural(summary.unreadable_count, "locked folder"),
+            Action::ShowLocked,
+        )),
+        None => None,
+    };
+    if let Some((text, action)) = missing.filter(|_| is_root) {
         let dot = painter.text(
             pos2(meta_rect.right(), meta_rect.center().y),
             Align2::LEFT_CENTER,
@@ -136,7 +147,7 @@ pub fn header(
         );
         painter.galley(link_rect.min, link, p.text);
         let response = ui
-            .interact(link_rect, ui.scope_id().with("unreadable"), Sense::click())
+            .interact(link_rect, ui.scope_id().with("missing"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &text));
         ui.painter().hline(
@@ -145,7 +156,7 @@ pub fn header(
             egui::Stroke::new(if response.hovered() { 1.5 } else { 1.0 }, p.text),
         );
         if response.clicked() {
-            actions.push(Action::ShowUnreadable);
+            actions.push(action);
         }
     }
 }
@@ -192,6 +203,10 @@ pub fn selection_bar(
         return;
     };
     let node = tree.node(id);
+    if node.flags.hidden_space {
+        hidden_space(ui, tree.name(id), node.size, actions);
+        return;
+    }
     let name = if id == Tree::ROOT {
         crate::ui::file_name(&tree.root_path)
     } else {
@@ -285,5 +300,28 @@ pub fn selection_bar(
             }
         });
     });
+    ui.add_space(space::INSET);
+}
+
+/// The strip for the hidden space: there is nothing to gather or show in Finder, only to
+/// explain.
+fn hidden_space(ui: &mut Ui, name: String, size: u64, actions: &mut Vec<Action>) {
+    let p = theme::palette(ui.ctx());
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(space::INSET as i8, 0))
+        .show(ui, |ui| {
+            let width = ui.available_width();
+            widgets::name_and_size(ui, name, size, width);
+            ui.label(
+                RichText::new("In use on this disk, but not in any folder Tidybara could read.")
+                    .font(theme::text::small())
+                    .color(p.text_muted),
+            );
+            ui.add_space(4.0);
+            let see = widgets::button_wide(ui, "See What’s in It", Kind::Normal, true, width);
+            if see.clicked() {
+                actions.push(Action::ShowHiddenSpace);
+            }
+        });
     ui.add_space(space::INSET);
 }

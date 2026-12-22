@@ -150,6 +150,9 @@ pub fn sunburst(
         let mut mesh = Mesh::default();
         for arc in &arcs {
             add_arc(&mut mesh, &geometry, arc, arc_color(arc, scan, p));
+            if is_hidden(tree, arc) {
+                add_stripes(&mut mesh, &geometry, arc, p.tm_stripe);
+            }
         }
         cache.sunburst = Some((k, arcs, Shared::new(mesh)));
     }
@@ -591,6 +594,11 @@ fn paint_list(
             Some(_) if row.kind == NodeKind::Dir => {
                 icons::paint(&painter, mark, Icon::Folder, p.text)
             }
+            Some(id) if tree.node(id).flags.hidden_space => widgets::paint_hatch_swatch(
+                &painter,
+                Rect::from_center_size(mark.center(), vec2(12.0, 12.0)),
+                p,
+            ),
             Some(id) => widgets::paint_swatch(
                 &painter,
                 Rect::from_center_size(mark.center(), vec2(10.0, 10.0)),
@@ -665,8 +673,37 @@ fn paint_list(
 fn arc_color(arc: &Arc, scan: Scan, p: &theme::Palette) -> Color32 {
     match arc.kind {
         ArcKind::Group => p.tm_group,
+        _ if is_hidden(scan.tree, arc) => p.tm_group,
         _ if in_size_color(arc) => scan.coloring.size(arc.size),
         _ => p.folder_ring[(arc.depth as usize).saturating_sub(1).min(2)],
+    }
+}
+
+/// Whether the arc stands for space in use that is in no folder.
+fn is_hidden(tree: &Tree, arc: &Arc) -> bool {
+    arc.kind != ArcKind::Group && tree.node(arc.id).flags.hidden_space
+}
+
+/// Slanted stripes across an arc, as on the map's tile for the hidden space.
+fn add_stripes(mesh: &mut Mesh, g: &Geometry, arc: &Arc, color: Color32) {
+    let (r0, r1) = g.radii(arc.depth);
+    // A stripe is 4 wide, one every 12, and leans by the ring's own width.
+    let turn = |points: f32| points / (r1 * TAU);
+    let (step, wide, lean) = (turn(12.0), turn(4.0), turn(r1 - r0));
+    let inside = |f: f32| f.clamp(arc.start, arc.end);
+    let mut at = arc.start - lean;
+    while at < arc.end {
+        let base = mesh.vertices.len() as u32;
+        // Cut where it would leave the arc: each corner moves along the stripe's side.
+        for from in [at, at + wide] {
+            for f in [inside(from), inside(from + lean)] {
+                let r = r0 + (r1 - r0) * ((f - from) / lean).clamp(0.0, 1.0);
+                mesh.colored_vertex(g.point(f, r), color);
+            }
+        }
+        mesh.add_triangle(base, base + 1, base + 2);
+        mesh.add_triangle(base + 1, base + 3, base + 2);
+        at += step;
     }
 }
 

@@ -7,7 +7,7 @@
 //! - `views`    what is shown (zoom, selection) and its views: folder list, map, sunburst
 //! - `panels`   toolbar (and its menu of places), banners
 //! - `cleanup`  the right-click menu (the collector, Trash bin bar and review come from `flows`)
-//! - `dialogs`  the unreadable-folders list (Settings and help come from `flows`)
+//! - `dialogs`  the hidden space and the locked-folders list (Settings and help come from `flows`)
 //! - `theme`    the shared theme (Daylight and Ember); `widgets`, `format` and
 //!   `window_buttons` come from the shared UI kit (crates/ui)
 
@@ -25,7 +25,7 @@ mod views;
 pub(crate) use kit::{format, widgets, window_buttons};
 
 use app::App;
-pub(crate) use screen::{Action, MAC, Places, REVEAL_LABEL, RecentScan, Scan, file_name};
+pub(crate) use screen::{Action, Places, REVEAL_LABEL, RecentScan, Scan, file_name};
 pub use screen::{Screen, ScreenSettings};
 
 /// The app's name and what its scan covers, for the AI helper (the hub uses them too).

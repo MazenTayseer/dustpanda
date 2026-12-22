@@ -29,7 +29,7 @@ pub fn treemap(
     let k = key(ui, view, version, rect);
     if cache.treemap.as_ref().is_none_or(|layout| layout.key != k) {
         let tiles = treemap::layout(tree, view.zoom, rect.width() as f64, rect.height() as f64);
-        let colors = tile_colors(&tiles, scan.coloring);
+        let colors = tile_colors(tree, &tiles, scan.coloring);
         let mesh = treemap_mesh(&tiles, &colors, rect.min);
         cache.treemap = Some(TreemapLayout {
             key: k,
@@ -45,6 +45,7 @@ pub fn treemap(
         ..
     } = cache.treemap.as_ref().unwrap();
     let painter = ui.painter_at(rect);
+    let is_hidden = |t: &Tile| t.kind != TileKind::Group && tree.node(t.id).flags.hidden_space;
     let at = |t: &Tile| Rect::from_min_size(rect.min + vec2(t.x, t.y), vec2(t.w, t.h));
 
     // Big tiles get drawn one by one (rounded, with labels); the rest are in the mesh.
@@ -57,6 +58,7 @@ pub fn treemap(
         let r = at(t).shrink(1.0);
         match t.kind {
             TileKind::Group => paint_group(&painter, r, p),
+            _ if is_hidden(t) => widgets::paint_hatch(&painter, r, p.r_tile, p),
             _ => {
                 painter.rect_filled(r, p.r_tile, color);
             }
@@ -66,6 +68,9 @@ pub fn treemap(
         if t.is_frame() {
             paint_header(&painter, t, at(t), p);
         } else if t.label.is_some() {
+            if is_hidden(t) {
+                paint_label_ground(&painter, t, at(t).shrink(1.0), p);
+            }
             paint_label(&painter, t, at(t).shrink(1.0), color, p);
         }
     }
@@ -168,12 +173,13 @@ fn frame_rect(t: &Tile, r: Rect) -> Rect {
 
 /// The color of each tile: solid tiles in their size color, folders showing their
 /// contents in the map's own color (they are drawn as a header over their tiles).
-fn tile_colors(tiles: &[Tile], coloring: &Coloring) -> Vec<Color32> {
+fn tile_colors(tree: &Tree, tiles: &[Tile], coloring: &Coloring) -> Vec<Color32> {
     let p = coloring.palette;
     tiles
         .iter()
         .map(|t| match t.kind {
             TileKind::Group => p.tm_group,
+            _ if tree.node(t.id).flags.hidden_space => p.tm_group,
             _ if t.is_frame() => p.map_bg(),
             _ => coloring.size(t.size),
         })
@@ -231,26 +237,50 @@ fn paint_header(painter: &egui::Painter, t: &Tile, r: Rect, p: &theme::Palette) 
     }
 }
 
+/// The plain ground under the hidden space's name and size, which stripes would cut through.
+fn paint_label_ground(painter: &egui::Painter, t: &Tile, r: Rect, p: &theme::Palette) {
+    let Some(label) = &t.label else { return };
+    let (name_font, size_font, pad) = label_style(r);
+    let ink = p.text;
+    let max = r.width() - 2.0 * pad.x;
+    let name = widgets::text_line(painter, label.as_str(), name_font, ink, max);
+    let size = widgets::text_line(painter, format::bytes(t.size), size_font, ink, max);
+    let text = vec2(
+        name.size().x.max(size.size().x),
+        name.size().y + size.size().y,
+    );
+    let ground = Rect::from_min_size(r.min + pad, text).expand2(vec2(5.0, 3.0));
+    painter.rect_filled(ground.intersect(r.shrink(1.0)), 4, p.tm_group);
+}
+
+/// How a tile of `r`'s size is labeled: the fonts of its name and size, and the space
+/// around them. Large on big tiles.
+fn label_style(r: Rect) -> (egui::FontId, egui::FontId, egui::Vec2) {
+    if is_large(r) {
+        (theme::semibold(15.0), theme::heavy(20.0), vec2(10.0, 8.0))
+    } else {
+        (theme::medium(12.0), theme::text::caption(), vec2(6.0, 4.0))
+    }
+}
+
+fn is_large(r: Rect) -> bool {
+    r.width() >= 120.0 && r.height() >= 80.0
+}
+
 /// A solid tile's name and size, in ink readable on `fill`: large on big tiles.
 fn paint_label(painter: &egui::Painter, t: &Tile, r: Rect, fill: Color32, p: &theme::Palette) {
     let Some(label) = &t.label else { return };
     let ink = p.ink_on(fill);
-    let large = r.width() >= 120.0 && r.height() >= 80.0;
-    let pad = if large { 10.0 } else { 6.0 };
-    let max = r.width() - 2.0 * pad;
+    let (name_font, size_font, pad) = label_style(r);
+    let max = r.width() - 2.0 * pad.x;
     if max < 14.0 || r.height() < 16.0 {
         return;
     }
-    let (name_font, size_font) = if large {
-        (theme::semibold(15.0), theme::heavy(20.0))
-    } else {
-        (theme::medium(12.0), theme::text::caption())
-    };
-    let at = r.min + vec2(pad, if large { 8.0 } else { 4.0 });
+    let at = r.min + pad;
     let name = widgets::text_line(painter, label.as_str(), name_font, ink, max);
     let name_height = name.size().y;
     painter.galley(at, name, ink);
-    let size_at = at + vec2(0.0, name_height + if large { 0.0 } else { -1.0 });
+    let size_at = at + vec2(0.0, name_height + if is_large(r) { 0.0 } else { -1.0 });
     let size = widgets::text_line(painter, format::bytes(t.size), size_font, ink, max);
     if size_at.y + size.size().y <= r.bottom() - 2.0 {
         painter.galley(size_at, size, ink);

@@ -60,14 +60,26 @@ pub fn remove_path(path: &Path, how: Removal) -> Result<(), RemoveError> {
             trash_failed: true,
         }),
         Removal::Delete => delete_path(path).map_err(|e| {
-            // A folder may be half gone by then, and its size in the scan is the old one.
-            let rescan = if path.is_dir() {
-                ". Some of it may be gone already: rescan to see what is left"
+            // A folder may be half gone by then: the apps measure it again.
+            let halfway = if path.is_dir() {
+                ". Some of it may be gone already; its size is now what is left"
             } else {
                 ""
             };
-            RemoveError::refused(format!("Could not delete {}: {e}{rescan}", path.display()))
+            RemoveError::refused(format!("Could not delete {}: {e}{halfway}", path.display()))
         }),
+    }
+}
+
+const NOT_A_FOLDER: &str = "Hidden space is not a folder, so there is nothing to remove.";
+
+/// Whether an item of `tree` may be removed: `protection::check_with` for its path, and
+/// never the hidden space, which has none.
+pub fn protection_of(tree: &Tree, id: NodeId, context: &Context) -> Protection {
+    if tree.node(id).flags.hidden_space {
+        Protection::Blocked(NOT_A_FOLDER.into())
+    } else {
+        protection::check_with(&tree.path(id), context)
     }
 }
 
@@ -79,6 +91,9 @@ pub fn plan(tree: &Tree, id: NodeId, context: &Context) -> Result<PathBuf, Strin
     }
     if id == Tree::ROOT {
         return Err("The scanned folder itself can't be removed from here.".into());
+    }
+    if tree.node(id).flags.hidden_space {
+        return Err(NOT_A_FOLDER.into());
     }
     let path = tree.path(id);
     // Something a probe reported (see `Session::start_scan_with_probe`) has no place on

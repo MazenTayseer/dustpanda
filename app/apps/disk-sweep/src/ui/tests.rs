@@ -10,7 +10,9 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use flows::Screen as _;
 use std::fs;
 use std::time::{Duration, Instant};
-use sweep::scan::tree::{NodeId, Tree};
+use sweep::scan::scanner::ScannedEntry;
+use sweep::scan::tree::{HiddenSpace, NodeId, Tree};
+use sweep::system::locks::Lock;
 use sweep::system::removal::Removal;
 use testkit::MemoryStorage;
 
@@ -263,6 +265,47 @@ fn delete_permanently_removes_the_file() {
     assert!(!harness.state().screen.session.tree().unwrap().contains(id));
 }
 
+/// A delete that stops halfway: the folder stays, with the size of what is left, and what
+/// is gone from inside it leaves Cleanup.
+#[cfg(unix)]
+#[test]
+fn a_folder_deleted_halfway_shows_what_is_left() {
+    use std::os::unix::fs::PermissionsExt;
+    let (folder, mut harness) = scanned(Theme::Light);
+    let downloads = folder.path().join("Downloads");
+    let inner = downloads.join("locked/inner");
+    std::fs::create_dir_all(&inner).unwrap();
+    std::fs::write(inner.join("big.bin"), vec![7u8; 400_000]).unwrap();
+    let id = id_of(&harness, "Downloads");
+    act(&mut harness, Action::Rescan(id));
+    finish_scan(&mut harness);
+    let big = id_of(&harness, "big.bin");
+    act(&mut harness, Action::ToggleCleanup(big));
+    assert_eq!(harness.state().screen.collector.items(), [big]);
+    let size = |harness: &Harness<'_, App>| {
+        let tree = harness.state().screen.session.tree().unwrap();
+        tree.node(id).size
+    };
+    let before = size(&harness);
+
+    let lock = |mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(downloads.join("locked"), mode).unwrap();
+    };
+    lock(0o555);
+    act(&mut harness, Action::AskToDelete(vec![id]));
+    harness.get_by_label("Delete Permanently").click();
+    harness.run_steps(1);
+    finish_removal(&mut harness);
+    lock(0o755);
+
+    assert!(downloads.exists() && !inner.join("big.bin").exists());
+    assert!(size(&harness) + 400_000 <= before, "the old size is shown");
+    assert!(harness.state().screen.collector.items().is_empty());
+    let error = harness.state().screen.error.clone().unwrap_or_default();
+    assert!(error.contains("Could not delete"), "{error}");
+}
+
 #[test]
 fn an_item_that_cannot_go_to_the_trash_is_only_deleted_after_asking() {
     let (folder, mut harness) = scanned(Theme::Light);
@@ -348,7 +391,7 @@ fn command_comma_opens_settings_from_any_screen() {
 
 #[cfg(unix)]
 #[test]
-fn unreadable_folders_link_from_the_summary_line() {
+fn locked_folders_link_from_the_summary_line() {
     use std::os::unix::fs::PermissionsExt;
     let folder = sample_folder();
     let locked = folder.path().join("Locked");
@@ -362,13 +405,242 @@ fn unreadable_folders_link_from_the_summary_line() {
     harness.step();
     finish_scan(&mut harness);
     harness.run_steps(3);
-    screenshot(&mut harness, "unreadable-header");
-    harness.get_by_label("1 unreadable folder").click();
+    screenshot(&mut harness, "locked-header");
+    harness.get_by_label("1 locked folder").click();
     harness.run_steps(3);
-    let opened = harness.state().screen.dialog == Some(super::screen::Dialog::Unreadable);
+    let opened = harness.state().screen.dialog == Some(super::screen::Dialog::Locked);
     // Unlock it again so the temporary folder can be cleaned up.
     fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
-    assert!(opened, "the link opens the list of unreadable folders");
+    assert!(opened, "the link opens the list of locked folders");
+    // Your own folder, closed by its own permissions: not the administrator's, not macOS's.
+    harness.get_by_label("Could not be read");
+    assert!(harness.query_by_label("How to Allow Access").is_none());
+}
+
+/// A scan of a whole disk with 38.4 GB of hidden space and folders locked in each way.
+/// `access` is whether the app had Full Disk Access when it scanned.
+fn whole_disk(theme_kind: Theme, access: bool) -> Harness<'static, App> {
+    let dir = ScannedEntry::dir;
+    let gb = |name: &str, size: f64| ScannedEntry::file(name, (size * 1e9) as u64);
+    let locked = |name: &str, lock| {
+        let mut entry = ScannedEntry::dir(name, Vec::new());
+        entry.flags.unreadable = true;
+        entry.flags.lock = Some(lock);
+        entry
+    };
+    let private = |name| {
+        if access {
+            dir(name, vec![gb("data", 0.4)])
+        } else {
+            locked(name, Lock::NeedsAccess)
+        }
+    };
+    let unsure = if access {
+        Lock::System
+    } else {
+        Lock::MayNeedAccess
+    };
+    let sam = dir(
+        "sam",
+        vec![
+            gb("Movies", 95.7),
+            gb("Pictures", 48.9),
+            gb("Developer", 38.4),
+            gb("Downloads", 21.7),
+            dir(
+                "Library",
+                vec![
+                    gb("Caches", 74.2),
+                    private("Mail"),
+                    private("Messages"),
+                    private("Safari"),
+                ],
+            ),
+        ],
+    );
+    let system = |i| locked(&format!("service{i}"), Lock::Administrator);
+    let mut var = vec![
+        gb("vm", 21.3),
+        locked("protected", Lock::System),
+        locked("CoreDuet", unsure),
+        locked("biome", unsure),
+    ];
+    var.extend((0..12).map(system));
+    let root = dir(
+        "/",
+        vec![
+            dir(
+                "Users",
+                vec![sam, dir("Shared", vec![gb("Photo Archive", 156.0)])],
+            ),
+            dir(
+                "Applications",
+                vec![gb("Xcode", 82.0), gb("Video Editor", 60.0)],
+            ),
+            dir("Library", vec![gb("Audio", 78.0)]),
+            dir("System", vec![gb("Volumes", 24.1)]),
+            dir("private", vec![dir("var", var)]),
+            locked("alex", Lock::Administrator),
+        ],
+    );
+    let found = root.size;
+    let hidden = 38_400_000_000;
+    let mut tree = Tree::from_scan("/".into(), root);
+    tree.set_hidden_space(Some(HiddenSpace {
+        used: found + hidden,
+        hidden,
+        own_volumes: 16_900_000_000,
+    }));
+    let mut harness = harness(theme_kind);
+    harness.run_steps(2);
+    harness.state_mut().screen.places.full_disk_access = Some(access);
+    harness.state_mut().screen.session.show(tree);
+    harness.run_steps(3);
+    harness
+}
+
+fn hidden_id(harness: &Harness<'_, App>) -> NodeId {
+    let tree = harness.state().screen.session.tree().unwrap();
+    tree.hidden_space().unwrap().0
+}
+
+#[test]
+fn a_whole_disk_shows_its_hidden_space_and_explains_it() {
+    for (theme_kind, name) in [(Theme::Dark, "ember"), (Theme::Light, "daylight")] {
+        let mut harness = whole_disk(theme_kind, false);
+        act(&mut harness, Action::HideAccessBanner);
+        act(&mut harness, Action::SetMap(MapView::Treemap));
+        let library = id_of(&harness, "Mail");
+        act(&mut harness, Action::Select(library));
+        let id = hidden_id(&harness);
+        act(&mut harness, Action::Select(id));
+        // Its row in the list and its details under it.
+        assert_eq!(harness.query_all_by_label("Hidden space").count(), 2);
+        assert!(
+            harness.query_by_label("Add to Cleanup").is_none(),
+            "there is nothing to clean"
+        );
+        screenshot(&mut harness, &format!("hidden-map-{name}"));
+        act(&mut harness, Action::SetMap(MapView::Sunburst));
+        screenshot(&mut harness, &format!("hidden-sunburst-{name}"));
+
+        harness.get_by_label("See What’s in It").click();
+        // A dialog takes a few frames to settle on its height.
+        harness.run_steps(6);
+        harness.get_by_label("macOS’s own volumes");
+        screenshot(&mut harness, &format!("hidden-dialog-{name}"));
+        harness.get_by_label("See the 19 Locked Folders").click();
+        harness.run_steps(6);
+        harness.get_by_label("19 locked folders");
+    }
+}
+
+#[test]
+fn the_hidden_space_never_goes_to_cleanup_or_the_trash() {
+    let mut harness = whole_disk(Theme::Dark, false);
+    let id = hidden_id(&harness);
+    act(&mut harness, Action::ToggleCleanup(id));
+    act(&mut harness, Action::AddToCleanup(vec![id]));
+    assert!(harness.state().screen.collector.items().is_empty());
+
+    act(&mut harness, Action::Select(id));
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Backspace);
+    harness.run_steps(3);
+    assert!(harness.state().screen.review.is_none());
+
+    act(&mut harness, Action::AskToRemove(vec![id]));
+    let trash = harness.get_by_label("Move to Trash");
+    assert!(trash.accesskit_node().is_disabled());
+    act(&mut harness, Action::Remove(vec![id], Removal::Delete));
+    finish_removal(&mut harness);
+    let error = harness.state().screen.error.clone().unwrap_or_default();
+    assert!(error.contains("not a folder"), "{error}");
+    hidden_id(&harness);
+}
+
+#[test]
+fn locked_folders_are_listed_by_who_could_open_them() {
+    for (theme_kind, name) in [(Theme::Dark, "ember"), (Theme::Light, "daylight")] {
+        let mut harness = whole_disk(theme_kind, false);
+        act(&mut harness, Action::ShowLocked);
+        harness.run_steps(3);
+        for group in [
+            "Needs Full Disk Access",
+            "May open with Full Disk Access",
+            "Needs an administrator",
+        ] {
+            harness.get_by_label(group);
+        }
+        screenshot(&mut harness, &format!("locked-{name}"));
+        // Below the fold: the list scrolls.
+        harness.get_by_label("Show 10 More").scroll_to_me();
+        harness.run_steps(6);
+        screenshot(&mut harness, &format!("locked-scrolled-{name}"));
+        harness.get_by_label("Show 10 More").click();
+        harness.run_steps(3);
+        assert!(harness.query_by_label("Show 10 More").is_none());
+    }
+}
+
+/// The ground is painted around banners, never over the toolbar.
+#[test]
+fn a_banner_leaves_the_toolbar_in_sight() {
+    let harness = whole_disk(Theme::Dark, false);
+    harness.get_by_label("How to Allow Access");
+    let shapes = &harness.output().shapes;
+    let (at, place) = shapes
+        .iter()
+        .enumerate()
+        .find_map(|(i, clipped)| match &clipped.shape {
+            egui::Shape::Text(text) if text.galley.text().starts_with("Scan Folder") => {
+                Some((i, text.visual_bounding_rect()))
+            }
+            _ => None,
+        })
+        .expect("the toolbar is drawn");
+    let covered = shapes[at..].iter().any(|clipped| {
+        matches!(&clipped.shape, egui::Shape::Rect(rect)
+            if rect.fill.is_opaque() && rect.rect.contains_rect(place))
+    });
+    assert!(!covered, "something is painted over the toolbar");
+}
+
+/// With access on, the scan met only folders no setting opens: nothing asks for it.
+#[test]
+fn with_access_on_nothing_asks_for_it() {
+    for (theme_kind, name) in [(Theme::Dark, "ember"), (Theme::Light, "daylight")] {
+        let mut harness = whole_disk(theme_kind, true);
+        assert!(harness.query_by_label("How to Allow Access").is_none());
+        assert!(harness.query_by_label("Scan Again").is_none());
+        act(&mut harness, Action::ShowLocked);
+        harness.run_steps(3);
+        harness.get_by_label("Full Disk Access is on.");
+        harness.get_by_label("Locked by macOS");
+        assert!(harness.query_by_label("How to Allow Access").is_none());
+        screenshot(&mut harness, &format!("locked-access-on-{name}"));
+    }
+}
+
+#[test]
+fn the_access_banner_counts_only_what_access_opens() {
+    let mut harness = whole_disk(Theme::Dark, false);
+    // Of 19 locked folders, the 3 private ones.
+    harness.get_by_label("3 private folders were skipped. Full Disk Access lets Tidybara read them.");
+    screenshot(&mut harness, "access-banner");
+
+    // Turned on since the scan: the way to include them is to scan again.
+    harness.state_mut().screen.places.full_disk_access = Some(true);
+    harness.run_steps(3);
+    assert!(harness.query_by_label("How to Allow Access").is_none());
+    harness.get_by_label("Scan Again");
+    screenshot(&mut harness, "access-banner-on");
+    act(&mut harness, Action::ShowLocked);
+    assert_eq!(harness.query_all_by_label("Scan Again").count(), 2);
+    act(&mut harness, Action::CloseDialog);
+
+    harness.get_by_label("Dismiss").click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label("Scan Again").is_none());
 }
 
 fn temp_dir() -> tempfile::TempDir {

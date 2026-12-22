@@ -198,7 +198,7 @@ All values live on `kit::theme::Palette`; read them through `theme::palette(ctx)
 
 ### Danger and caution
 - **Danger** (`danger` fill / `danger_text`, `danger_ink` for text and outlines): permanent delete and nothing else ("Delete Permanently…", its confirmation, the Trash icon on it). Rose in both themes.
-- **Caution** (`caution` on `warning_bg` / `warning_border`): banners and problems (unreadable folders, failed moves).
+- **Caution** (`caution` on `warning_bg` / `warning_border`): banners and problems (private folders the scan skipped, failed moves). Only for what the person can act on: folders that need an administrator, or that macOS locks, are muted.
 
 ### The ramps
 - **Size** (`size: [Color32; 6]`, legend `size_legend`): six steps from small to big. The steps are cut by `theme::size_steps(total)`, which picks round bounds (2, 5, 10, 20, 30 units) to fit the scan, and names them ("Under 2 GB", "2 to 5", "Over 30 GB").
@@ -296,7 +296,13 @@ A `sunk` well (Ember: `hover`) with the chosen option filled in the act color: "
 Under the folder panel's list: the selected name and size (bold 16), one or two muted lines (why it is blocked, how it comes back, where it is), Reveal and Copy Path, then a full-width "Add to Cleanup" (Primary) or "Remove from Cleanup" (outline). With nothing selected it describes the scan itself. Tidybara Dev says an AI model's "Comes back only by downloading it again (4.1 GB)" in `caution` semibold, and under a command item puts "CLEARED WITH DOCKER’S COMMAND" (bold 11, muted) over a 28px `sunk` box with a terminal icon and the command in mono 12. Tool items have no folder, so they show no Reveal or Copy Path; kept items have no Add button.
 
 ### Results header
-The display total and its place, a meta line (files · free space, or folders in projects · share of the scan) with unreadable folders as an underlined link, and the ramp legend on the right when there is room (`LEGEND_HEIGHT` 44).
+The display total and its place, a meta line (files · free space, or folders in projects · share of the scan) with the hidden space of a whole disk (or else the locked folders) as an underlined link, and the ramp legend on the right when there is room (`LEGEND_HEIGHT` 44).
+
+### Hidden and locked
+
+Scanning a whole disk ends the folder list with **Hidden space**: what macOS says is in use, minus what the folders add up to. It has no size color. It is hatched (`widgets::paint_hatch`, and `paint_hatch_swatch` at icon size), counts in the total, can't go to Cleanup, and its details offer only "See What's in It".
+
+A folder that could not be opened has a lock, a muted name, no size, and a badge that says who could open it: "Needs access" (caution), "May need access", "Administrator only", "Locked by macOS" or "Could not be read" (all muted). The banner counts only the first kind.
 
 ### Charts
 - **Map (both apps):** squarified tiles in their ramp color with name, size (heavy 20 on big tiles) and a caption. Tidybara Disk frames folders two levels deep with a header line (name and size) and fills files and deeper folders. Tidybara Dev shows projects, or with one open, its build folders; on its Tool caches tab, one tile per tool ("Gradle", "2 caches · 2 years ago"), or with one open, its caches. With no tool open, the Tool caches map is cut into one band per section, each under a 22px label (section name, size, "+ 1.2 GB kept"), sized by what it holds but never under 30px. What a tool keeps is a tile of its own beside the tool's: `sunk` fill with 4px diagonal `tm_stripe` hatching every 12px, a `border_strong` outline, a lock before its name and muted text ("Docker volumes", "Kept: holds your data").

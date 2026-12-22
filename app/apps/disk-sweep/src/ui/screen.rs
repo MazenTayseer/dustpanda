@@ -18,11 +18,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sweep::scan::{NodeId, Removed, Session, Tree};
 use sweep::system::platform;
 use sweep::system::protection::{self, Protection};
-use sweep::system::removal::Removal;
+use sweep::system::removal::{self, Removal};
 use sweep::system::volumes::{self, Volume};
 
-/// macOS draws the window buttons over the top-left corner of the page.
-pub(crate) use kit::frame::MAC;
 use kit::frame::{self, Surface};
 
 pub use kit::frame::REVEAL_LABEL;
@@ -111,7 +109,10 @@ pub enum Action {
     AskToDelete(Vec<NodeId>),
     Remove(Vec<NodeId>, Removal),
     CancelRemoval,
-    ShowUnreadable,
+    /// Explain the space in use that is in no folder.
+    ShowHiddenSpace,
+    /// List the folders the scan could not open.
+    ShowLocked,
     ShowFullDiskAccess,
     OpenFullDiskAccessSettings,
     CloseDialog,
@@ -142,7 +143,8 @@ impl From<flows::Event> for Action {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Dialog {
     Settings,
-    Unreadable,
+    HiddenSpace,
+    Locked,
     FullDiskAccess,
 }
 
@@ -165,6 +167,8 @@ pub struct Screen {
     pub(super) dialog: Option<Dialog>,
     /// A problem with an action (the scan's own problems are in the session).
     pub(super) error: Option<String>,
+    /// The locked folders as last listed, and the data version they are from.
+    locked: Option<(u64, dialogs::Locked)>,
     pub(super) hide_access_banner: bool,
     /// A short message at the bottom of the window, and when it appeared.
     pub(super) toast: Option<(String, Instant)>,
@@ -215,6 +219,7 @@ impl Screen {
             surface,
             &self.session,
             self.error.as_deref(),
+            self.places.full_disk_access,
             self.hide_access_banner,
             &mut actions,
         );
@@ -247,7 +252,11 @@ impl Screen {
     pub(super) fn apply(&mut self, ctx: &egui::Context, action: Action) {
         let tree = self.session.tree();
         match action {
-            Action::Scan(path) => self.start_scan(path),
+            Action::Scan(path) => {
+                // Asked for from the list of locked folders, too.
+                self.dialog = None;
+                self.start_scan(path);
+            }
             Action::ChooseFolder => {
                 if let Some(path) = rfd::FileDialog::new()
                     .set_title("Choose a folder to scan")
@@ -303,7 +312,9 @@ impl Screen {
                 };
                 if self.collector.items().contains(&id) {
                     self.collector.remove(&[id]);
-                } else if let Protection::Blocked(why) = protection::check_here(&tree.path(id)) {
+                } else if let Protection::Blocked(why) =
+                    removal::protection_of(tree, id, &protection::Context::here())
+                {
                     self.show_message(&format!("{} can't go to Cleanup. {why}", tree.name(id)));
                 } else if let Some(message) = self.collector.add(tree, id) {
                     self.show_message(&message);
@@ -318,9 +329,7 @@ impl Screen {
                 let context = protection::Context::here();
                 for id in ids.into_iter().filter(|&id| tree.contains(id)) {
                     self.suggested.remove(&id);
-                    if let Protection::Blocked(why) =
-                        protection::check_with(&tree.path(id), &context)
-                    {
+                    if let Protection::Blocked(why) = removal::protection_of(tree, id, &context) {
                         refused
                             .get_or_insert(format!("{} can't go to Cleanup. {why}", tree.name(id)));
                     } else if !self.collector.items().contains(&id)
@@ -338,7 +347,12 @@ impl Screen {
             Action::AskToDelete(ids) => self.ask_to_remove(&ids, true),
             Action::Remove(ids, how) => self.remove(&ids, how),
             Action::CancelRemoval => self.review = None,
-            Action::ShowUnreadable => self.dialog = Some(Dialog::Unreadable),
+            Action::ShowHiddenSpace => self.dialog = Some(Dialog::HiddenSpace),
+            Action::ShowLocked => {
+                // Read again each time: whose a folder is may have changed.
+                self.locked = None;
+                self.dialog = Some(Dialog::Locked);
+            }
             Action::ShowFullDiskAccess => self.dialog = Some(Dialog::FullDiskAccess),
             Action::OpenFullDiskAccessSettings => {
                 if let Err(err) = platform::open_full_disk_access_settings() {
@@ -365,7 +379,7 @@ impl Screen {
             .as_ref()
             .is_none_or(|(i, v, _)| *i != id || *v != version)
         {
-            let level = protection::check_here(&tree.path(id));
+            let level = removal::protection_of(tree, id, &protection::Context::here());
             *cache = Some((id, version, level));
         }
         cache.as_ref().map(|(_, _, level)| level.clone())
@@ -399,11 +413,12 @@ impl Screen {
                 reason,
             ));
         }
-        if !removed.gone.is_empty() {
-            self.collector.remove(&removed.gone);
+        if !removed.gone.is_empty() || !removed.halfway.is_empty() {
             self.data_changed(false);
             // Deleting frees space right away; show the disk's new free space.
             self.places.refresh();
+        }
+        if !removed.gone.is_empty() {
             let items = format::plural(removed.gone.len() as u64, "item");
             let freed = removed.freed;
             self.show_message(&match how {
@@ -420,6 +435,11 @@ impl Screen {
         if let Err(message) = self.session.start_scan(path) {
             self.show_message(&message);
         }
+    }
+
+    fn is_hidden_space(&self, id: NodeId) -> bool {
+        let space = self.session.tree().and_then(Tree::hidden_space);
+        space.is_some_and(|(hidden, _)| hidden == id)
     }
 
     fn show_message(&mut self, message: &str) {
@@ -494,6 +514,7 @@ impl flows::Screen for Screen {
             .view
             .selected
             .filter(|&id| (trash_key || delete_key) && id != Tree::ROOT && !self.busy())
+            .filter(|&id| !self.is_hidden_space(id))
         {
             self.review = self
                 .session
@@ -686,7 +707,27 @@ impl flows::Screen for Screen {
                     self.places.full_disk_access,
                     &mut events,
                 ),
-                Dialog::Unreadable => dialogs::unreadable(ctx, self.session.tree(), &mut actions),
+                Dialog::HiddenSpace => {
+                    if let Some(summary) = self.session.summary() {
+                        dialogs::hidden_space(ctx, summary, &mut actions);
+                    }
+                }
+                Dialog::Locked => {
+                    if let Some(tree) = self.session.tree() {
+                        let version = self.session.version();
+                        if self.locked.as_ref().is_none_or(|(v, _)| *v != version) {
+                            self.locked = Some((version, dialogs::Locked::of(tree)));
+                        }
+                        let (_, locked) = self.locked.as_mut().expect("just listed");
+                        dialogs::locked(
+                            ctx,
+                            locked,
+                            self.places.full_disk_access,
+                            tree.hidden_space().is_some(),
+                            &mut actions,
+                        );
+                    }
+                }
                 Dialog::FullDiskAccess => {
                     flows::dialogs::full_disk_access(ctx, "Tidybara Disk", &mut events)
                 }

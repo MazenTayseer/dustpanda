@@ -221,3 +221,54 @@ fn removal_runs_in_the_background_and_trusts_the_disk() {
     assert!(!tree.contains(build) && !tree.contains(inner));
     assert_eq!(tree.node(Tree::ROOT).size, root_size - build_size);
 }
+
+/// A folder whose delete stops halfway shows what is left of it, not its old size, also
+/// when it holds another item of the same removal.
+#[cfg(unix)]
+#[test]
+fn a_folder_deleted_halfway_shows_what_is_left() {
+    use std::os::unix::fs::PermissionsExt;
+    use sweep::system::removal::Removal;
+    let dir = tempfile::tempdir().unwrap();
+    // Nothing can leave `locked`, but what is in `locked/inner` can go.
+    let locked = dir.path().join("build/locked");
+    fs::create_dir_all(locked.join("inner")).unwrap();
+    write(&locked.join("inner/big.o"), 400_000);
+    write(&dir.path().join("keep.txt"), 10);
+
+    let mut session = Session::default();
+    session.start_scan(dir.path().to_path_buf()).unwrap();
+    wait(&mut session);
+    let tree = session.tree().unwrap();
+    let root = tree.path(Tree::ROOT);
+    let build = tree.find(&root.join("build")).unwrap();
+    let inner = tree.find(&root.join("build/locked/inner")).unwrap();
+    let (build_size, root_size) = (tree.node(build).size, tree.node(Tree::ROOT).size);
+    let version = session.version();
+
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+    session
+        .start_removal(&[build, inner], Removal::Delete)
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let removed = loop {
+        if let Some(removed) = session.poll_removal() {
+            break removed;
+        }
+        assert!(Instant::now() < deadline, "removal did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+
+    assert!(removed.gone.is_empty());
+    assert_eq!(removed.failures.len(), 2, "{:?}", removed.failures);
+    assert!(!root.join("build/locked/inner/big.o").exists());
+    let tree = session.tree().unwrap();
+    assert!(tree.contains(build), "it keeps its id");
+    let freed = build_size - tree.node(build).size;
+    assert!(freed >= 400_000, "still shows the old size");
+    assert_eq!(tree.node(build).file_count, 0);
+    assert_eq!(tree.node(Tree::ROOT).size, root_size - freed);
+    assert_eq!(session.summary().unwrap().total_size, root_size - freed);
+    assert!(session.version() > version, "the views refresh");
+}

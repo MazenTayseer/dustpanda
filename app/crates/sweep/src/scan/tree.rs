@@ -12,6 +12,8 @@
 
 use crate::scan::file_types::FileType;
 use crate::scan::scanner::ScannedEntry;
+use crate::system::locks::Lock;
+use crate::system::volumes::DiskUse;
 use std::cmp::Reverse;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -33,9 +35,11 @@ pub enum NodeKind {
 pub struct Flags {
     /// The folder could not be read, so its contents are missing.
     pub unreadable: bool,
-    /// ...and the reason is macOS privacy protection, and the app has no Full Disk
-    /// Access yet (granting it fixes this). Folders macOS locks for every app are only `unreadable`.
-    pub privacy_blocked: bool,
+    /// ...and what keeps it closed, when that is known.
+    pub lock: Option<Lock>,
+    /// Not on disk: stands for the space in use that is in none of the folders (see
+    /// `Tree::set_hidden_space`).
+    pub hidden_space: bool,
     /// The folder is a different volume, so it was not scanned.
     pub other_volume: bool,
     /// A hard link to a file that is already counted elsewhere, so its size is 0 here.
@@ -74,15 +78,59 @@ pub struct TypeTotal {
     pub file_count: u64,
 }
 
+/// What a disk uses beyond the folders that could be measured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HiddenSpace {
+    /// All that is in use on the disk.
+    pub used: u64,
+    /// The part of it in no folder of the scan.
+    pub hidden: u64,
+    /// The part of `hidden` that macOS keeps in volumes of its own.
+    pub own_volumes: u64,
+}
+
+impl HiddenSpace {
+    /// Less than this is only the counters of a disk in use drifting apart.
+    const WORTH_SHOWING: u64 = 100_000_000;
+
+    /// What is left of `disk` beside `found` bytes in folders. `None` when that is next to
+    /// nothing, or less: files that share their contents count in full in each folder, so
+    /// folders can add up to more than the disk uses.
+    pub fn beside(found: u64, disk: DiskUse) -> Option<HiddenSpace> {
+        let hidden = disk.used.saturating_sub(found);
+        (hidden >= Self::WORTH_SHOWING).then(|| HiddenSpace {
+            used: disk.used,
+            hidden,
+            own_volumes: disk.own_volumes.min(hidden),
+        })
+    }
+
+    /// The bytes that are in folders.
+    pub fn in_folders(&self) -> u64 {
+        self.used - self.hidden
+    }
+
+    /// What is neither in folders nor in macOS's own volumes: locked folders, snapshots
+    /// and the file system's own notes. macOS doesn't say how much each of them takes.
+    pub fn rest(&self) -> u64 {
+        self.hidden - self.own_volumes
+    }
+}
+
 pub struct Tree {
     pub nodes: Vec<Node>,
     /// Full path of the scanned folder (the root node).
     pub root_path: PathBuf,
     /// The attached folders: their ids and full paths.
     attached: Vec<(NodeId, PathBuf)>,
+    /// The space in use that is in no folder, for a scan of the whole disk.
+    hidden: Option<(NodeId, HiddenSpace)>,
     /// Tells this scan from every other one (see `Tree::scan`).
     scan: u64,
 }
+
+/// The name of the item that stands for the hidden space.
+pub const HIDDEN_SPACE: &str = "Hidden space";
 
 /// How many trees were made.
 static SCANS: AtomicU64 = AtomicU64::new(0);
@@ -97,6 +145,7 @@ impl Tree {
             nodes: Vec::new(),
             root_path,
             attached: Vec::new(),
+            hidden: None,
             scan: SCANS.fetch_add(1, Ordering::Relaxed),
         };
         tree.add_entry(scanned, None);
@@ -156,6 +205,30 @@ impl Tree {
         let id = self.add_entry(scanned, None);
         self.attached.push((id, path));
         id
+    }
+
+    /// Adds an item to the scanned folder that stands for space in use in none of its
+    /// folders, so the total is what the disk really uses. Replaces the one there was.
+    pub fn set_hidden_space(&mut self, space: Option<HiddenSpace>) {
+        if let Some((old, _)) = self.hidden.take()
+            && self.contains(old)
+        {
+            self.remove(old);
+        }
+        let Some(space) = space else { return };
+        let mut entry = ScannedEntry::file(HIDDEN_SPACE, space.hidden);
+        entry.kind = NodeKind::Other;
+        entry.file_count = 0;
+        entry.flags.hidden_space = true;
+        let id = self.add_entry(entry, Some(Tree::ROOT));
+        self.nodes[Tree::ROOT as usize].children.push(id);
+        self.add_to_ancestors(Tree::ROOT, space.hidden as i128, 0);
+        self.hidden = Some((id, space));
+    }
+
+    /// The item that stands for the hidden space, and what is in it.
+    pub fn hidden_space(&self) -> Option<(NodeId, HiddenSpace)> {
+        self.hidden.filter(|(id, _)| self.contains(*id))
     }
 
     /// The attached folders' ids, in the order they were added.
@@ -235,6 +308,7 @@ impl Tree {
     }
 
     /// The children of a folder in the requested order (largest first for size and count).
+    /// The hidden space comes last: it is not a folder like the others.
     pub fn sorted_children(&self, id: NodeId, sort: SortBy) -> Vec<NodeId> {
         let mut children = self.node(id).children.clone();
         match sort {
@@ -242,6 +316,8 @@ impl Tree {
             SortBy::Name => children.sort_by_cached_key(|&c| self.name(c).to_lowercase()),
             SortBy::FileCount => children.sort_by_key(|&c| Reverse(self.node(c).file_count)),
         }
+        // Keeps the order of the rest.
+        children.sort_by_key(|&c| self.node(c).flags.hidden_space);
         children
     }
 
@@ -405,6 +481,65 @@ mod tests {
             .map(|&c| tree.name(c))
             .collect();
         assert_eq!(by_name, ["small.txt", "sub"]);
+    }
+
+    #[test]
+    fn hidden_space_counts_in_the_total_and_is_listed_last() {
+        let mut tree = sample();
+        let space = |used| HiddenSpace {
+            used,
+            hidden: used - 360,
+            own_volumes: 100,
+        };
+        tree.set_hidden_space(Some(space(1360)));
+        assert_eq!(tree.node(Tree::ROOT).size, 1360);
+        assert_eq!(tree.node(Tree::ROOT).file_count, 3);
+        let (id, found) = tree.hidden_space().unwrap();
+        assert_eq!((found.in_folders(), found.rest()), (360, 900));
+        assert_eq!(tree.name(id), HIDDEN_SPACE);
+        // First on the maps, which go by size; last in the list, however it is sorted.
+        assert_eq!(tree.node(Tree::ROOT).children[0], id);
+        for sort in [SortBy::Size, SortBy::Name, SortBy::FileCount] {
+            assert_eq!(tree.sorted_children(Tree::ROOT, sort).last(), Some(&id));
+        }
+
+        // Measured again: replaced, not added to.
+        tree.set_hidden_space(Some(space(460)));
+        assert_eq!(tree.node(Tree::ROOT).size, 460);
+        tree.set_hidden_space(None);
+        assert_eq!(tree.node(Tree::ROOT).size, 360);
+        assert_eq!(tree.hidden_space(), None);
+    }
+
+    #[test]
+    fn scanning_the_whole_disk_again_drops_the_old_hidden_space() {
+        let mut tree = sample();
+        tree.set_hidden_space(Some(HiddenSpace {
+            used: 1360,
+            hidden: 1000,
+            own_volumes: 0,
+        }));
+        let fresh = ScannedEntry::dir("root", vec![ScannedEntry::file("only.txt", 500)]);
+        tree.replace_contents(Tree::ROOT, fresh);
+        assert_eq!(tree.hidden_space(), None);
+        assert_eq!(tree.node(Tree::ROOT).size, 500);
+    }
+
+    #[test]
+    fn hidden_space_is_what_the_folders_do_not_explain() {
+        const GB: u64 = 1_000_000_000;
+        let disk = DiskUse {
+            used: 240 * GB,
+            own_volumes: 22 * GB,
+        };
+        let space = HiddenSpace::beside(200 * GB, disk).unwrap();
+        assert_eq!((space.hidden, space.own_volumes), (40 * GB, 22 * GB));
+        // The parts never add up to more than the whole.
+        let space = HiddenSpace::beside(230 * GB, disk).unwrap();
+        assert_eq!((space.own_volumes, space.rest()), (10 * GB, 0));
+        // Folders can add up to more than the disk uses, or to nearly all of it.
+        assert_eq!(HiddenSpace::beside(250 * GB, disk), None);
+        assert_eq!(HiddenSpace::beside(240 * GB - 1000, disk), None);
     }
 
     #[test]

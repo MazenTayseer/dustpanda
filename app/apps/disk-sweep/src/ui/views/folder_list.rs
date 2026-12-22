@@ -9,6 +9,7 @@ use crate::ui::{Action, Scan, format, theme};
 use eframe::egui::{self, Align2, Color32, Key, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use kit::theme::space;
 use sweep::scan::{NodeId, NodeKind, Tree};
+use sweep::system::locks::Lock;
 
 const ROW_HEIGHT: f32 = 28.0;
 
@@ -170,6 +171,9 @@ fn node_row(
     let mark = Rect::from_center_size(pos2(x + 8.0, mid), Vec2::splat(14.0));
     if collected.contains(&id) {
         widgets::paint_checkbox(&painter, mark, widgets::Tick::On, p);
+    } else if node.flags.hidden_space {
+        let square = Rect::from_center_size(mark.center(), Vec2::splat(12.0));
+        widgets::paint_hatch_swatch(&painter, square, p);
     } else if node.kind == NodeKind::Symlink {
         icons::paint(&painter, mark, Icon::Link, p.text_muted);
     } else if id == Tree::ROOT {
@@ -184,7 +188,12 @@ fn node_row(
         };
         icons::paint(&painter, mark, icon, p.text);
     } else if is_dir {
-        icons::paint(&painter, mark, Icon::Folder, p.text);
+        let (icon, ink) = if node.flags.unreadable {
+            (Icon::Lock, p.text_muted)
+        } else {
+            (Icon::Folder, p.text)
+        };
+        icons::paint(&painter, mark, icon, ink);
     } else {
         widgets::paint_swatch(
             &painter,
@@ -198,15 +207,15 @@ fn node_row(
     // Name, then small labels for special cases.
     let mut badges: Vec<(&str, Color32, Color32)> = Vec::new();
     if node.flags.unreadable {
-        badges.push((
-            if node.flags.privacy_blocked {
-                "needs Full Disk Access"
-            } else {
-                "unreadable"
-            },
-            p.caution,
-            p.warning_bg,
-        ));
+        // Only what the person can open stands out.
+        let quiet = |text| (text, p.text_muted, p.sunk);
+        badges.push(match node.flags.lock {
+            Some(Lock::NeedsAccess) => ("Needs access", p.caution, p.warning_bg),
+            Some(Lock::MayNeedAccess) => quiet("May need access"),
+            Some(Lock::Administrator) => quiet("Administrator only"),
+            Some(Lock::System) => quiet("Locked by macOS"),
+            None => quiet("Could not be read"),
+        });
     }
     if node.flags.other_volume {
         badges.push(("other volume", p.text_muted, p.sunk));
@@ -222,7 +231,11 @@ fn node_row(
         .map(|(t, c, _)| painter.layout_no_wrap(t.to_string(), theme::medium(11.0), *c))
         .collect();
     let badges_width: f32 = badge_galleys.iter().map(|g| g.size().x + 16.0).sum();
-    let name_space = (cols.name.right() - x - badges_width).max(24.0);
+    // A locked folder has no size to show: it is not known, rather than nothing.
+    let locked = node.flags.unreadable && node.size == 0;
+    let end = if locked { cols.size } else { cols.name }.right();
+    let ink = if locked { p.text_muted } else { p.text };
+    let name_space = (end - x - badges_width).max(24.0);
     let name = if id == Tree::ROOT {
         crate::ui::file_name(&tree.root_path)
     } else {
@@ -233,9 +246,9 @@ fn node_row(
     } else {
         theme::medium(13.5)
     };
-    let name = widgets::text_line(&painter, name, weight, p.text, name_space);
+    let name = widgets::text_line(&painter, name, weight, ink, name_space);
     let name_width = name.size().x;
-    painter.galley(pos2(x, mid - name.size().y / 2.0), name, p.text);
+    painter.galley(pos2(x, mid - name.size().y / 2.0), name, ink);
     let mut bx = x + name_width + 6.0;
     for ((_, color, fill), galley) in badges.iter().zip(badge_galleys) {
         let r = Rect::from_min_size(pos2(bx, mid - 8.0), vec2(galley.size().x + 10.0, 16.0));
@@ -258,13 +271,15 @@ fn node_row(
         bx = r.right() + 6.0;
     }
 
-    painter.text(
-        pos2(cols.size.right(), mid),
-        Align2::RIGHT_CENTER,
-        format::bytes(node.size),
-        theme::text::label(),
-        p.text,
-    );
+    if !locked {
+        painter.text(
+            pos2(cols.size.right(), mid),
+            Align2::RIGHT_CENTER,
+            format::bytes(node.size),
+            theme::text::label(),
+            p.text,
+        );
+    }
 
     let to_cleanup = widgets::command_clicked(&response) && id != Tree::ROOT;
     if to_cleanup {

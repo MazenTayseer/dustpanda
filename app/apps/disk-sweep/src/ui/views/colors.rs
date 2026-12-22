@@ -39,6 +39,18 @@ impl flows::Marks for Coloring<'_> {
     fn color(&self, id: NodeId) -> Option<Color32> {
         Some(self.item(id))
     }
+
+    /// Tells the AI helper what the hidden space is.
+    fn note(&self, id: NodeId) -> Option<String> {
+        self.tree.node(id).flags.hidden_space.then(|| {
+            "Not a folder: space in use that is in no folder the scan could read. It can't be cleaned."
+                .into()
+        })
+    }
+
+    fn suggest_as(&self, id: NodeId) -> Option<NodeId> {
+        (!self.tree.node(id).flags.hidden_space).then_some(id)
+    }
 }
 
 #[cfg(test)]

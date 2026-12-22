@@ -158,7 +158,8 @@ fn unreadable_folders_are_skipped_and_reported() {
     let tree = Tree::from_scan(dir.path().to_path_buf(), scanned.unwrap());
     let locked_id = find(&tree, "locked");
     assert!(tree.node(locked_id).flags.unreadable);
-    assert!(!tree.node(locked_id).flags.privacy_blocked);
+    // Your own folder, closed by its own permissions: no setting would open it.
+    assert_eq!(tree.node(locked_id).flags.lock, None);
     assert_eq!(tree.unreadable(), vec![locked_id]);
     assert_eq!(
         progress.errors.load(std::sync::atomic::Ordering::Relaxed),
@@ -307,12 +308,12 @@ fn other_volumes_are_not_entered() {
     assert_eq!(tree.node(Tree::ROOT).file_count, 1);
 }
 
-/// Moves a file this test created to the real Trash, so it is skipped by default.
+/// Moves items this test created to the real Trash, so it is skipped by default.
 /// Run it with: cargo test -- --ignored
 #[test]
 #[ignore]
 fn trashing_moves_the_file_and_updates_totals() {
-    use sweep::system::removal::{Removal, remove_node};
+    use sweep::system::removal::{Removal, remove_node, remove_path};
     let dir = tempfile::tempdir().unwrap();
     let doomed = dir.path().join("disksweep-test-file-to-trash.bin");
     write_file(&doomed, 300_000);
@@ -332,4 +333,19 @@ fn trashing_moves_the_file_and_updates_totals() {
     assert_eq!(tree.node(Tree::ROOT).file_count, 1);
     // Trashing it again fails cleanly.
     assert!(remove_node(&mut tree, id, Removal::Trash).is_err());
+
+    // A folder goes with what is inside, and a link goes itself, not what it points to.
+    let folder = dir.path().join("disksweep-test-folder é “to” trash");
+    fs::create_dir(&folder).unwrap();
+    write_file(&folder.join("inside.txt"), 10);
+    let link = dir.path().join("disksweep-test-link-to-trash");
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    remove_path(&link, Removal::Trash).unwrap();
+    assert!(link.symlink_metadata().is_err());
+    assert!(folder.join("inside.txt").exists());
+    remove_path(&folder, Removal::Trash).unwrap();
+    assert!(!folder.exists());
+    // What is not there says so.
+    let gone = remove_path(&folder, Removal::Trash).unwrap_err();
+    assert!(gone.trash_failed && gone.message.contains("to the Trash: "));
 }

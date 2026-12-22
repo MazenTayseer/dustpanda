@@ -52,6 +52,10 @@ pub enum Icon {
     Clock,
     /// A pencil on a sheet: start a new chat.
     Compose,
+    /// A head and shoulders: somebody else's, or an administrator's.
+    Person,
+    /// A shield: kept by the system.
+    Shield,
 }
 
 /// Paints `icon` centered in `rect`.
@@ -150,6 +154,35 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&arc(p(8.0, 5.5), 2.5 * scale, PI, 2.0 * PI));
             line(&[p(5.5, 5.5), p(5.5, 7.25)]);
             line(&[p(10.5, 5.5), p(10.5, 7.25)]);
+        }
+        Icon::Person => {
+            painter.circle_stroke(p(8.0, 5.1), 2.4 * scale, stroke);
+            line(&[
+                p(3.2, 13.3),
+                p(3.7, 11.4),
+                p(5.4, 10.0),
+                p(8.0, 9.6),
+                p(10.6, 10.0),
+                p(12.3, 11.4),
+                p(12.8, 13.3),
+            ]);
+        }
+        Icon::Shield => {
+            painter.add(Shape::closed_line(
+                vec![
+                    p(8.0, 2.25),
+                    p(12.75, 4.0),
+                    p(12.75, 7.75),
+                    p(12.1, 10.4),
+                    p(10.5, 12.4),
+                    p(8.0, 13.75),
+                    p(5.5, 12.4),
+                    p(3.9, 10.4),
+                    p(3.25, 7.75),
+                    p(3.25, 4.0),
+                ],
+                stroke,
+            ));
         }
         Icon::Terminal => {
             painter.rect_stroke(

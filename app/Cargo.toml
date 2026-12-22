@@ -11,7 +11,9 @@ publish = false
 
 # Versions shared by every app and crate, so they all use the same egui.
 [workspace.dependencies]
-eframe = { version = "0.37", features = ["persistence"] }
+# The default features but `wayland` and `winit/default`: they are for Linux only and bring in
+# an unmaintained font library.
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "persistence", "system_fonts", "wgpu", "x11"] }
 egui = "0.37"
 serde = { version = "1", features = ["derive"] }
 raw-window-handle = "0.6"

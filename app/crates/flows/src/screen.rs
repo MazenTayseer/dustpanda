@@ -64,6 +64,9 @@ pub fn standalone<S: Screen>(
     screen.poll(&ctx);
     screen.handle_input(&ctx);
     let results = screen.has_results();
+    // Under everything: it shows around a banner, which is narrower than the window.
+    ui.painter()
+        .rect_filled(ui.max_rect(), 0, theme::palette(&ctx).ground);
     frame::top_bar(ui, buttons, |ui, inset| {
         ui.add_space(inset);
         if results {

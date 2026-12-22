@@ -336,6 +336,7 @@ pub(crate) fn search(tree: &Tree, query: &str, limit: usize) -> Vec<Found> {
     let ids: Vec<NodeId> = if query.is_empty() {
         let mut heap: BinaryHeap<(u64, Reverse<NodeId>)> = tops()
             .flat_map(|top| tree.node(top).children.iter().copied())
+            .filter(|&id| !tree.node(id).flags.hidden_space)
             .map(|id| (tree.node(id).size, Reverse(id)))
             .collect();
         let mut ids = Vec::new();
@@ -355,7 +356,8 @@ pub(crate) fn search(tree: &Tree, query: &str, limit: usize) -> Vec<Found> {
         let mut best: BinaryHeap<Reverse<(u64, NodeId)>> = BinaryHeap::new();
         for top in tops() {
             tree.walk(top, |id, node| {
-                if id != top && holds(node.name.as_encoded_bytes(), needle, ascii) {
+                let real = id != top && !node.flags.hidden_space;
+                if real && holds(node.name.as_encoded_bytes(), needle, ascii) {
                     best.push(Reverse((node.size, id)));
                     if best.len() > limit {
                         best.pop();

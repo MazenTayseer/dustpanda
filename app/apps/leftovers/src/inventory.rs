@@ -273,6 +273,7 @@ fn entry(
 /// when anything in it last changed.
 pub fn measure(path: &Path) -> ScannedEntry {
     use std::fs;
+    use sweep::system::locks::Lock;
     use sweep::system::platform;
     let name = path.file_name().map(|n| n.to_owned()).unwrap_or_default();
     let mut entry = ScannedEntry {
@@ -320,7 +321,9 @@ pub fn measure(path: &Path) -> ScannedEntry {
             }
             Err(err) => {
                 entry.flags.unreadable = true;
-                entry.flags.privacy_blocked |= platform::is_privacy_block(&err);
+                if platform::is_privacy_block(&err) {
+                    entry.flags.lock = Some(Lock::NeedsAccess);
+                }
             }
         }
     }

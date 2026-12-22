@@ -32,6 +32,10 @@ All notable changes are listed here. The format follows
   drag the panel's edge to resize it. All are remembered.
 - AI helper: what it looked at is one line that opens to show each step.
 - ⌘ click an item in a list or a map to put it in Cleanup, or take it out.
+- Tidybara Disk: scanning a whole disk shows its hidden space, what is in use but
+  in no folder, and explains what it is. The total now matches what macOS says.
+- Tidybara Disk: the folders it could not open are listed by who could open them:
+  you (with Full Disk Access), an administrator, or nobody.
 
 ### Changed
 
@@ -44,6 +48,9 @@ All notable changes are listed here. The format follows
 
 ### Fixed
 
+- Tidybara Disk: the Full Disk Access banner no longer counts folders that access
+  doesn't open, and offers to scan again once access is on.
+- The strip around a banner has the window's own color.
 - Items inside a folder scanned apart from the rest are found by their path
   even when that folder sits under the scanned one (Tidybara Apps' apps).
 - Messages always sit in the bottom right corner with the same margin, also while
@@ -57,6 +64,8 @@ All notable changes are listed here. The format follows
   already.
 - Tidybara Dev: Docker clean-up only ever touches this Mac's Docker, not a server your
   Docker commands are set to use.
+- A folder whose delete stops halfway shows the size of what is left right away; before,
+  it kept its old size until the next scan.
 - AI helper: suggestions stay on the right items after a new scan, a long question
   no longer stops the window, and a Claude Code that doesn't answer or is too old is
   named as such.
