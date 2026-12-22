@@ -6,9 +6,11 @@ with a test.
 
 ## Getting started
 
-You need macOS and Rust 1.95 or newer.
+You need macOS, the Xcode Command Line Tools (`xcode-select --install`) and
+Rust 1.95 or newer.
 
 ```sh
+cd app
 cargo run --release -p hub     # run Tidybara
 cargo test --workspace         # run every test
 ```
@@ -19,12 +21,13 @@ for any change you can see.
 
 ## Before you open a pull request
 
-Run these checks:
+Run these checks, in `app/`:
 
 ```sh
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 ```
 
 - Keep a pull request to one change. Refactors and new behavior go in
@@ -35,7 +38,11 @@ cargo test --workspace
   rules, Tidybara Apps' leftovers) needs a test for what must *not* match, not
   only for what should.
 - Tidybara makes no network requests and collects nothing. Pull requests that
-  add either won't be accepted.
+  add either won't be accepted. The AI helper, off until turned on, hands names,
+  paths, sizes and dates to the person's own Claude Code; never file contents,
+  and nothing new without the README saying so.
+- Tests that aren't `#[ignore]` never touch the real Trash or anything outside
+  temporary folders.
 - Tests marked `#[ignore]` touch the real machine (your Trash, your installed
   apps). Run them only if you understand what they do:
   `cargo test --workspace -- --ignored`.

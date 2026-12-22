@@ -237,10 +237,25 @@ fn scanning_a_file_is_an_error() {
     assert!(matches!(result, Err(ScanError::NotAFolder(_))));
 }
 
+/// Ejects the test's disk however the test ends.
+#[cfg(target_os = "macos")]
+struct Eject<'a>(&'a Path);
+
+#[cfg(target_os = "macos")]
+impl Drop for Eject<'_> {
+    fn drop(&mut self) {
+        let _ = Command::new("hdiutil")
+            .args(["detach", "-quiet", "-force"])
+            .arg(self.0)
+            .status();
+    }
+}
+
 /// Mounts a tiny disk image inside the scanned folder: a real second volume.
 #[cfg(target_os = "macos")]
 #[test]
 fn other_volumes_are_not_entered() {
+    use sweep::system::removal::{Removal, remove_path};
     let dir = tempfile::tempdir().unwrap();
     let image = dir.path().join("disk.dmg");
     let mount_point = dir.path().join("scan-me/mounted");
@@ -271,11 +286,19 @@ fn other_volumes_are_not_entered() {
     assert!(attached.success());
     write_file(&mount_point.join("on-other-volume.bin"), 500_000);
 
-    let tree = scan_tree(&dir.path().join("scan-me"));
-    let _ = Command::new("hdiutil")
-        .args(["detach", "-quiet", "-force"])
-        .arg(&mount_point)
-        .status();
+    let _eject = Eject(&mount_point);
+
+    // Deleting the folder for good must leave the disk mounted in it alone, both when
+    // the check sees the disk and when it is mounted after the check.
+    let folder = dir.path().join("scan-me");
+    assert!(matches!(
+        sweep::system::protection::check_here(&folder),
+        sweep::system::protection::Protection::Blocked(_)
+    ));
+    let tree = scan_tree(&folder);
+    let nested = dir.path().join("scan-me/mounted").canonicalize().unwrap();
+    remove_path(nested.parent().unwrap(), Removal::Delete).unwrap_err();
+    assert!(mount_point.join("on-other-volume.bin").exists());
 
     let mounted = tree.node(find(&tree, "mounted"));
     assert!(mounted.flags.other_volume);

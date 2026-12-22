@@ -15,7 +15,10 @@ version. You'll get an answer within a week.
 
 - Tidybara removing, or offering to remove, something outside what you reviewed
 - Anything that lets another program use Tidybara's administrator step
-- Any network request or data leaving the machine (Tidybara should make none)
+- Any network request by Tidybara itself (it should make none)
+- The AI helper sending anything the [README](README.md) doesn't name, running
+  without being turned on, or removing or adding to Cleanup by itself. It hands
+  names, paths, sizes and dates to your own Claude Code, which does use the network
 
 ## Supported versions
 

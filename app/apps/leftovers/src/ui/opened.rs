@@ -161,7 +161,10 @@ fn ring(ui: &mut Ui, shown: &Shown, entry: &Entry, area: Rect, actions: &mut Vec
     let response = ui.interact(area, ui.scope_id().with("ring"), Sense::click());
     if let Some(id) = hovered {
         let text = format!("{} · {}", tree.name(id), format::bytes(tree.node(id).size));
-        response.clone().on_hover_text_at_pointer(text);
+        response
+            .clone()
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text_at_pointer(text);
         if response.clicked() {
             actions.push(Action::Select(Selected::Piece(id)));
         }
@@ -235,6 +238,7 @@ fn pieces(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>) 
                     Domain::System => format!("{name}, in /Library: asks for your password"),
                     Domain::User => name.clone(),
                 };
+                let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
                 response.widget_info(|| {
                     egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &label)
                 });
@@ -248,39 +252,28 @@ fn pieces(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>) 
                 let is_bundle = piece.kind == PieceKind::App;
                 let left_out = shown.left_out.contains(&id);
                 let check = Rect::from_center_size(
-                    pos2(rect.left() + 12.0, rect.center().y - 6.0),
+                    pos2(rect.left() + 16.0, rect.center().y - 6.0),
                     vec2(16.0, 16.0),
                 );
                 let tick = if left_out { Tick::Off } else { Tick::On };
-                widgets::paint_checkbox(painter, check, tick, p);
                 if is_bundle {
+                    // The app itself always goes.
+                    widgets::paint_checkbox(painter, check, tick, p);
                     painter.rect_filled(check, 3, p.bg.gamma_multiply(0.45));
                 } else {
-                    let hint = if left_out {
-                        "Remove it with the app"
-                    } else {
-                        "Leave it when the app is removed"
+                    let words = widgets::TickWords {
+                        label: &format!("Remove {name} with the app"),
+                        tick: "Remove it with the app",
+                        untick: "Leave it when the app is removed",
                     };
-                    let hit = ui
-                        .interact(
-                            check.expand(5.0),
-                            ui.scope_id().with(("leave", id)),
-                            Sense::click(),
-                        )
-                        .on_hover_cursor(egui::CursorIcon::PointingHand)
-                        .on_hover_text(hint);
-                    let label = format!("Remove {name} with the app");
-                    hit.widget_info(|| {
-                        egui::WidgetInfo::selected(egui::Role::CheckBox, true, !left_out, &label)
-                    });
-                    if hit.clicked() {
+                    if widgets::tick_box(ui, check.center(), ("leave", id), tick, &words) {
                         actions.push(Action::ToggleLeftOut(id));
                     }
                 }
                 let painter = ui.painter();
                 let ink = if left_out { p.text_faint } else { p.text };
                 let size = painter.text(
-                    pos2(rect.right() - 4.0, rect.top() + 15.0),
+                    pos2(rect.right() - 8.0, rect.top() + 15.0),
                     Align2::RIGHT_CENTER,
                     format::bytes(tree.node(id).size),
                     theme::text::small_strong(),
@@ -306,7 +299,7 @@ fn pieces(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>) 
                     shown.piece_folder(id),
                     theme::text::caption(),
                     p.text_muted,
-                    rect.right() - x - 4.0,
+                    rect.right() - x - 8.0,
                 );
                 painter.galley(pos2(x, rect.top() + 25.0), folder, p.text_muted);
                 if response.clicked() {

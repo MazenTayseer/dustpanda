@@ -6,6 +6,7 @@ use super::screen::{Action, Scan, Selected, SortBy};
 use crate::report::Tab;
 use crate::rules::Section;
 use eframe::egui::{self, Align, Align2, Layout, Rect, Sense, Ui, pos2, vec2};
+use kit::theme::space;
 use kit::widgets::icons::{self, Icon};
 use kit::widgets::{self, Kind, Tick, menu};
 use kit::{format, theme};
@@ -105,13 +106,13 @@ fn rows(scan: &Scan) -> Vec<Row> {
 fn toolbar(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         ui.set_height(48.0);
-        ui.add_space(12.0);
+        ui.add_space(space::INSET);
         let options = [(SortBy::Age, "Oldest"), (SortBy::Size, "Biggest")];
         if let Some(sort) = widgets::segmented_small(ui, scan.view.sort, &options) {
             actions.push(Action::SetSort(sort));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.add_space(12.0);
+            ui.add_space(space::INSET);
             let enabled = !scan.scanning && !scan.side().findings.is_empty();
             let hint = match scan.view.tab {
                 Tab::Projects => "Add the build folders of old projects, or of one kind",
@@ -119,25 +120,25 @@ fn toolbar(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
             };
             let button = widgets::button_sized(ui, "Add in Bulk…", Kind::Normal, enabled, 30.0)
                 .on_hover_text(hint);
-            egui::Popup::menu(&button)
-                .align(egui::RectAlign::BOTTOM_END)
-                .gap(6.0)
-                .show(|ui| bulk_menu(ui, scan, actions));
+            menu::dropdown(&button, egui::RectAlign::BOTTOM_END, 300.0, |ui| {
+                bulk_menu(ui, scan, actions)
+            });
         });
     });
 }
 
 fn bulk_menu(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
-    ui.set_width(300.0);
-    ui.spacing_mut().item_spacing.y = 0.0;
     let side = scan.side();
-    let mut offer = |ui: &mut Ui, label: &str, ids: Vec<NodeId>| {
+    let mut offer = |ui: &mut Ui, icon: Icon, label: &str, ids: Vec<NodeId>| {
         let value = if ids.is_empty() {
             "none".to_string()
         } else {
             format!("{} · {}", ids.len(), format::bytes(side.size_of(&ids)))
         };
-        if bulk_row(ui, scan, label, &value, !ids.is_empty()).clicked() {
+        let item = menu::Item::new(icon, label)
+            .value(&value)
+            .enabled(!ids.is_empty());
+        if item.show(ui).clicked() {
             actions.push(Action::Add(ids));
             ui.close();
         }
@@ -157,67 +158,32 @@ fn bulk_menu(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
         (12, "A year or more"),
     ] {
         let ids = side.untouched_for(months * MONTH, scan.now);
-        offer(ui, label, ids);
+        offer(ui, Icon::Clock, label, ids);
     }
     if scan.view.tab == Tab::Caches {
-        ui.add_space(6.0);
-        ui.separator();
-        ui.add_space(2.0);
+        menu::separator(ui);
         // Not the AI models: they come back only by downloading them again, so each is picked
         // by hand (or by age, above).
-        offer(ui, "Every cache but AI models", side.rebuildable());
+        offer(
+            ui,
+            Icon::Disk,
+            "Every cache but AI models",
+            side.rebuildable(),
+        );
         return;
     }
     let report = scan.report;
-    ui.add_space(6.0);
-    ui.separator();
-    ui.add_space(2.0);
+    menu::separator(ui);
     menu::heading(ui, "Everything of one kind");
     let mut kinds = report.ecosystems.clone();
     kinds.sort_by_key(|kind| std::cmp::Reverse(kind.1));
     for (kind, ..) in kinds {
         offer(
             ui,
+            Icon::Folder,
             &format!("All {}", kind.label()),
             report.projects.of_ecosystem(kind),
         );
-    }
-}
-
-/// A menu item: the label, and what it adds on the right.
-fn bulk_row(ui: &mut Ui, scan: &Scan, label: &str, value: &str, enabled: bool) -> egui::Response {
-    let p = scan.palette;
-    let sense = if enabled {
-        Sense::click()
-    } else {
-        Sense::hover()
-    };
-    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), sense);
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, enabled, label));
-    let painter = ui.painter();
-    if response.hovered() && enabled {
-        painter.rect_filled(rect, p.r_control, p.hover);
-    }
-    let y = rect.center().y;
-    let ink = if enabled { p.text } else { p.text_faint };
-    painter.text(
-        pos2(rect.left() + 10.0, y),
-        Align2::LEFT_CENTER,
-        label,
-        theme::text::row(),
-        ink,
-    );
-    painter.text(
-        pos2(rect.right() - 10.0, y),
-        Align2::RIGHT_CENTER,
-        value,
-        theme::text::label(),
-        if enabled { p.text_muted } else { p.text_faint },
-    );
-    if enabled {
-        response.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else {
-        response
     }
 }
 
@@ -244,7 +210,7 @@ fn root_row(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
     let (rect, response) = widgets::list_row(ui, ROW_HEIGHT, selected, &name);
     let painter = ui.painter();
     let y = rect.center().y;
-    let x = rect.left() + 14.0;
+    let x = rect.left() + space::INSET;
     icons::paint(
         painter,
         Rect::from_center_size(pos2(x + 6.0, y), vec2(12.0, 12.0)),
@@ -258,7 +224,7 @@ fn root_row(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
         p.text,
     );
     let size = painter.text(
-        pos2(rect.right() - 14.0, y),
+        pos2(rect.right() - space::INSET, y),
         Align2::RIGHT_CENTER,
         format::bytes(scan.side().total),
         theme::text::small_strong(),
@@ -294,7 +260,7 @@ fn section_row(ui: &mut Ui, scan: &Scan, section: Section, actions: &mut Vec<Act
         });
     let painter = ui.painter();
     let y = rect.center().y + 3.0;
-    let x = rect.left() + 14.0 + INDENT;
+    let x = rect.left() + space::INSET + INDENT;
     let ink = if response.hovered() {
         p.text
     } else {
@@ -311,7 +277,7 @@ fn section_row(ui: &mut Ui, scan: &Scan, section: Section, actions: &mut Vec<Act
         ink,
     );
     let size = painter.text(
-        pos2(rect.right() - 14.0, y),
+        pos2(rect.right() - space::INSET, y),
         Align2::RIGHT_CENTER,
         format::bytes(scan.side().section_size(section)),
         theme::text::caption_strong(),
@@ -352,14 +318,16 @@ fn project_row(ui: &mut Ui, scan: &Scan, rank: usize, actions: &mut Vec<Action>)
     let (rect, response) = widgets::list_row(ui, ROW_HEIGHT, selected, &name);
     let painter = ui.painter();
     let y = rect.center().y;
-    let x = rect.left() + 14.0 + INDENT;
+    let x = rect.left() + space::INSET + INDENT;
 
     let chevron = Rect::from_center_size(pos2(x + 6.0, y), vec2(18.0, 18.0));
-    let chevron_hit = ui.interact(
-        chevron,
-        ui.scope_id().with(("open", project.id)),
-        Sense::click(),
-    );
+    let chevron_hit = ui
+        .interact(
+            chevron,
+            ui.scope_id().with(("open", project.id)),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
     icons::paint(
         painter,
         chevron.shrink(3.0),
@@ -388,7 +356,7 @@ fn project_row(ui: &mut Ui, scan: &Scan, rank: usize, actions: &mut Vec<Action>)
 
     // The size, the age color and how long untouched on the right.
     let size = painter.text(
-        pos2(rect.right() - 14.0, y),
+        pos2(rect.right() - space::INSET, y),
         Align2::RIGHT_CENTER,
         format::bytes(if all_kept { project.kept } else { project.size }),
         theme::text::small_strong(),
@@ -421,8 +389,11 @@ fn project_row(ui: &mut Ui, scan: &Scan, rank: usize, actions: &mut Vec<Action>)
     );
     painter.galley(pos2(text_left, y - name.size().y / 2.0), name, p.text);
 
+    flows::helper::ask_menu(&response, || scan.tree.path(project.id));
     if chevron_hit.clicked() {
         actions.push(Action::ToggleExpand(project.id));
+    } else if widgets::command_clicked(&response) && !all_kept {
+        actions.push(Action::ToggleCleanup(Selected::Project(project.id)));
     } else if response.double_clicked() {
         actions.push(Action::Open(Some(project.id)));
     } else if response.clicked() {
@@ -441,7 +412,7 @@ fn folder_row(ui: &mut Ui, scan: &Scan, index: usize, actions: &mut Vec<Action>)
     let (rect, response) = widgets::list_row(ui, ROW_HEIGHT, selected, &name);
     let painter = ui.painter();
     let y = rect.center().y;
-    let x = rect.left() + 14.0 + 2.0 * INDENT;
+    let x = rect.left() + space::INSET + 2.0 * INDENT;
     let tick = if scan.collected.contains(&finding.id) {
         Tick::On
     } else {
@@ -461,7 +432,7 @@ fn folder_row(ui: &mut Ui, scan: &Scan, index: usize, actions: &mut Vec<Action>)
         actions.push(Action::ToggleCleanup(Selected::Folder(finding.id)));
     }
     let size = painter.text(
-        pos2(rect.right() - 14.0, y),
+        pos2(rect.right() - space::INSET, y),
         Align2::RIGHT_CENTER,
         format::bytes(finding.size),
         theme::text::label(),
@@ -500,7 +471,10 @@ fn folder_row(ui: &mut Ui, scan: &Scan, index: usize, actions: &mut Vec<Action>)
         right - 10.0 - text_left,
     );
     painter.galley(pos2(text_left, y - name.size().y / 2.0), name, ink);
-    if response.clicked() {
+    flows::helper::ask_menu(&response, || scan.tree.path(finding.id));
+    if widgets::command_clicked(&response) && !finding.kept {
+        actions.push(Action::ToggleCleanup(Selected::Folder(finding.id)));
+    } else if response.clicked() {
         actions.push(Action::Select(Selected::Folder(finding.id)));
     }
 }

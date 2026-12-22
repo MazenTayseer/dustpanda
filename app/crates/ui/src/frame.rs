@@ -85,6 +85,7 @@ pub fn cleanup_bar(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
         .show_separator_line(false)
         .frame(Frame::new().fill(p.shell))
         .show(ui, |ui| {
+            crate::widgets::keep_toasts_above(ui.ctx(), ui.max_rect().top());
             theme::shell(ui);
             add(ui);
         });
@@ -141,9 +142,24 @@ impl Surface {
             Surface::Card => Margin {
                 left: PANEL_GAP,
                 right: PANEL_GAP,
-                top: 12,
+                top: PANEL_GAP,
                 bottom: PANEL_GAP,
             },
+        }
+    }
+
+    /// Around a banner above a screen's panels: level with their edges, and as far from
+    /// what is above and below as they are from each other.
+    pub fn banner_margin(self) -> Margin {
+        let (top, bottom) = match self {
+            Surface::Panels => (0, PANEL_GAP),
+            Surface::Card => (PANEL_GAP, 0),
+        };
+        Margin {
+            left: PANEL_GAP,
+            right: PANEL_GAP,
+            top,
+            bottom,
         }
     }
 
@@ -228,8 +244,8 @@ pub enum Tone {
     Quiet,
 }
 
-/// The box of a banner in `tone`: its fill, edge and inner margin, square and with no
-/// space around it. `banner` rounds it; a banner across the top of a window is left square.
+/// The box of a banner in `tone`: its fill, edge, corners and inner margin, with no space
+/// around it.
 pub fn banner_frame(p: &theme::Palette, tone: Tone) -> Frame {
     let (fill, edge) = match tone {
         Tone::Caution => (p.warning_bg, p.warning_border),
@@ -238,6 +254,7 @@ pub fn banner_frame(p: &theme::Palette, tone: Tone) -> Frame {
     Frame::new()
         .fill(fill)
         .stroke(egui::Stroke::new(1.0, edge))
+        .corner_radius(p.r_panel)
         .inner_margin(Margin::symmetric(16, 8))
 }
 
@@ -283,7 +300,6 @@ pub fn banner(
 ) -> Option<usize> {
     let p = theme::palette(ui.ctx());
     banner_frame(p, tone)
-        .corner_radius(p.r_panel)
         .outer_margin(margin)
         .show(ui, |ui| banner_content(ui, tone, text, buttons))
         .inner
@@ -334,4 +350,22 @@ pub fn main_header(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
         .inner_margin(Margin::symmetric(4, 0))
         .show(ui, add);
     ui.add_space(10.0);
+}
+
+/// The edge at `x` between two panes, which can be dragged to resize them: a strip around
+/// it with the resize cursor. Returns where the pointer drags it to. Call it after both
+/// sides of the edge that matter are laid out; what is drawn later stays clickable.
+pub fn resize_edge(ui: &mut Ui, id: &str, x: f32, y: egui::Rangef) -> Option<f32> {
+    let strip = egui::Rect::from_x_y_ranges(x - 5.0..=x + 3.0, y);
+    let response = ui
+        .interact(strip, ui.scope_id().with(id), egui::Sense::drag())
+        .on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal);
+    let pointer = response.interact_pointer_pos()?.x;
+    // Where on the strip it was grabbed, so the edge doesn't jump to the pointer.
+    let grabbed = response.id.with("grabbed");
+    if response.drag_started() {
+        ui.data_mut(|d| d.insert_temp(grabbed, x - pointer));
+    }
+    let offset = ui.data(|d| d.get_temp::<f32>(grabbed)).unwrap_or(0.0);
+    response.dragged().then_some(pointer + offset)
 }

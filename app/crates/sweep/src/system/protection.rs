@@ -109,6 +109,9 @@ pub fn check(path: &Path, home: Option<&Path>, mounts: &[PathBuf]) -> Protection
     if path.parent().is_none() || mounts.iter().any(|m| m == path) {
         return blocked("This is a whole disk.");
     }
+    if mounts.iter().any(|m| m.starts_with(path)) {
+        return blocked("Another disk is mounted inside it. Eject that disk first.");
+    }
     if let Some(home) = home {
         if path == home {
             return blocked("This is your home folder.");
@@ -182,10 +185,7 @@ impl Context {
             .or_else(|| std::env::var_os("USERPROFILE"))
             .map(PathBuf::from)
             .map(|h| std::fs::canonicalize(&h).unwrap_or(h));
-        let mounts = crate::system::volumes::list()
-            .into_iter()
-            .map(|v| PathBuf::from(v.mount_point))
-            .collect();
+        let mounts = crate::system::volumes::mount_points();
         Context { home, mounts }
     }
 }
@@ -280,6 +280,17 @@ mod tests {
         ] {
             assert_eq!(level(path), Protection::Allowed, "{path}");
         }
+    }
+
+    /// Deleting a folder would erase a disk mounted in it, which the scan never entered.
+    #[test]
+    fn a_folder_holding_a_mounted_disk_is_blocked() {
+        let mounts = [PathBuf::from("/x/project/mnt")];
+        let check = |p: &str| check(Path::new(p), None, &mounts);
+        assert!(matches!(check("/x/project"), Protection::Blocked(_)));
+        assert_eq!(check("/x/project/src"), Protection::Allowed);
+        assert_eq!(check("/x/proj"), Protection::Allowed);
+        assert_eq!(check("/x/project/mnt/old"), Protection::Allowed);
     }
 
     /// Every listed place stays blocked: a table, so dropping an entry fails a test.

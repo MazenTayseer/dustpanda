@@ -380,8 +380,13 @@ pub fn sunburst(
             );
         }
     }
-    if over_center && response.clicked() {
-        actions.push(Action::ZoomOut);
+    if over_center && view.zoom != Tree::ROOT {
+        let response = response
+            .clone()
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if response.clicked() && !widgets::command_clicked(&response) {
+            actions.push(Action::ZoomOut);
+        }
     }
 
     if let (Some(rows), Some(list)) = (&rows, list_rect) {
@@ -399,6 +404,11 @@ pub fn sunburst(
         );
         for (row, (_, hit)) in rows.iter().zip(&row_hits) {
             let Some(id) = row.id else { continue };
+            let hit = hit.clone().on_hover_cursor(egui::CursorIcon::PointingHand);
+            if widgets::command_clicked(&hit) {
+                actions.push(Action::ToggleCleanup(id));
+                continue;
+            }
             if hit.clicked() {
                 actions.push(Action::Select(id));
             }

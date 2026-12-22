@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use sweep::scan::{NodeId, Tree};
+use sweep::scan::NodeId;
 
 use crate::Picks;
 
@@ -47,7 +47,7 @@ impl Suggestion {
                 Some(Suggested {
                     id,
                     name: picks.marks.name(id).unwrap_or_else(|| picks.tree.name(id)),
-                    size: picks.marks.size(id).unwrap_or(picks.tree.node(id).size),
+                    size: size(picks, id),
                     reason: item["reason"]
                         .as_str()
                         .unwrap_or_default()
@@ -73,16 +73,25 @@ impl Suggestion {
     }
 
     /// Finds the items again after the scan changed; drops those that are gone.
-    pub fn relink(&mut self, tree: &Tree) {
-        self.items.retain_mut(|item| match tree.find(&item.path) {
-            Some(id) => {
-                item.id = id;
-                item.size = tree.node(id).size;
-                true
-            }
-            None => false,
-        });
+    pub fn relink(&mut self, picks: &Picks<'_>) {
+        self.items
+            .retain_mut(|item| match picks.tree.find(&item.path) {
+                Some(id) => {
+                    item.id = id;
+                    item.size = size(picks, id);
+                    true
+                }
+                None => false,
+            });
     }
+}
+
+/// An item's size as the app counts it (an app with everything it keeps).
+fn size(picks: &Picks<'_>, id: NodeId) -> u64 {
+    picks
+        .marks
+        .size(id)
+        .unwrap_or_else(|| picks.tree.node(id).size)
 }
 
 #[cfg(test)]
@@ -91,6 +100,7 @@ mod tests {
     use crate::{Collector, Marks};
     use egui::Color32;
     use serde_json::json;
+    use sweep::scan::Tree;
     use sweep::scan::scanner::ScannedEntry;
 
     struct NoMarks;
@@ -160,12 +170,41 @@ mod tests {
             PathBuf::from("/x"),
             ScannedEntry::dir("root", vec![ScannedEntry::file("movie.mov", 2000)]),
         );
-        card.relink(&fresh);
+        card.relink(&Picks {
+            tree: &fresh,
+            marks: &NoMarks,
+            collector: &collector,
+        });
         assert_eq!(card.items.len(), 1);
         assert_eq!(card.items[0].size, 2000);
         assert_eq!(
             card.items[0].id,
             fresh.find(Path::new("/x/movie.mov")).unwrap()
         );
+    }
+
+    /// An app counts with everything it keeps, also once the card finds it again.
+    #[test]
+    fn an_items_size_stays_as_the_app_counts_it() {
+        struct Apps;
+        impl Marks for Apps {
+            fn color(&self, _: NodeId) -> Option<Color32> {
+                None
+            }
+            fn size(&self, _: NodeId) -> Option<u64> {
+                Some(5000)
+            }
+        }
+        let tree = sample();
+        let collector = Collector::default();
+        let picks = Picks {
+            tree: &tree,
+            marks: &Apps,
+            collector: &collector,
+        };
+        let input = json!({"items": [{"path": "/x/movie.mov"}]});
+        let mut card = Suggestion::from_call(&input, &picks).unwrap();
+        card.relink(&picks);
+        assert_eq!(card.ticked(), (1, 5000));
     }
 }

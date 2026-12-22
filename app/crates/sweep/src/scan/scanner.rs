@@ -103,6 +103,14 @@ impl std::fmt::Display for ScanError {
     }
 }
 
+/// The space one file takes on disk and when it last changed (seconds since 1970), as
+/// a scan counts them.
+pub fn measure_file(path: &Path) -> io::Result<(u64, u64)> {
+    let meta = fs::metadata(path)?;
+    let info = platform::entry_info(&meta);
+    Ok((info.allocated, info.modified))
+}
+
 /// Scans `root` and everything inside it.
 ///
 /// Runs on several threads at once. Check `progress` from another thread to

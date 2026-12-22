@@ -7,6 +7,7 @@ use crate::ui::widgets;
 use crate::ui::widgets::icons::{self, Icon};
 use crate::ui::{Action, Scan, format, theme};
 use eframe::egui::{self, Align2, Color32, Key, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use kit::theme::space;
 use sweep::scan::{NodeId, NodeKind, Tree};
 
 const ROW_HEIGHT: f32 = 28.0;
@@ -18,7 +19,7 @@ pub fn list(ui: &mut Ui, scan: Scan, view: &mut View, actions: &mut Vec<Action>)
     // The panel's title.
     let (title, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
     ui.painter().text(
-        pos2(title.left() + 14.0, title.center().y + 2.0),
+        pos2(title.left() + space::INSET, title.center().y + 2.0),
         Align2::LEFT_CENTER,
         "Folders",
         theme::text::label(),
@@ -107,7 +108,7 @@ struct Columns {
 }
 
 fn columns(row: Rect) -> Columns {
-    let right = row.right() - 16.0;
+    let right = row.right() - space::INSET;
     let size = Rect::from_x_y_ranges(right - 72.0..=right, row.y_range());
     let name = Rect::from_x_y_ranges(row.left() + 16.0..=size.left() - 8.0, row.y_range());
     Columns { name, size }
@@ -127,26 +128,22 @@ fn node_row(
     } = scan;
     let p = theme::palette(ui.ctx());
     let node = tree.node(id);
-    let (outer, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
-    let rect = outer.shrink2(vec2(8.0, 0.0));
     let selected = view.selected == Some(id);
+    let (outer, response) = widgets::list_row(ui, ROW_HEIGHT, selected, &tree.name(id));
     let painter = ui.painter_at(outer);
-    if selected {
-        painter.rect_filled(rect, p.r_control.min(6), p.selection);
-    } else if response.hovered() {
-        painter.rect_filled(rect, p.r_control.min(6), p.hover);
-    }
 
     let cols = columns(outer);
-    let mut x = rect.left() + 2.0 + depth as f32 * 15.0;
-    let mid = rect.center().y;
+    // The chevron is drawn 3 inside its square.
+    let mut x = outer.left() + space::INSET - 3.0 + depth as f32 * 16.0;
+    let mid = outer.center().y;
     let is_dir = node.kind == NodeKind::Dir;
 
     // The disclosure triangle opens and closes the folder.
     let chevron = Rect::from_center_size(pos2(x + 8.0, mid), Vec2::splat(16.0));
     if is_dir && !node.children.is_empty() {
-        let toggle = ui.interact(chevron, ui.scope_id().with(("chevron", id)), Sense::click());
+        let toggle = ui
+            .interact(chevron, ui.scope_id().with(("chevron", id)), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
         let color = if toggle.hovered() {
             p.text
         } else {
@@ -269,12 +266,15 @@ fn node_row(
         p.text,
     );
 
-    if response.clicked() || response.secondary_clicked() {
+    let to_cleanup = widgets::command_clicked(&response) && id != Tree::ROOT;
+    if to_cleanup {
+        actions.push(Action::ToggleCleanup(id));
+    } else if response.clicked() || response.secondary_clicked() {
         view.selected = Some(id);
         view.list_has_focus = true;
     }
     // A folder opens in the map, as in Finder's column view.
-    if response.clicked() && is_dir {
+    if response.clicked() && is_dir && !to_cleanup {
         actions.push(Action::ShowInMap(id));
     }
     crate::ui::cleanup::context_menu(&response, scan, id, actions);

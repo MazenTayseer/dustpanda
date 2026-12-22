@@ -7,7 +7,8 @@ use crate::tools::{self, ToolItem};
 use eframe::egui::{self, Align, Layout, Margin, RectAlign, Ui};
 use flows::{Collector, Review};
 use kit::format;
-use kit::frame::{self, PANEL_GAP, Surface, Tone};
+use kit::frame::{self, Surface, Tone};
+use kit::theme::space;
 use kit::theme::{self, Palette, ThemeId};
 use kit::widgets::icons::Icon;
 use kit::widgets::{self, Nav};
@@ -444,8 +445,8 @@ pub struct Screen {
     review: Option<Review>,
     dialog: Option<Dialog>,
     /// A problem with an action (the scan's own problems are in the session).
-    error: Option<String>,
-    toast: Option<(String, Instant)>,
+    pub(super) error: Option<String>,
+    pub(super) toast: Option<(String, Instant)>,
     was_focused: bool,
     /// The time when this frame began, in seconds since 1970 (for "3 days ago").
     now: u64,
@@ -719,8 +720,8 @@ impl Screen {
         // The tools are asked once the folders are scanned, on the scan thread; what they
         // report is attached to the scan and kept here for the report.
         let items = Arc::new(Mutex::new(Vec::new()));
-        self.pending_tools = items.clone();
-        self.pending_for = self.session.scan_count() + 1;
+        let found_items = items.clone();
+        let scan = self.session.scan_count() + 1;
         let probe = self.probe.unwrap_or(tools::probe);
         let home = self.caches_home();
         let result = self
@@ -731,8 +732,13 @@ impl Screen {
                 *items.lock().unwrap_or_else(|e| e.into_inner()) = found;
                 entries
             });
-        if let Err(err) = result {
-            self.error = Some(err);
+        match result {
+            Ok(()) => {
+                self.pending_tools = found_items;
+                self.pending_for = scan;
+            }
+            // Refused, as while another scan runs: that one keeps what its tools report.
+            Err(message) => self.show_message(&message),
         }
     }
 
@@ -984,6 +990,7 @@ fn toolbar(
     places: &Places,
     recent: &[RecentScan],
     nav: bool,
+    helper: &mut dyn FnMut(&mut Ui),
     actions: &mut Vec<Action>,
 ) {
     ui.spacing_mut().item_spacing.x = 2.0;
@@ -1007,18 +1014,18 @@ fn toolbar(
         parts.push((scan.group_name(rank), false));
     }
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        ui.add_space(12.0);
+        ui.add_space(space::INSET - space::ICON_BUTTON_SLACK);
         ui.spacing_mut().item_spacing.x = 10.0;
         settings_button(ui, actions);
+        helper(ui);
         let (scan_button, more) =
             widgets::split_button(ui, "Scan Folder…", "Scan another place", !scan.scanning);
         if scan_button.clicked() {
             actions.push(Action::ChooseFolder);
         }
-        egui::Popup::menu(&more)
-            .align(RectAlign::BOTTOM_END)
-            .gap(6.0)
-            .show(|ui| places_menu::show(ui, places, recent, Some(root), actions));
+        widgets::menu::dropdown(&more, RectAlign::BOTTOM_END, 280.0, |ui| {
+            places_menu::show(ui, places, recent, Some(root), actions)
+        });
         if widgets::icon_button(
             ui,
             Icon::Rescan,
@@ -1047,8 +1054,8 @@ fn settings_button(ui: &mut Ui, actions: &mut Vec<Action>) {
 }
 
 /// A problem, across the top of the work area, with a way to dismiss it.
-fn error_strip(ui: &mut Ui, message: &str, actions: &mut Vec<Action>) {
-    let margin = Margin::same(PANEL_GAP);
+fn error_strip(ui: &mut Ui, surface: Surface, message: &str, actions: &mut Vec<Action>) {
+    let margin = surface.banner_margin();
     if frame::banner(ui, Tone::Caution, message, &["Dismiss"], margin).is_some() {
         actions.push(Action::DismissError);
     }
@@ -1140,7 +1147,7 @@ impl flows::Screen for Screen {
     /// The bar's contents, right of the window buttons: where you are, the tabs and the
     /// scan menu (just the path and Settings while a new scan runs).
     /// The top bar's contents; `surface` is the body's (a card has no back and forward).
-    fn toolbar(&mut self, ui: &mut Ui, surface: Surface) {
+    fn toolbar(&mut self, ui: &mut Ui, surface: Surface, helper: &mut dyn FnMut(&mut Ui)) {
         let nav = surface == Surface::Panels;
         let p = theme::palette(ui.ctx());
         let collected = self.collector.ids();
@@ -1148,7 +1155,15 @@ impl flows::Screen for Screen {
         let mut actions = Vec::new();
         let shown = shown!(self, p, &collected, home.as_deref());
         if let Some(scan) = &shown {
-            toolbar(ui, scan, &self.places, &self.recent, nav, &mut actions);
+            toolbar(
+                ui,
+                scan,
+                &self.places,
+                &self.recent,
+                nav,
+                helper,
+                &mut actions,
+            );
         } else {
             if let Some(status) = self.session.status().filter(|s| s.is_new_scan) {
                 if nav {
@@ -1160,7 +1175,7 @@ impl flows::Screen for Screen {
                 );
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.add_space(12.0);
+                ui.add_space(space::INSET - space::ICON_BUTTON_SLACK);
                 settings_button(ui, &mut actions);
             });
         }
@@ -1213,7 +1228,7 @@ impl flows::Screen for Screen {
         let mut actions = Vec::new();
         let shown = shown!(self, p, &collected, home.as_deref());
         if let Some(message) = self.error.as_deref().or(self.session.error()) {
-            error_strip(ui, message, &mut actions);
+            error_strip(ui, surface, message, &mut actions);
         }
         // The folder panel on the left: the projects, or places to scan.
         frame::side_panel(ui, surface, "dev-folders", 290.0, 480.0, |ui| {
@@ -1249,7 +1264,7 @@ impl flows::Screen for Screen {
                         results::nothing(ui, scan, &mut actions)
                     });
                 } else if p.map_on_panel {
-                    frame::pane(ui, surface, Margin::same(6), |ui| {
+                    frame::pane(ui, surface, Margin::same(space::CHART_INSET as i8), |ui| {
                         map::map(ui, scan, &mut actions)
                     });
                 } else {

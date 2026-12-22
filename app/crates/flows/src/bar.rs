@@ -3,8 +3,8 @@
 //! `kit::frame::cleanup_bar`.
 
 use crate::{Collector, Event, Marks, Picks};
-use egui::{self, Rect, RichText, Sense, Ui, Vec2, pos2, vec2};
-use kit::widgets::icons::{self, Icon};
+use egui::{self, RichText, Sense, Ui, vec2};
+use kit::theme::space;
 use kit::widgets::{self, Kind};
 use kit::{format, theme};
 use sweep::scan::{NodeId, Tree};
@@ -25,7 +25,7 @@ pub fn bar(
 ) {
     let p = theme::palette_in(ui);
     ui.horizontal_centered(|ui| {
-        ui.add_space(24.0);
+        ui.add_space(space::INSET);
         ui.label(RichText::new("Cleanup").font(theme::bold(16.0)));
         ui.add_space(14.0);
 
@@ -42,7 +42,7 @@ pub fn bar(
         }
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_space(16.0);
+            ui.add_space(space::INSET);
             let label = marks.remove_labels(items).map(|(bar, _)| bar);
             let review = widgets::button_sized(
                 ui,
@@ -103,7 +103,7 @@ pub fn basket(
         .collect();
     let mut review = false;
     ui.horizontal_centered(|ui| {
-        ui.add_space(24.0);
+        ui.add_space(space::INSET);
         ui.label(RichText::new("Cleanup").font(theme::bold(16.0)));
         ui.add_space(14.0);
 
@@ -144,7 +144,7 @@ pub fn basket(
         }
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_space(16.0);
+            ui.add_space(space::INSET);
             let per_part: Vec<(&dyn Marks, Vec<NodeId>)> = picks
                 .iter()
                 .flatten()
@@ -202,47 +202,15 @@ fn chips(
 fn chip(ui: &mut Ui, tree: &Tree, marks: &dyn Marks, id: NodeId, events: &mut Vec<Event>) {
     let p = theme::palette_in(ui);
     let fill = marks.color(id).unwrap_or(p.shell_raised);
-    let ink = p.ink_on(fill);
-    let name = widgets::text_line(
-        ui.painter(),
-        crate::name_of(marks, tree, id),
-        theme::text::small_strong(),
-        ink,
-        170.0,
-    );
-    let size = ui.painter().layout_no_wrap(
-        format::bytes(crate::size_of(marks, tree, id)),
-        theme::text::small(),
-        ink,
-    );
-    let width = 10.0 + name.size().x + 8.0 + size.size().x + 4.0 + 18.0 + 4.0;
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
-    let painter = ui.painter();
-    painter.rect_filled(rect, p.r_control.min(6), fill);
-    if response.hovered() {
-        painter.rect_filled(rect, p.r_control.min(6), ink.gamma_multiply(0.08));
-    }
-    let mut x = rect.left() + 10.0;
-    let name_width = name.size().x;
-    painter.galley(pos2(x, rect.center().y - name.size().y / 2.0), name, ink);
-    x += name_width + 8.0;
-    let size_width = size.size().x;
-    painter.galley(pos2(x, rect.center().y - size.size().y / 2.0), size, ink);
-    x += size_width + 4.0;
-
-    let close = Rect::from_min_size(pos2(x, rect.center().y - 9.0), Vec2::splat(18.0));
-    let remove = ui.interact(close, ui.scope_id().with(("remove", id)), Sense::click());
-    if remove.hovered() {
-        ui.painter().rect_filled(close, 3, ink.gamma_multiply(0.16));
-    }
-    icons::paint(ui.painter(), close.shrink(5.0), Icon::Close, ink);
-    let label = format!("Remove {} from Cleanup", crate::name_of(marks, tree, id));
-    remove.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
-    let select = format!("Select {}", crate::name_of(marks, tree, id));
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &select));
-    if remove.on_hover_text(label).clicked() {
-        events.push(Event::RemoveFromCleanup(id));
-    } else if response.on_hover_text(select).clicked() {
-        events.push(Event::Select(id));
+    let name = crate::name_of(marks, tree, id);
+    let size = format::bytes(crate::size_of(marks, tree, id));
+    let words = widgets::ChipWords {
+        select: &format!("Select {name}"),
+        remove: &format!("Remove {name} from Cleanup"),
+    };
+    match widgets::color_chip(ui, id, fill, &name, &size, &words) {
+        Some(widgets::ChipClick::Remove) => events.push(Event::RemoveFromCleanup(id)),
+        Some(widgets::ChipClick::Select) => events.push(Event::Select(id)),
+        None => {}
     }
 }

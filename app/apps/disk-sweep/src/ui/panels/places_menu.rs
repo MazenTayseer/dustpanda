@@ -7,8 +7,6 @@ use crate::ui::{Action, Places, RecentScan, file_name, format};
 use eframe::egui::Ui;
 use std::path::Path;
 
-const WIDTH: f32 = 280.0;
-
 pub fn show(
     ui: &mut Ui,
     places: &Places,
@@ -16,8 +14,6 @@ pub fn show(
     current: Option<&Path>,
     actions: &mut Vec<Action>,
 ) {
-    ui.set_width(WIDTH);
-    ui.spacing_mut().item_spacing.y = 0.0;
     let mut pick = |ui: &mut Ui, path: &Path| {
         actions.push(Action::Scan(path.to_path_buf()));
         ui.close();
@@ -27,7 +23,10 @@ pub fn show(
     for volume in &places.volumes {
         let free = format!("{} free", format::bytes(volume.available_bytes));
         let path = Path::new(&volume.mount_point);
-        if menu::row(ui, Icon::Disk, &volume.name, &free, current == Some(path))
+        if menu::Item::new(Icon::Disk, &volume.name)
+            .value(&free)
+            .current(current == Some(path))
+            .show(ui)
             .on_hover_text(format!("Scan {}", volume.mount_point))
             .clicked()
         {
@@ -35,7 +34,9 @@ pub fn show(
         }
     }
     if let Some(home) = &places.home
-        && menu::row(ui, Icon::Home, "Home", "", current == Some(home.as_path()))
+        && menu::Item::new(Icon::Home, "Home")
+            .current(current == Some(home.as_path()))
+            .show(ui)
             .on_hover_text(format!("Scan {}", home.display()))
             .clicked()
     {
@@ -43,30 +44,26 @@ pub fn show(
     }
 
     if !recent.is_empty() {
-        ui.add_space(6.0);
-        ui.separator();
-        ui.add_space(2.0);
+        menu::separator(ui);
         menu::heading(ui, "Recent");
         for scan in recent {
             let size = format::bytes(scan.total_size);
             let name = file_name(&scan.path);
-            if menu::row(
-                ui,
-                Icon::Folder,
-                &name,
-                &size,
-                current == Some(scan.path.as_path()),
-            )
-            .on_hover_text(format!("Scan {} again", scan.path.display()))
-            .clicked()
+            if menu::Item::new(Icon::Folder, &name)
+                .value(&size)
+                .current(current == Some(scan.path.as_path()))
+                .show(ui)
+                .on_hover_text(format!("Scan {} again", scan.path.display()))
+                .clicked()
             {
                 pick(ui, &scan.path);
             }
         }
-        ui.add_space(6.0);
-        ui.separator();
-        ui.add_space(2.0);
-        if menu::row(ui, Icon::Close, "Clear Recent", "", false).clicked() {
+        menu::separator(ui);
+        if menu::Item::new(Icon::Close, "Clear Recent")
+            .show(ui)
+            .clicked()
+        {
             actions.push(Action::ClearRecent);
             ui.close();
         }

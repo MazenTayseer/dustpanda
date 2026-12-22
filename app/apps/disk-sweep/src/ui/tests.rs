@@ -497,7 +497,7 @@ fn the_ai_helper_says_how_to_get_claude_code_when_it_is_missing() {
     harness.get_by_label("AI Helper").click();
     harness.run_steps(2);
     harness.get_by_label("Turn On AI Helper").click();
-    wait_for(&mut harness, "works with Claude Code or Codex");
+    wait_for(&mut harness, "runs on Claude Code");
     harness.get_by_label("Check Again");
     harness.get_by_label("Get Claude Code");
     screenshot(&mut harness, "helper-missing");
@@ -563,6 +563,8 @@ fn open_chat(harness: &mut Harness<'_, App>) {
     harness.run_steps(2);
     harness.get_by_label("Turn On AI Helper").click();
     wait_for(harness, "what's safe to clear");
+    // The question box's panel takes a frame to settle.
+    harness.run_steps(2);
 }
 
 /// Steps until the answer being written is finished.
@@ -585,7 +587,7 @@ fn the_ai_helper_streams_an_answer_and_starts_over() {
         Some(&answering("Movies takes the most space.")),
     );
     open_chat(&mut harness);
-    harness.get_by_label("Claude Code");
+    harness.get_by_label("Model: Default, effort: Medium");
     harness.state_mut().helper.ask("What takes the most space?");
     wait_for_answer(&mut harness);
     harness.get_by_label("What takes the most space?");
@@ -598,7 +600,7 @@ fn the_ai_helper_streams_an_answer_and_starts_over() {
     );
     screenshot(&mut harness, "helper-chat");
 
-    harness.get_by_label("New chat").click();
+    harness.get_by_label("New Chat").click();
     harness.run_steps(2);
     assert!(
         harness
@@ -606,6 +608,139 @@ fn the_ai_helper_streams_an_answer_and_starts_over() {
             .is_none()
     );
     harness.get_by_label_contains("what's safe to clear");
+    assert!(
+        harness.query_by_label("New Chat").is_none(),
+        "no chat to leave"
+    );
+}
+
+/// A fake `claude` that answers "pointed-at" when the question names `path` and the
+/// snapshot lists it among what was pointed at, "not-pointed-at" otherwise.
+fn checking_reference(path: &std::path::Path) -> String {
+    let path = path.display();
+    format!(
+        r#"case "$1" in auth) echo '{{"loggedIn": true}}'; exit 0;; esac
+config=""
+while [ $# -gt 0 ]; do
+  case "$1" in --mcp-config) config="$2";; esac
+  shift
+done
+snapshot="$(dirname "$config")/snapshot.json"
+while read line; do
+answer="not-pointed-at"
+echo "$line" | grep -q "{path}" && sed 's/.*"referenced"//' "$snapshot" | grep -q "{path}" && answer="pointed-at"
+echo "{{\"type\":\"assistant\",\"message\":{{\"content\":[{{\"type\":\"text\",\"text\":\"$answer\"}}]}}}}"
+echo '{{"type":"result","subtype":"success","is_error":false,"result":""}}'
+done"#
+    )
+}
+
+fn scan_root(harness: &Harness<'_, App>) -> std::path::PathBuf {
+    harness
+        .state()
+        .screen
+        .session
+        .tree()
+        .map(|tree| tree.root_path.clone())
+        .unwrap()
+}
+
+#[test]
+fn right_clicking_an_item_asks_the_ai_helper_about_it() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let downloads = scan_root(&harness).join("Downloads");
+    let _claude = with_helper(&mut harness, Some(&checking_reference(&downloads)));
+    open_chat(&mut harness);
+    harness.get_by_label("AI Helper").click();
+    harness.run_steps(2);
+    assert!(!harness.state().helper.is_open());
+
+    harness
+        .get_all_by_label("Downloads")
+        .next()
+        .unwrap()
+        .click_secondary();
+    harness.run_steps(2);
+    screenshot(&mut harness, "context-menu");
+    harness.get_by_label("Ask AI Helper About This").click();
+    harness.run_steps(3);
+    assert!(harness.state().helper.is_open());
+    harness.get_by_label("Remove Downloads from your question");
+    screenshot(&mut harness, "helper-reference");
+
+    // A reference alone can be sent.
+    harness.get_by_label("Send").click();
+    wait_for_answer(&mut harness);
+    harness.get_by_label("pointed-at");
+    screenshot(&mut harness, "helper-reference-sent");
+    assert!(
+        harness
+            .query_by_label("Remove Downloads from your question")
+            .is_none(),
+        "the chip went with the question"
+    );
+}
+
+#[test]
+fn the_ai_helper_finds_items_of_the_scan_to_point_at() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let _claude = with_helper(&mut harness, Some(&answering("Fine.")));
+    open_chat(&mut harness);
+    harness.get_by_label("Add a file or folder").click();
+    harness.run_steps(2);
+    harness.get_by_label("Choose a Folder…");
+    harness.get_by_label("Choose a File…");
+    harness.get_by_label("Search this scan").type_text("SETUP");
+    // The search waits for typing to pause.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while harness
+        .query_by_role_and_label(egui::accesskit::Role::MenuItem, "setup.dmg")
+        .is_none()
+    {
+        harness.step();
+        assert!(Instant::now() < deadline, "the search never found it");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // The picker grows to fit what it found.
+    harness.run_steps(2);
+    screenshot(&mut harness, "helper-picker");
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::MenuItem, "setup.dmg")
+        .click();
+    harness.run_steps(3);
+    harness
+        .get_by_label("Remove setup.dmg from your question")
+        .click();
+    harness.run_steps(2);
+    assert!(
+        harness
+            .query_by_label("Remove setup.dmg from your question")
+            .is_none()
+    );
+}
+
+#[test]
+fn the_ai_helper_measures_what_is_pointed_at_outside_the_scan() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let outside = temp_dir();
+    std::fs::create_dir(outside.path().join("Archive")).unwrap();
+    std::fs::write(outside.path().join("Archive/old.zip"), vec![1u8; 300_000]).unwrap();
+    let archive = outside.path().join("Archive").canonicalize().unwrap();
+    let _claude = with_helper(&mut harness, Some(&checking_reference(&archive)));
+    open_chat(&mut harness);
+    harness.state_mut().helper.point_at(archive.clone());
+    wait_for(&mut harness, "Remove Archive from your question");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while harness.state().helper.is_measuring() {
+        harness.step();
+        assert!(Instant::now() < deadline, "never measured");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run_steps(2);
+    harness.get_by_label_contains("Not in this scan");
+    harness.state_mut().helper.ask("What is this?");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("pointed-at");
 }
 
 #[test]
@@ -694,4 +829,388 @@ fn the_ai_helpers_suggestions_are_outlined_and_go_to_cleanup_when_added() {
     harness.get_by_label("Added to Cleanup");
     assert_eq!(harness.state().screen.collector.items(), [movies_id]);
     assert!(harness.state().screen.suggested.is_empty());
+}
+
+/// ⌘ and a click puts an item in Cleanup, and the same again takes it out, without
+/// selecting it or opening it in the map.
+#[test]
+fn command_click_puts_an_item_in_cleanup_and_takes_it_out() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let movies = id_of(&harness, "Movies");
+    let zoom = harness.state().screen.view.zoom;
+    for expected in [vec![movies], vec![]] {
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::ListItem, "Movies")
+            .click_modifiers(egui::Modifiers::COMMAND);
+        harness.run_steps(3);
+        assert_eq!(harness.state().screen.collector.items(), expected);
+    }
+    assert_eq!(harness.state().screen.view.selected, None);
+    assert_eq!(harness.state().screen.view.zoom, zoom);
+
+    // The scanned folder itself never goes to Cleanup.
+    let root = harness
+        .state()
+        .screen
+        .session
+        .tree()
+        .map(|tree| tree.name(sweep::scan::Tree::ROOT).to_string())
+        .unwrap();
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::ListItem, &root)
+        .click_modifiers(egui::Modifiers::COMMAND);
+    harness.run_steps(3);
+    assert!(harness.state().screen.collector.items().is_empty());
+}
+
+/// The same on the map: the item under the pointer.
+#[test]
+fn command_click_on_the_map_puts_the_tile_in_cleanup() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    harness.get_by_label("Map").click();
+    harness.run_steps(3);
+    let at = egui::pos2(620.0, 420.0);
+    for expected in [1, 0] {
+        harness.hover_at(at);
+        harness.run_steps(2);
+        for pressed in [true, false] {
+            harness.event_modifiers(
+                egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::COMMAND,
+                },
+                egui::Modifiers::COMMAND,
+            );
+            harness.step();
+        }
+        harness.run_steps(3);
+        assert_eq!(harness.state().screen.collector.items().len(), expected);
+    }
+}
+
+/// A fake `claude` that names the model it was started with or last changed to in every
+/// answer, and refuses Fable.
+const CHANGING_MODEL: &str = r#"case "$1" in auth) echo '{"loggedIn": true}'; exit 0;; esac
+model=claude-opus-5-6
+while [ $# -gt 0 ]; do
+  case "$1" in --model) model="claude-$2-5-6";; esac
+  shift
+done
+while read line; do
+  case "$line" in
+    *fable*set_model*)
+      echo '{"type":"control_response","response":{"subtype":"error","error":"not in your plan"}}';;
+    *set_model*)
+      model=$(echo "$line" | sed 's/.*"model":"\([a-z]*\)".*/claude-\1-5-6/')
+      echo '{"type":"control_response","response":{"subtype":"success"}}';;
+    *)
+      echo "{\"type\":\"system\",\"subtype\":\"init\",\"model\":\"$model\"}"
+      echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"from $model\"}]}}"
+      echo '{"type":"result","subtype":"success","is_error":false,"result":""}';;
+  esac
+done"#;
+
+fn choose_model(harness: &mut Harness<'_, App>, name: &str) {
+    harness.get_by_label_contains("Model: ").click();
+    harness.run_steps(3);
+    if name == "Sonnet" {
+        screenshot(harness, "helper-models");
+    }
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::MenuItemRadio, name)
+        .click();
+    harness.run_steps(3);
+}
+
+#[test]
+fn the_ai_helper_shows_its_model_and_changes_it_in_the_same_chat() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let _claude = with_helper(&mut harness, Some(CHANGING_MODEL));
+    open_chat(&mut harness);
+    harness.state_mut().helper.ask("One");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("from claude-opus-5-6");
+    harness.get_by_label("Model: Opus 5.6, effort: Medium");
+
+    choose_model(&mut harness, "Sonnet");
+    harness.get_by_label("Model: Sonnet, effort: Medium");
+    harness.state_mut().helper.ask("Two");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("from claude-sonnet-5-6");
+    harness.get_by_label("Model: Sonnet 5.6, effort: Medium");
+    harness.get_by_label("from claude-opus-5-6");
+
+    // One it can't use: it says so, and goes back to the one before.
+    choose_model(&mut harness, "Fable");
+    harness.state_mut().helper.ask("Three");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("Claude Code can't use Fable: not in your plan");
+    harness.get_by_label("Model: Sonnet 5.6, effort: Medium");
+    assert_eq!(
+        harness.state().helper.settings().model,
+        flows::helper::Model::Sonnet
+    );
+
+    // A new chat starts with the model chosen.
+    harness.get_by_label("New Chat").click();
+    harness.run_steps(2);
+    harness.state_mut().helper.ask("Four");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("from claude-sonnet-5-6");
+
+    // Refused with the first question of a chat: back to the default, which answers.
+    harness.get_by_label("New Chat").click();
+    harness.run_steps(2);
+    choose_model(&mut harness, "Fable");
+    harness.state_mut().helper.ask("Five");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("Claude Code can't use Fable: not in your plan");
+    harness.get_by_label("from claude-opus-5-6");
+    assert_eq!(
+        harness.state().helper.settings().model,
+        flows::helper::Model::Default
+    );
+}
+
+/// A fake `claude` that says the effort it was started with or last changed to in every
+/// answer, and refuses the highest.
+const CHANGING_EFFORT: &str = r#"case "$1" in auth) echo '{"loggedIn": true}'; exit 0;; esac
+effort=none
+while [ $# -gt 0 ]; do
+  case "$1" in --effort) effort="$2";; esac
+  shift
+done
+while read line; do
+  case "$line" in
+    *'"max"'*)
+      echo '{"type":"control_response","response":{"subtype":"error","request_id":"effort","error":"not in your plan"}}';;
+    *effortLevel*)
+      effort=$(echo "$line" | sed 's/.*"effortLevel":"\([a-z]*\)".*/\1/')
+      echo '{"type":"control_response","response":{"subtype":"success","request_id":"effort"}}';;
+    *)
+      echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"effort $effort\"}]}}"
+      echo '{"type":"result","subtype":"success","is_error":false,"result":""}';;
+  esac
+done"#;
+
+fn choose_effort(harness: &mut Harness<'_, App>, name: &str) {
+    harness.get_by_label_contains("Model: ").click();
+    harness.run_steps(3);
+    harness.get_by_label("Effort").click();
+    harness.run_steps(3);
+    if name == "Extra high" {
+        screenshot(harness, "helper-effort");
+    }
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::MenuItemRadio, name)
+        .click();
+    harness.run_steps(3);
+}
+
+#[test]
+fn the_ai_helpers_effort_changes_in_the_same_chat() {
+    let (_folder, mut harness) = scanned(Theme::Dark);
+    let _claude = with_helper(&mut harness, Some(CHANGING_EFFORT));
+    open_chat(&mut harness);
+    harness.state_mut().helper.ask("One");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("effort medium");
+
+    choose_effort(&mut harness, "Extra high");
+    harness.get_by_label("Model: Default, effort: Extra high");
+    harness.state_mut().helper.ask("Two");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("effort xhigh");
+    harness.get_by_label("effort medium");
+
+    // One it can't use: it says so, and goes back to the one before.
+    choose_effort(&mut harness, "Max");
+    harness.state_mut().helper.ask("Three");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("Claude Code can't use max effort: not in your plan");
+    harness.get_by_label("Model: Default, effort: Extra high");
+
+    // A new chat starts with the effort chosen.
+    harness.get_by_label("New Chat").click();
+    harness.run_steps(2);
+    harness.state_mut().helper.ask("Four");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("effort xhigh");
+}
+
+/// What it looked at is one line, and a click on it shows each step.
+#[test]
+fn the_ai_helper_folds_what_it_looked_at_into_one_line() {
+    let (_folder, mut harness) = scanned(Theme::Dark);
+    let script = r#"case "$1" in auth) echo '{"loggedIn": true}'; exit 0;; esac
+look() { echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"mcp__tidybara__$1\",\"input\":$2}]}}"; }
+while read line; do
+look overview '{}'
+look biggest '{}'
+look biggest '{"under":"/x/Movies"}'
+look item '{"path":"/x/target"}'
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"Movies is the biggest."}]}}'
+look item '{"path":"/x/notes.txt"}'
+echo '{"type":"assistant","message":{"content":[{"type":"text","text":"The notes are small."}]}}'
+echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
+done"#;
+    let _claude = with_helper(&mut harness, Some(script));
+    open_chat(&mut harness);
+    harness
+        .state_mut()
+        .helper
+        .ask("Can you tell me the best files to remove from this folder?");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("Looked at 4 things");
+    assert!(harness.query_by_label("Looked at target").is_none());
+    // One step alone has nothing to fold.
+    harness.get_by_label("Looked at notes.txt");
+    screenshot(&mut harness, "helper-steps");
+
+    harness.get_by_label("Looked at 4 things").click();
+    harness.run_steps(2);
+    for step in [
+        "Looked at the scan",
+        "Looked at the biggest items",
+        "Looked at the biggest items in Movies",
+        "Looked at target",
+    ] {
+        harness.get_by_label(step);
+    }
+    screenshot(&mut harness, "helper-steps-open");
+
+    harness.get_by_label("Looked at 4 things").click();
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Looked at target").is_none());
+}
+
+/// What the review would refuse to remove doesn't get into Cleanup in the first place.
+/// Scans /bin, which is small, and only reads it.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_protected_item_is_refused_with_its_reason() {
+    let mut harness = harness(Theme::Light);
+    act(&mut harness, Action::Scan("/bin".into()));
+    finish_scan(&mut harness);
+    let ls = id_of(&harness, "ls");
+    for action in [Action::ToggleCleanup(ls), Action::AddToCleanup(vec![ls])] {
+        act(&mut harness, action);
+        assert!(harness.state().screen.collector.items().is_empty());
+        harness.get_by_label("ls can't go to Cleanup. This is part of the operating system.");
+    }
+}
+
+#[test]
+fn the_ai_helper_is_resized_by_its_edge_and_stays_that_wide() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let _claude = with_helper(&mut harness, Some(&answering("Hello.")));
+    open_chat(&mut harness);
+    let gap = f32::from(kit::frame::PANEL_GAP);
+    let edge = |width: f32| egui::pos2(1200.0 - gap - width, 300.0);
+    let drag = |harness: &mut Harness<'_, App>, from: egui::Pos2, to: egui::Pos2| {
+        harness.hover_at(from);
+        harness.run_steps(2);
+        assert_eq!(
+            harness.output().platform_output.cursor_icon,
+            egui::CursorIcon::ResizeHorizontal
+        );
+        harness.drag_at(from);
+        harness.run_steps(2);
+        harness.hover_at(to);
+        harness.run_steps(2);
+        harness.drop_at(to);
+        harness.run_steps(3);
+    };
+    // Grabbed a little off the line: it doesn't jump to the pointer.
+    drag(&mut harness, edge(363.0), edge(483.0));
+    let width = harness.state().helper.settings().width;
+    assert_eq!(width, 480.0);
+    screenshot(&mut harness, "helper-wide");
+    // It stops where its header would no longer fit.
+    drag(&mut harness, edge(width), edge(100.0));
+    assert_eq!(harness.state().helper.settings().width, 320.0);
+    screenshot(&mut harness, "helper-narrow");
+}
+
+/// Toasts float 24 from the window's edge and the Cleanup bar, and beside the AI helper
+/// rather than over it.
+#[test]
+fn toasts_keep_their_distance_and_stay_off_the_ai_helper() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let _claude = with_helper(&mut harness, Some(&answering("Hello.")));
+    let movies = id_of(&harness, "Movies");
+    act(&mut harness, Action::CopyPath(movies));
+    // The words are 16 inside the toast.
+    let words = harness.get_by_label("Path copied").rect();
+    assert!(
+        (words.right() - (1200.0 - 24.0 - 16.0)).abs() <= 1.0,
+        "{words}"
+    );
+    let bar = 780.0 - kit::frame::CLEANUP_BAR_HEIGHT;
+    assert!(
+        (words.bottom() - (bar - 24.0 - 9.0)).abs() <= 1.0,
+        "{words}"
+    );
+    open_chat(&mut harness);
+    act(&mut harness, Action::CopyPath(movies));
+    let words = harness.get_by_label("Path copied").rect();
+    let helper = 1200.0 - f32::from(kit::frame::PANEL_GAP) - 360.0;
+    assert!(
+        (words.right() - (helper - 24.0 - 16.0)).abs() <= 1.0,
+        "{words}"
+    );
+    screenshot(&mut harness, "helper-toast");
+}
+
+/// Asking for a scan while one runs says so at the bottom right: with no Cleanup bar on
+/// screen, 24 from the window's own edge.
+#[test]
+fn toasts_sit_at_the_window_s_bottom_when_there_is_no_cleanup_bar() {
+    let folder = sample_folder();
+    let mut harness = harness(Theme::Light);
+    harness.run_steps(2);
+    let screen = &mut harness.state_mut().screen;
+    screen.start_scan(folder.path().to_path_buf());
+    screen.start_scan(folder.path().to_path_buf());
+    let toast = screen.toast.take();
+    let (message, _) = toast
+        .clone()
+        .expect("a second scan is refused with a toast");
+    // Shown on the welcome screen, which has no bar either and does not end by itself.
+    screen.session.cancel();
+    while harness.state().screen.session.is_scanning() {
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!harness.state().screen.has_results());
+    harness.state_mut().screen.toast = toast;
+    harness.run_steps(3);
+    let words = harness.get_by_label(&message).rect();
+    assert!(
+        (words.right() - (1200.0 - 24.0 - 16.0)).abs() <= 1.0,
+        "{words}"
+    );
+    assert!(
+        (words.bottom() - (780.0 - 24.0 - 9.0)).abs() <= 1.0,
+        "{words}"
+    );
+    screenshot(&mut harness, "toast-no-bar");
+}
+
+/// A longer message in place of a shorter one is in its place from its first frame, not
+/// where the shorter one's width would put it.
+#[test]
+fn a_toast_whose_words_change_stays_in_the_corner() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let movies = id_of(&harness, "Movies");
+    act(&mut harness, Action::CopyPath(movies));
+    harness.state_mut().screen.toast = Some(("A scan is already running.".into(), Instant::now()));
+    harness.step();
+    let words = harness.get_by_label("A scan is already running.").rect();
+    assert!(
+        (words.right() - (1200.0 - 24.0 - 16.0)).abs() <= 1.0,
+        "{words}"
+    );
 }

@@ -15,8 +15,6 @@ pub fn show(
     current: Option<&Path>,
     actions: &mut Vec<Action>,
 ) {
-    ui.set_width(280.0);
-    ui.spacing_mut().item_spacing.y = 0.0;
     let mut pick = |ui: &mut Ui, path: &Path| {
         actions.push(Action::Scan(path.to_path_buf()));
         ui.close();
@@ -29,7 +27,9 @@ pub fn show(
     ];
     for (icon, name, path) in fixed {
         if let Some(path) = path
-            && menu::row(ui, icon, name, "", current == Some(path.as_path()))
+            && menu::Item::new(icon, name)
+                .current(current == Some(path.as_path()))
+                .show(ui)
                 .on_hover_text(format!("Scan {}", path.display()))
                 .clicked()
         {
@@ -39,30 +39,26 @@ pub fn show(
     if recent.is_empty() {
         return;
     }
-    ui.add_space(6.0);
-    ui.separator();
-    ui.add_space(2.0);
+    menu::separator(ui);
     menu::heading(ui, "Recent");
     for scan in recent {
         let junk = format::bytes(scan.junk);
         let current = current == Some(scan.path.as_path());
-        if menu::row(
-            ui,
-            Icon::Folder,
-            &super::file_name(&scan.path),
-            &junk,
-            current,
-        )
-        .on_hover_text(format!("Scan {} again", scan.path.display()))
-        .clicked()
+        if menu::Item::new(Icon::Folder, &super::file_name(&scan.path))
+            .value(&junk)
+            .current(current)
+            .show(ui)
+            .on_hover_text(format!("Scan {} again", scan.path.display()))
+            .clicked()
         {
             pick(ui, &scan.path);
         }
     }
-    ui.add_space(6.0);
-    ui.separator();
-    ui.add_space(2.0);
-    if menu::row(ui, Icon::Close, "Clear Recent", "", false).clicked() {
+    menu::separator(ui);
+    if menu::Item::new(Icon::Close, "Clear Recent")
+        .show(ui)
+        .clicked()
+    {
         actions.push(Action::ClearRecent);
         ui.close();
     }

@@ -231,7 +231,9 @@ pub fn map(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
                 ui.label(egui::RichText::new("Double-click to open").color(p.text_muted));
             }
         });
-    if response.double_clicked() {
+    if widgets::command_clicked(&response) && !item.kept {
+        actions.push(Action::ToggleCleanup(item.target));
+    } else if response.double_clicked() {
         if let Selected::Project(id) = item.target {
             actions.push(Action::Open(Some(id)));
         }

@@ -1,7 +1,10 @@
 //! The right-click menu for an item, in the list or the map.
 
-use crate::ui::{Action, REVEAL_LABEL, Scan, theme};
-use eframe::egui::{self, RichText, Ui};
+use crate::ui::widgets::COMMAND_CLICK;
+use crate::ui::widgets::icons::Icon;
+use crate::ui::widgets::menu::{self, Item};
+use crate::ui::{Action, REVEAL_LABEL, Scan};
+use eframe::egui::{self, Ui};
 use sweep::scan::{NodeId, NodeKind, Tree};
 
 /// The right-click menu for an item, in the list or the map.
@@ -12,56 +15,57 @@ pub fn context_menu(response: &egui::Response, scan: Scan, id: NodeId, actions: 
         scanning,
         ..
     } = scan;
-    response.context_menu(|ui| {
-        let p = theme::palette(ui.ctx());
-        ui.set_min_width(210.0);
+    menu::context(response, |ui| {
         let node = tree.node(id);
         let is_dir = node.kind == NodeKind::Dir;
         let is_root = id == Tree::ROOT;
-        let mut item = |ui: &mut Ui, label: &str, enabled: bool, danger: bool, action: Action| {
-            let text = if danger && enabled {
-                RichText::new(label).color(p.danger)
-            } else {
-                RichText::new(label)
-            };
-            if ui
-                .add_enabled(enabled, egui::Button::new(text).frame(false))
-                .clicked()
-            {
+        let mut item = |ui: &mut Ui, item: Item, action: Action| {
+            if item.show(ui).clicked() {
                 actions.push(action);
                 ui.close();
             }
         };
-        item(ui, REVEAL_LABEL, true, false, Action::Reveal(id));
-        item(ui, "Copy Path", true, false, Action::CopyPath(id));
-        ui.separator();
-        item(ui, "Show in Map", is_dir, false, Action::ShowInMap(id));
         item(
             ui,
-            "Rescan This Folder",
-            is_dir && !scanning && !node.flags.other_volume,
-            false,
+            Item::new(Icon::Reveal, REVEAL_LABEL),
+            Action::Reveal(id),
+        );
+        item(ui, Item::new(Icon::Copy, "Copy Path"), Action::CopyPath(id));
+        flows::helper::ask_menu_item(ui, || tree.path(id));
+        menu::separator(ui);
+        item(
+            ui,
+            Item::new(Icon::Map, "Show in Map").enabled(is_dir),
+            Action::ShowInMap(id),
+        );
+        item(
+            ui,
+            Item::new(Icon::Rescan, "Rescan This Folder")
+                .enabled(is_dir && !scanning && !node.flags.other_volume),
             Action::Rescan(id),
         );
-        ui.separator();
-        let label = if collected.contains(&id) {
-            "Remove from Cleanup"
+        menu::separator(ui);
+        let toggle = if collected.contains(&id) {
+            Item::new(Icon::Dash, "Remove from Cleanup")
         } else {
-            "Add to Cleanup"
+            Item::new(Icon::Plus, "Add to Cleanup")
         };
-        item(ui, label, !is_root, false, Action::ToggleCleanup(id));
         item(
             ui,
-            "Move to Trash…",
-            !is_root && !scanning,
-            false,
+            toggle.value(COMMAND_CLICK).enabled(!is_root),
+            Action::ToggleCleanup(id),
+        );
+        let removable = !is_root && !scanning;
+        item(
+            ui,
+            Item::new(Icon::Trash, "Move to Trash…").enabled(removable),
             Action::AskToRemove(vec![id]),
         );
         item(
             ui,
-            "Delete Permanently…",
-            !is_root && !scanning,
-            true,
+            Item::new(Icon::Delete, "Delete Permanently…")
+                .danger()
+                .enabled(removable),
             Action::AskToDelete(vec![id]),
         );
     });

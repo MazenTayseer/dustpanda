@@ -3,7 +3,7 @@
 //! for the chosen folder and Choose a Folder… under it.
 
 use egui::{self, Align2, Rect, Sense, Ui, Vec2, pos2, vec2};
-use kit::theme;
+use kit::theme::{self, space};
 use kit::widgets::icons::{self, Icon};
 use kit::widgets::{self, Kind};
 use std::path::{Path, PathBuf};
@@ -115,12 +115,7 @@ pub fn folders(ui: &mut Ui, browser: &mut Browser) -> Option<Pick> {
     let p = theme::palette(ui.ctx());
     let mut pick = None;
     egui::Panel::bottom("browser-buttons")
-        .frame(egui::Frame::new().inner_margin(egui::Margin {
-            left: 12,
-            right: 12,
-            top: 10,
-            bottom: 10,
-        }))
+        .frame(egui::Frame::new().inner_margin(egui::Margin::same(space::INSET as i8)))
         .show_separator_line(false)
         .show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -142,7 +137,7 @@ pub fn folders(ui: &mut Ui, browser: &mut Browser) -> Option<Pick> {
 
     let (title, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover());
     ui.painter().text(
-        pos2(title.left() + 14.0, title.center().y + 2.0),
+        pos2(title.left() + space::INSET, title.center().y + 2.0),
         Align2::LEFT_CENTER,
         "Folders",
         theme::text::label(),
@@ -173,24 +168,28 @@ fn row(
     selected: &mut Option<PathBuf>,
 ) -> Option<Pick> {
     let p = theme::palette(ui.ctx());
-    let (outer, response) =
-        ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
-    let rect = outer.shrink2(vec2(8.0, 0.0));
     let is_selected = selected.as_deref() == Some(node.path.as_path());
-    let painter = ui.painter_at(outer);
-    if is_selected {
-        painter.rect_filled(rect, p.r_control.min(6), p.selection);
-    } else if response.hovered() {
-        painter.rect_filled(rect, p.r_control.min(6), p.hover);
-    }
-    let mid = rect.center().y;
-    let x = rect.left() + 2.0 + depth as f32 * 15.0;
-    let chevron = Rect::from_center_size(pos2(x + 8.0, mid), Vec2::splat(16.0));
-    let toggle = ui.interact(
-        chevron,
-        ui.scope_id().with(("open", &node.path)),
-        Sense::click(),
+    let name = root.map_or_else(
+        || {
+            node.path
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+        },
+        |r| r.name.clone(),
     );
+    let (rect, response) = widgets::list_row(ui, ROW_HEIGHT, is_selected, &name);
+    let painter = ui.painter_at(rect);
+    let mid = rect.center().y;
+    // The chevron is drawn 3 inside its square.
+    let x = rect.left() + space::INSET - 3.0 + depth as f32 * 16.0;
+    let chevron = Rect::from_center_size(pos2(x + 8.0, mid), Vec2::splat(16.0));
+    let toggle = ui
+        .interact(
+            chevron,
+            ui.scope_id().with(("open", &node.path)),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
     let has_children = node.children.as_ref().is_none_or(|c| !c.is_empty());
     if has_children {
         icons::paint(
@@ -215,20 +214,18 @@ fn row(
         icon,
         p.text,
     );
-    let name = root.map_or_else(
-        || {
-            node.path
-                .file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
-        },
-        |r| r.name.clone(),
-    );
     let font = if is_selected {
         theme::semibold(13.5)
     } else {
         theme::medium(13.5)
     };
-    let galley = widgets::text_line(&painter, name, font, p.text, rect.right() - x - 48.0);
+    let galley = widgets::text_line(
+        &painter,
+        name,
+        font,
+        p.text,
+        rect.right() - space::INSET - (x + 44.0),
+    );
     painter.galley(pos2(x + 44.0, mid - galley.size().y / 2.0), galley, p.text);
 
     let mut pick = None;

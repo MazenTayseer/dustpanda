@@ -34,6 +34,24 @@ pub enum Icon {
     Sparkle,
     /// A plus: start something new.
     Plus,
+    /// A page with its corner folded: a file.
+    File,
+    /// An at sign: point the AI helper at a file or folder.
+    At,
+    /// A magnifying glass: a search field.
+    Search,
+    /// An arrow leaving a box: show it in another app (Finder).
+    Reveal,
+    /// Two pages, one over the other.
+    Copy,
+    /// Tiles of different sizes: the map.
+    Map,
+    /// A bin with a cross in it: deleted for good, not kept in the Trash.
+    Delete,
+    /// A clock: how long something has gone unused.
+    Clock,
+    /// A pencil on a sheet: start a new chat.
+    Compose,
 }
 
 /// Paints `icon` centered in `rect`.
@@ -142,6 +160,90 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             );
             line(&[p(4.5, 6.2), p(6.5, 8.0), p(4.5, 9.8)]);
             line(&[p(8.5, 10.0), p(11.5, 10.0)]);
+        }
+        Icon::File => {
+            painter.add(Shape::closed_line(
+                vec![
+                    p(3.5, 1.75),
+                    p(9.25, 1.75),
+                    p(12.5, 5.0),
+                    p(12.5, 14.25),
+                    p(3.5, 14.25),
+                ],
+                stroke,
+            ));
+            line(&[p(9.25, 1.75), p(9.25, 5.0), p(12.5, 5.0)]);
+        }
+        Icon::At => {
+            painter.circle_stroke(p(8.0, 8.0), 2.4 * scale, stroke);
+            // The stem down the inner circle's right, curling out into the outer ring,
+            // which runs round to the bottom right.
+            let mut points = vec![p(10.4, 5.6), p(10.4, 9.4)];
+            points.extend(arc(p(11.95, 9.4), 1.55 * scale, PI, 0.0));
+            points.extend(arc(p(8.0, 8.0), 5.5 * scale, 0.0, -1.72 * PI));
+            line(&points);
+        }
+        Icon::Search => {
+            painter.circle_stroke(p(7.0, 7.0), 4.5 * scale, stroke);
+            line(&[p(10.3, 10.3), p(13.75, 13.75)]);
+        }
+        Icon::Reveal => {
+            line(&[
+                p(7.0, 3.0),
+                p(3.0, 3.0),
+                p(3.0, 13.0),
+                p(13.0, 13.0),
+                p(13.0, 9.0),
+            ]);
+            line(&[p(7.5, 8.5), p(13.25, 2.75)]);
+            line(&[p(9.75, 2.75), p(13.25, 2.75), p(13.25, 6.25)]);
+        }
+        Icon::Copy => {
+            painter.rect_stroke(
+                Rect::from_min_max(p(5.5, 5.5), p(13.75, 13.75)),
+                1.5 * scale,
+                stroke,
+                egui::StrokeKind::Middle,
+            );
+            line(&[p(10.5, 2.25), p(2.25, 2.25), p(2.25, 10.5)]);
+        }
+        Icon::Map => {
+            painter.rect_stroke(
+                Rect::from_min_max(p(2.0, 2.5), p(14.0, 13.5)),
+                1.0 * scale,
+                stroke,
+                egui::StrokeKind::Middle,
+            );
+            line(&[p(8.5, 2.5), p(8.5, 13.5)]);
+            line(&[p(8.5, 8.5), p(14.0, 8.5)]);
+        }
+        Icon::Delete => {
+            line(&[p(2.5, 4.5), p(13.5, 4.5)]);
+            line(&[p(6.0, 4.5), p(6.0, 3.0), p(10.0, 3.0), p(10.0, 4.5)]);
+            line(&[p(3.75, 4.5), p(4.5, 13.6), p(11.5, 13.6), p(12.25, 4.5)]);
+            line(&[p(6.4, 7.4), p(9.6, 10.6)]);
+            line(&[p(9.6, 7.4), p(6.4, 10.6)]);
+        }
+        Icon::Clock => {
+            painter.circle_stroke(p(8.0, 8.0), 5.75 * scale, stroke);
+            line(&[p(8.0, 4.75), p(8.0, 8.0), p(10.25, 9.5)]);
+        }
+        Icon::Compose => {
+            line(&[
+                p(8.5, 3.0),
+                p(3.0, 3.0),
+                p(3.0, 13.0),
+                p(13.0, 13.0),
+                p(13.0, 7.5),
+            ]);
+            line(&[
+                p(12.2, 2.4),
+                p(13.6, 3.8),
+                p(8.2, 9.2),
+                p(6.4, 9.6),
+                p(6.8, 7.8),
+                p(12.2, 2.4),
+            ]);
         }
         Icon::Plus => {
             line(&[p(8.0, 3.0), p(8.0, 13.0)]);

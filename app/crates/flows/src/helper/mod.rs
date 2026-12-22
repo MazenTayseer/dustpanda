@@ -10,17 +10,22 @@
 
 mod chat;
 mod panel;
+mod refs;
 mod scan;
 mod suggest;
 
 use ai::detect::Check;
 pub use ai::detect::{Finder, Status};
+pub use ai::effort::Effort;
 use ai::mcp;
+pub use ai::model::Model;
 use ai::session::Options;
 use ai::snapshot::Workspace;
 use chat::{Chat, Entry};
 use egui::{Context, Ui};
 use kit::frame::Surface;
+use kit::widgets::icons::Icon;
+use kit::widgets::menu;
 use scan::Fingerprint;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -30,13 +35,31 @@ use suggest::Suggestion;
 use crate::{Event, Picks};
 
 /// What the helper remembers between launches.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct HelperSettings {
     /// The person turned it on (it is off until they do).
     pub turned_on: bool,
     /// The panel was open.
     pub open: bool,
+    /// How wide the person made the panel.
+    pub width: f32,
+    /// The model they chose.
+    pub model: Model,
+    /// How hard it thinks.
+    pub effort: Effort,
+}
+
+impl Default for HelperSettings {
+    fn default() -> Self {
+        HelperSettings {
+            turned_on: false,
+            open: false,
+            width: panel::WIDTH,
+            model: Model::Default,
+            effort: Effort::default(),
+        }
+    }
 }
 
 /// What Claude Code is told about its part, after its own instructions.
@@ -47,7 +70,12 @@ bold, no tables. Be brief and concrete. Look at the scan with the tidybara tools
 answering, and never guess sizes or paths. When you suggest what to clear, call \
 propose_cleanup with the items and a short reason for each: the person sees them as a \
 list and decides what to add to Cleanup. You cannot move, delete or open files, and you \
-must never claim to have done so.";
+must never claim to have done so. A question may start with what the person points \
+at: look each one up with the item tool. Some may be outside the scan (Tidybara measured \
+them apart); you can talk about them, but only suggest items of the scan.";
+
+/// What was pointed at, with sizes once known: the snapshot is rewritten when it changes.
+type Pointed = Vec<(PathBuf, Option<u64>)>;
 
 /// Gives each helper in this process its own folder.
 static RUNS: AtomicUsize = AtomicUsize::new(0);
@@ -66,15 +94,16 @@ pub struct Helper {
     finder: Finder,
     stage: Stage,
     chat: Chat,
-    /// The model Claude Code uses; its default when None.
-    model: Option<String>,
     /// The app's name and what its scan covers, for the snapshot.
     app: &'static str,
     scope: &'static str,
     /// The folder with the snapshot, made once Claude Code is ready.
     workspace: Option<Workspace>,
-    /// The scan the snapshot was taken of.
-    written: Option<Fingerprint>,
+    /// The scan the snapshot was taken of, and what was pointed at then.
+    written: Option<(Fingerprint, Pointed)>,
+    /// What the person asked about from elsewhere (a right-click, Finder), to point the
+    /// question at once the scan is at hand.
+    asked: Vec<PathBuf>,
     /// The suggested items the screen was last told to mark.
     marked: Vec<sweep::scan::NodeId>,
 }
@@ -92,11 +121,11 @@ impl Helper {
             finder: Finder::default(),
             stage: Stage::Unchecked,
             chat: Chat::default(),
-            model: None,
             app: "Tidybara",
             scope: "the scan",
             workspace: None,
             written: None,
+            asked: Vec::new(),
             marked: Vec::new(),
         }
     }
@@ -179,6 +208,31 @@ impl Helper {
         self.chat.waiting
     }
 
+    /// Points the question being typed at `path` (in the scan or anywhere else), and
+    /// opens the panel.
+    pub fn point_at(&mut self, path: PathBuf) {
+        self.asked.push(path);
+        self.settings.open = true;
+    }
+
+    /// Whether something pointed at outside the scan is still being measured.
+    pub fn is_measuring(&self) -> bool {
+        self.chat
+            .chips
+            .iter()
+            .chain(&self.chat.pointed)
+            .any(refs::Reference::is_measuring)
+    }
+
+    /// Takes what the screens asked about (`ask_about`) since the last frame.
+    fn take_asks(&mut self, ctx: &Context) {
+        let asked: Vec<PathBuf> =
+            ctx.data_mut(|data| data.remove_temp(asks_id()).unwrap_or_default());
+        for path in asked {
+            self.point_at(path);
+        }
+    }
+
     /// Picks up a finished check and what Claude Code said. Called every frame while
     /// the panel is open.
     fn poll(&mut self, ctx: &Context) {
@@ -198,6 +252,7 @@ impl Helper {
 
     /// The top bar's button that opens and closes the panel.
     pub fn button(&mut self, ui: &mut Ui) {
+        self.take_asks(ui.ctx());
         if panel::toggle_button(ui, self.settings.open).clicked() {
             self.settings.open = !self.settings.open;
         }
@@ -208,28 +263,58 @@ impl Helper {
     /// person did that the screen carries out.
     pub fn panel(&mut self, ui: &mut Ui, picks: Option<Picks<'_>>, surface: Surface) -> Vec<Event> {
         let mut events = Vec::new();
+        self.take_asks(ui.ctx());
         if !self.settings.open {
             return events;
         }
         self.poll(ui.ctx());
         if let Some(picks) = &picks {
+            for path in std::mem::take(&mut self.asked) {
+                self.chat.point_at(path, picks.tree);
+            }
+            self.search(ui.ctx(), picks);
             self.refresh(picks);
         }
-        for (name, input) in self.chat.poll() {
-            if let Some(line) = looked_at(&name, &input) {
-                self.chat.entries.push(Entry::Looked(line));
-            } else if mcp::tool_of(&name) == Some(mcp::PROPOSE)
-                && let Some(picks) = &picks
-                && let Some(card) = Suggestion::from_call(&input, picks)
-            {
-                self.chat.entries.push(Entry::Suggestion(card));
+        if self.chat.poll_measuring() {
+            ui.ctx().request_repaint();
+        }
+        if self.is_measuring() {
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
+        }
+        self.chat.poll(|name, input| {
+            if let Some(line) = looked_at(name, input) {
+                return Some(Entry::Looked(line));
             }
+            if mcp::tool_of(name) != Some(mcp::PROPOSE) {
+                return None;
+            }
+            Suggestion::from_call(input, picks.as_ref()?).map(Entry::Suggestion)
+        });
+        // Unless the person has chosen yet another one meanwhile.
+        if let Some((refused, before)) = self.chat.refused.take()
+            && self.settings.model == refused
+        {
+            self.settings.model = before;
+        }
+        if let Some((refused, before)) = self.chat.refused_effort.take()
+            && self.settings.effort == refused
+        {
+            self.settings.effort = before;
         }
         let mut did = Vec::new();
         let view = self.view();
-        panel::show(ui, surface, &view, &mut self.chat, &mut did);
+        panel::show(ui, surface, &view, self.settings, &mut self.chat, &mut did);
         for action in did {
             self.act(ui.ctx(), action, &mut events);
+        }
+        if let Some(picks) = &picks {
+            // What was just sent or pointed at reaches the snapshot before Claude Code
+            // looks.
+            for path in std::mem::take(&mut self.asked) {
+                self.chat.point_at(path, picks.tree);
+            }
+            self.search(ui.ctx(), picks);
+            self.refresh(picks);
         }
         let marked = self.suggested();
         if marked != self.marked {
@@ -280,19 +365,53 @@ impl Helper {
         }
     }
 
-    /// Rewrites the snapshot when what the screen shows has changed, once Claude Code
-    /// is ready.
+    /// Finds what the picker's search asks for: once typing pauses (a big scan takes a moment to search), and again when
+    /// the scan changes.
+    fn search(&mut self, ctx: &Context, picks: &Picks<'_>) {
+        let picker = &mut self.chat.picker;
+        let nodes = picks.tree.nodes.len();
+        if picker.nodes != nodes {
+            picker.nodes = nodes;
+            picker.searched = None;
+        }
+        if picker.searched.as_ref() == Some(&picker.query) {
+            return;
+        }
+        if picker.typing.as_ref().map(|(query, _)| query) != Some(&picker.query) {
+            picker.typing = Some((picker.query.clone(), std::time::Instant::now()));
+        }
+        let waited = picker
+            .typing
+            .as_ref()
+            .map_or(Duration::ZERO, |(_, at)| at.elapsed());
+        if picker.searched.is_some() && !picker.query.is_empty() && waited < SEARCH_PAUSE {
+            ctx.request_repaint_after(SEARCH_PAUSE - waited);
+            return;
+        }
+        picker.found = refs::search(picks.tree, &picker.query, PICKER_ROWS);
+        picker.searched = Some(picker.query.clone());
+    }
+
+    /// Rewrites the snapshot when what the screen shows, or what the person points at,
+    /// has changed, once Claude Code is ready.
     fn refresh(&mut self, picks: &Picks<'_>) {
         if self.claude().is_none() {
             return;
         }
+        let pointed: Vec<_> = self
+            .chat
+            .pointed
+            .iter()
+            .chain(&self.chat.chips)
+            .map(|reference| (reference.path.clone(), reference.size()))
+            .collect();
         let fingerprint = Fingerprint::of(picks);
-        if self.written.as_ref() == Some(&fingerprint) {
+        if self.written.as_ref() == Some(&(fingerprint.clone(), pointed.clone())) {
             return;
         }
         for entry in &mut self.chat.entries {
             if let Entry::Suggestion(card) = entry {
-                card.relink(picks.tree);
+                card.relink(picks);
             }
         }
         if !self.make_workspace() {
@@ -301,9 +420,21 @@ impl Helper {
         let Some(workspace) = &self.workspace else {
             return;
         };
-        let snapshot = scan::snapshot(self.app, self.scope, picks, scan::MAX);
+        let mut snapshot = scan::snapshot(self.app, self.scope, picks, scan::MAX);
+        snapshot.referenced = self
+            .chat
+            .pointed
+            .iter()
+            .chain(&self.chat.chips)
+            .flat_map(|reference| reference.items(picks.tree, |id| picks.marks.note(id)))
+            .collect();
+        // A question may point again at what an earlier one did.
+        let mut seen = std::collections::HashSet::new();
+        snapshot
+            .referenced
+            .retain(|item| seen.insert(item.path.clone()));
         match snapshot.write(&workspace.snapshot()) {
-            Ok(()) => self.written = Some(fingerprint),
+            Ok(()) => self.written = Some((fingerprint, pointed)),
             Err(err) => eprintln!("AI helper: the snapshot wasn't written: {err}"),
         }
     }
@@ -342,7 +473,7 @@ impl Helper {
                 .notice("Claude Code didn't start: no folder for it to run in.");
             return;
         }
-        let model = self.model.clone();
+        let HelperSettings { model, effort, .. } = self.settings;
         let mcp_config = self.workspace.as_ref().and_then(|workspace| {
             let program = std::env::current_exe().ok()?;
             workspace.mcp_config(&program, &[mcp::FLAG]).ok()
@@ -358,13 +489,13 @@ impl Helper {
             "{RULES} You are in {}, looking at {}.",
             self.app, self.scope
         );
-        self.chat.send(|| Options {
+        self.chat.send(model, effort, || Options {
             claude,
             cwd,
             mcp_config,
             allowed_tools,
             system_prompt,
-            model,
+            effort: effort.alias().to_owned(),
         });
     }
 
@@ -378,7 +509,46 @@ impl Helper {
                 ctx.open_url(egui::OpenUrl::new_tab("https://code.claude.com"));
             }
             panel::Did::Send => self.send(),
-            panel::Did::NewChat => self.chat.clear(),
+            // The suggestions go with the chat: the screen is told to unmark them below.
+            panel::Did::NewChat => {
+                self.chat.clear();
+                self.asked.clear();
+            }
+            panel::Did::Resize(width) => self.settings.width = width,
+            // Told to Claude Code with the next question.
+            panel::Did::UseModel(model) => self.settings.model = model,
+            panel::Did::UseEffort(effort) => self.settings.effort = effort,
+            panel::Did::ToggleSteps(entry) => {
+                if !self.chat.opened.remove(&entry) {
+                    self.chat.opened.insert(entry);
+                }
+            }
+            panel::Did::OpenPicker => {
+                self.chat.picker.query.clear();
+                self.chat.picker.searched = None;
+                ctx.request_repaint();
+            }
+            panel::Did::Point(path) => self.asked.push(path),
+            panel::Did::Unpoint(index) => {
+                if index < self.chat.chips.len() {
+                    self.chat.chips.remove(index);
+                }
+            }
+            panel::Did::Choose(folder) => {
+                let dialog = rfd::FileDialog::new().set_title(if folder {
+                    "Choose a folder to ask about"
+                } else {
+                    "Choose a file to ask about"
+                });
+                let picked = if folder {
+                    dialog.pick_folder()
+                } else {
+                    dialog.pick_file()
+                };
+                if let Some(path) = picked {
+                    self.asked.push(path);
+                }
+            }
             panel::Did::Tick(entry, item) => {
                 if let Some(item) = self.card(entry).and_then(|card| card.items.get_mut(item)) {
                     item.ticked = !item.ticked;
@@ -401,6 +571,49 @@ impl Helper {
         }
     }
 }
+
+/// How many items the picker lists.
+const PICKER_ROWS: usize = 8;
+/// How long typing in the picker pauses before the scan is searched.
+const SEARCH_PAUSE: Duration = Duration::from_millis(150);
+
+fn asks_id() -> egui::Id {
+    egui::Id::unique("tidybara-ai-helper-asks")
+}
+
+/// Asks the AI helper about `path`: it opens with its question pointed there. For a
+/// screen's right-click menu (`ask_menu_item`) or anything else outside the panel.
+pub fn ask_about(ctx: &Context, path: PathBuf) {
+    ctx.data_mut(|data| {
+        data.get_temp_mut_or_default::<Vec<PathBuf>>(asks_id())
+            .push(path);
+    });
+    ctx.request_repaint();
+}
+
+/// "Ask AI Helper About This", for an item's right-click menu: asks about `path` and
+/// closes the menu when clicked. Returns whether it was.
+pub fn ask_menu_item(ui: &mut Ui, path: impl FnOnce() -> PathBuf) -> bool {
+    let clicked = menu::Item::new(Icon::Sparkle, ASK_ABOUT_THIS)
+        .show(ui)
+        .clicked();
+    if clicked {
+        ask_about(ui.ctx(), path());
+        ui.close();
+    }
+    clicked
+}
+
+/// A right-click menu holding only "Ask AI Helper About This", for rows that have no
+/// menu of their own.
+pub fn ask_menu(response: &egui::Response, path: impl FnOnce() -> PathBuf) {
+    menu::context(response, |ui| {
+        ask_menu_item(ui, path);
+    });
+}
+
+/// The right-click menu item that asks the helper about an item.
+pub const ASK_ABOUT_THIS: &str = "Ask AI Helper About This";
 
 /// How the apps mark an item the helper suggests: a dashed line around `points` (a
 /// closed outline), in the accent color, so it reads apart from Cleanup's solid one.

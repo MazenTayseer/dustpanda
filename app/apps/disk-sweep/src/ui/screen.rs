@@ -11,11 +11,13 @@ use crate::ui::views::{MapView, View};
 use crate::ui::{format, theme};
 use eframe::egui::{self, Align, Layout, Margin, Ui};
 use flows::{Collector, Review};
+use kit::theme::space;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sweep::scan::{NodeId, Removed, Session, Tree};
 use sweep::system::platform;
+use sweep::system::protection::{self, Protection};
 use sweep::system::removal::Removal;
 use sweep::system::volumes::{self, Volume};
 
@@ -159,7 +161,7 @@ pub struct Screen {
     /// The folders on the welcome screen's left, opened as the person browses.
     pub(super) browser: welcome::Browser,
     /// Whether the selected item may be removed, worked out once per selection.
-    protection: Option<(NodeId, u64, sweep::system::protection::Protection)>,
+    protection: Option<(NodeId, u64, protection::Protection)>,
     pub(super) dialog: Option<Dialog>,
     /// A problem with an action (the scan's own problems are in the session).
     pub(super) error: Option<String>,
@@ -301,6 +303,8 @@ impl Screen {
                 };
                 if self.collector.items().contains(&id) {
                     self.collector.remove(&[id]);
+                } else if let Protection::Blocked(why) = protection::check_here(&tree.path(id)) {
+                    self.show_message(&format!("{} can't go to Cleanup. {why}", tree.name(id)));
                 } else if let Some(message) = self.collector.add(tree, id) {
                     self.show_message(&message);
                 }
@@ -311,9 +315,15 @@ impl Screen {
                     return;
                 };
                 let mut refused = None;
+                let context = protection::Context::here();
                 for id in ids.into_iter().filter(|&id| tree.contains(id)) {
                     self.suggested.remove(&id);
-                    if !self.collector.items().contains(&id)
+                    if let Protection::Blocked(why) =
+                        protection::check_with(&tree.path(id), &context)
+                    {
+                        refused
+                            .get_or_insert(format!("{} can't go to Cleanup. {why}", tree.name(id)));
+                    } else if !self.collector.items().contains(&id)
                         && let Some(message) = self.collector.add(tree, id)
                     {
                         refused.get_or_insert(message);
@@ -346,7 +356,7 @@ impl Screen {
 
     /// Whether the selected item may be removed (checked once per selection, since the
     /// check lists the disks).
-    fn protection_of_selected(&mut self) -> Option<sweep::system::protection::Protection> {
+    fn protection_of_selected(&mut self) -> Option<Protection> {
         let tree = self.session.tree()?;
         let id = self.view.selected.filter(|&id| tree.contains(id))?;
         let version = self.session.version();
@@ -355,7 +365,7 @@ impl Screen {
             .as_ref()
             .is_none_or(|(i, v, _)| *i != id || *v != version)
         {
-            let level = sweep::system::protection::check_here(&tree.path(id));
+            let level = protection::check_here(&tree.path(id));
             *cache = Some((id, version, level));
         }
         cache.as_ref().map(|(_, _, level)| level.clone())
@@ -495,23 +505,22 @@ impl flows::Screen for Screen {
     /// The bar's contents, right of the window buttons: back and forward, where you
     /// are, and the scan menu (just the path and Settings while a new scan runs).
     /// The top bar's contents; `surface` is the body's (a card has no back and forward).
-    fn toolbar(&mut self, ui: &mut Ui, surface: Surface) {
+    fn toolbar(&mut self, ui: &mut Ui, surface: Surface, helper: &mut dyn FnMut(&mut Ui)) {
         let nav = surface == Surface::Panels;
         let new_scan = self.session.status().filter(|s| s.is_new_scan);
-        let scanning = self.session.is_scanning();
         let mut actions = Vec::new();
         match (self.session.tree(), &new_scan) {
-            (Some(tree), None) => {
+            (Some(_), None) => {
                 if nav {
                     toolbar::nav(ui, &self.view, &mut actions);
                 }
                 toolbar::show(
                     ui,
-                    tree,
+                    &self.session,
                     &self.view,
-                    scanning,
                     &self.places,
                     &self.recent,
+                    helper,
                     &mut actions,
                 );
             }
@@ -520,7 +529,7 @@ impl flows::Screen for Screen {
                     toolbar::path(ui, &self.places, &status.path, nav);
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add_space(12.0);
+                    ui.add_space(space::INSET - space::ICON_BUTTON_SLACK);
                     toolbar::settings_button(ui, &mut actions);
                 });
             }
@@ -636,7 +645,9 @@ impl flows::Screen for Screen {
                     }
                 };
                 if p.map_on_panel {
-                    frame::pane(ui, surface, Margin::same(6), |ui| map(ui, &mut actions));
+                    frame::pane(ui, surface, Margin::same(space::CHART_INSET as i8), |ui| {
+                        map(ui, &mut actions)
+                    });
                 } else {
                     map(ui, &mut actions);
                 }

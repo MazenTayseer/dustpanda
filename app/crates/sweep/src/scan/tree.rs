@@ -15,6 +15,7 @@ use crate::scan::scanner::ScannedEntry;
 use std::cmp::Reverse;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub type NodeId = u32;
 
@@ -79,7 +80,12 @@ pub struct Tree {
     pub root_path: PathBuf,
     /// The attached folders: their ids and full paths.
     attached: Vec<(NodeId, PathBuf)>,
+    /// Tells this scan from every other one (see `Tree::scan`).
+    scan: u64,
 }
+
+/// How many trees were made.
+static SCANS: AtomicU64 = AtomicU64::new(0);
 
 impl Tree {
     /// The scanned folder itself is always the first node.
@@ -91,9 +97,15 @@ impl Tree {
             nodes: Vec::new(),
             root_path,
             attached: Vec::new(),
+            scan: SCANS.fetch_add(1, Ordering::Relaxed),
         };
         tree.add_entry(scanned, None);
         tree
+    }
+
+    /// A number no other tree has: ids kept from another scan mean something else here.
+    pub fn scan(&self) -> u64 {
+        self.scan
     }
 
     /// Adds a scanned entry (and everything inside it) and returns its id.

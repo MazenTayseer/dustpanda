@@ -88,7 +88,8 @@ its own with its own command (shown before anything runs; no shell is used):
 | Simulators | Device support, a row per OS version (iOS, watchOS, tvOS) | the Trash | connecting the device again |
 
 Docker is read with `docker system df` while Docker is running; when it
-isn't, its disk image shows as one kept row. Simulators are read with `xcrun
+isn't, its disk image shows as one kept row. Only this Mac's Docker is read and
+cleared, also when your Docker commands are set to use a server. Simulators are read with `xcrun
 simctl` only when Xcode itself is installed, so the command line tools never
 offer to install themselves.
 

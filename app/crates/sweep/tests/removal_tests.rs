@@ -74,6 +74,34 @@ fn deleting_a_symlink_never_touches_what_it_points_to() {
     assert!(outside.path().join("precious.txt").exists());
 }
 
+/// A big folder is deleted in steps with pauses between them: every file still goes,
+/// however deep, and a link inside is removed without following it.
+#[cfg(unix)]
+#[test]
+fn deleting_a_big_folder_goes_all_the_way_down_and_never_follows_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("precious.txt"), b"precious").unwrap();
+    let project = dir.path().join("project");
+    // More files than one step deletes, spread over nested folders.
+    for a in 0..3 {
+        let deep = project.join(format!("pkg{a}/lib/src"));
+        fs::create_dir_all(&deep).unwrap();
+        for b in 0..250 {
+            fs::write(deep.join(format!("f{b}.js")), b"x").unwrap();
+        }
+    }
+    fs::create_dir(project.join("empty")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), project.join("pkg1/lib/outside")).unwrap();
+    let mut tree = scan_tree(dir.path());
+
+    let id = id_of(&tree, "project");
+    remove_node(&mut tree, id, Removal::Delete).unwrap();
+
+    assert!(!project.exists());
+    assert!(outside.path().join("precious.txt").exists());
+}
+
 #[test]
 fn the_scanned_folder_itself_is_never_deleted() {
     let dir = tempfile::tempdir().unwrap();

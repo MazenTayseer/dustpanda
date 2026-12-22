@@ -23,8 +23,46 @@ All notable changes are listed here. The format follows
   Claude Code and sends only names, paths, sizes and dates. Tidybara Dev suggests
   only build folders and caches, Tidybara Apps only whole apps, and in Tidybara the
   helper is about the section shown.
+- AI helper: point a question at a file or folder. Right-click an item and
+  choose Ask AI Helper About This, or use Add a file or folder to search the
+  scan or pick anything on your Mac in Finder (measured apart, names and sizes
+  only). New Chat clears the chat and its suggestions.
+- AI helper: see which model answers and change it (Default, Haiku, Sonnet, Opus
+  or Fable), or how hard it thinks (Low to Max), without losing the chat, and
+  drag the panel's edge to resize it. All are remembered.
+- AI helper: what it looked at is one line that opens to show each step.
+- ⌘ click an item in a list or a map to put it in Cleanup, or take it out.
+
+### Changed
+
+- Menus have an icon beside every item, and everything you can click shows the
+  pointing hand and a hover color.
+- Spacing is the same across the apps, and messages float clear of the window's
+  edges and the AI helper.
+- Tidybara Apps: every other shelf has a light band behind it, so neighboring
+  shelves are easy to tell apart.
 
 ### Fixed
 
 - Items inside a folder scanned apart from the rest are found by their path
   even when that folder sits under the scanned one (Tidybara Apps' apps).
+- Messages always sit in the bottom right corner with the same margin, also while
+  a new scan hides the Cleanup bar.
+- Tidybara Dev: asking for a scan while one runs no longer loses what that scan finds
+  in tools such as Docker.
+- Deleting a folder permanently never reaches a disk mounted inside it: Tidybara
+  refuses and says to eject that disk first.
+- Deleting permanently never follows a link that another program puts in place of
+  a folder meanwhile, and no longer stops when something in the folder is gone
+  already.
+- Tidybara Dev: Docker clean-up only ever touches this Mac's Docker, not a server your
+  Docker commands are set to use.
+- AI helper: suggestions stay on the right items after a new scan, a long question
+  no longer stops the window, and a Claude Code that doesn't answer or is too old is
+  named as such.
+
+### Security
+
+- Tidybara Apps: what the administrator's step moves to the Trash keeps its owner.
+  Before, a system file that another program had hard-linked into it could have
+  been handed to the current user.

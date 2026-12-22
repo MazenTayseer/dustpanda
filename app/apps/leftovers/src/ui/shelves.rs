@@ -31,13 +31,22 @@ pub fn shelves(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
         .iter()
         .map(|shelf| shelf.iter().map(|e| shown.size(e)).collect())
         .collect();
-    let blocks_height = area.height() - LABEL_HEIGHT - 4.0;
+    let blocks_height = area.height() - LABEL_HEIGHT - 4.0 - GAP;
     let stacks = stack(&sizes, blocks_height, MIN_BLOCK, GAP);
-    let column_width = (area.width() - GAP * 5.0) / 6.0;
+    let band_width = area.width() / 6.0;
 
     for (step, (shelf, stack)) in by_age.iter().zip(&stacks).enumerate() {
-        let left = area.left() + step as f32 * (column_width + GAP);
-        let column = Rect::from_min_size(pos2(left, area.top()), vec2(column_width, area.height()));
+        let left = area.left() + step as f32 * band_width;
+        let band = Rect::from_min_size(pos2(left, area.top()), vec2(band_width, area.height()));
+        // Every other shelf on a slightly different shade, so each reads as one column
+        // from its name down to its floor.
+        if step % 2 == 0 {
+            ui.painter().rect_filled(band, p.r_control, band_color(p));
+        }
+        let column = Rect::from_min_max(
+            pos2(band.left() + GAP, band.top()),
+            pos2(band.right() - GAP, band.bottom() - GAP),
+        );
         // The shelf's age and its total.
         let painter = ui.painter();
         let total: u64 = sizes[step].iter().sum();
@@ -92,6 +101,11 @@ pub fn shelves(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
             }
         }
     }
+}
+
+/// The shade behind every other shelf: the panel's own color, a little toward the text's.
+fn band_color(p: &theme::Palette) -> egui::Color32 {
+    theme::mix(p.bg, p.text, if p.dark { 0.06 } else { 0.05 })
 }
 
 /// One app's block: its name and size, and how much of it is in the Library when there
@@ -189,7 +203,9 @@ fn block(ui: &mut Ui, shown: &Shown, entry: &Entry, rect: Rect, actions: &mut Ve
         let badge = Rect::from_min_size(rect.right_bottom() - vec2(22.0, 22.0), vec2(16.0, 16.0));
         widgets::paint_tick_badge(ui.painter(), badge, p);
     }
-    if response.double_clicked() {
+    if widgets::command_clicked(&response) {
+        actions.push(Action::ToggleCleanup(anchor));
+    } else if response.double_clicked() {
         actions.push(Action::Open(Some(anchor)));
     } else if response.clicked() {
         actions.push(Action::Select(Selected::App(anchor)));

@@ -10,6 +10,7 @@ use crate::Picks;
 /// What changes when the scan does, cheap to take every frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Fingerprint {
+    scan: u64,
     root: PathBuf,
     nodes: usize,
     size: u64,
@@ -19,6 +20,7 @@ pub(crate) struct Fingerprint {
 impl Fingerprint {
     pub fn of(picks: &Picks<'_>) -> Fingerprint {
         Fingerprint {
+            scan: picks.tree.scan(),
             root: picks.tree.root_path.clone(),
             nodes: picks.tree.nodes.len(),
             size: picks.tree.node(Tree::ROOT).size,
@@ -48,6 +50,7 @@ pub(crate) fn snapshot(app: &str, scope: &str, picks: &Picks<'_>, max: usize) ->
             modified: node.modified,
             folder: node.kind == NodeKind::Dir,
             note: picks.marks.note(id),
+            outside: false,
         });
         for &child in &node.children {
             heap.push((tree.node(child).size, std::cmp::Reverse(child)));
@@ -75,6 +78,7 @@ pub(crate) fn snapshot(app: &str, scope: &str, picks: &Picks<'_>, max: usize) ->
             .collect(),
         truncated: !heap.is_empty(),
         items,
+        referenced: Vec::new(),
     }
 }
 
@@ -158,6 +162,16 @@ mod tests {
             marks: &Notes,
             collector: &collector,
         };
-        assert_ne!(Fingerprint::of(&picks), before);
+        let cleared = Fingerprint::of(&picks);
+        assert_ne!(cleared, before);
+
+        // Another scan with as many items of the same size: its ids may differ.
+        let again = sample();
+        let picks = Picks {
+            tree: &again,
+            marks: &Notes,
+            collector: &collector,
+        };
+        assert_ne!(Fingerprint::of(&picks), cleared);
     }
 }

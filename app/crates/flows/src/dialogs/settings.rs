@@ -35,8 +35,8 @@ pub fn settings(
             Frame::new()
                 .inner_margin(Margin {
                     left: 24,
-                    right: 20,
-                    top: 20,
+                    right: 14,
+                    top: 16,
                     bottom: 4,
                 })
                 .show(ui, |ui| {

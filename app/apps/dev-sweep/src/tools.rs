@@ -204,6 +204,22 @@ pub fn clear(how: &How) -> Result<(), String> {
     execute(Path::new(program), &args, CLEAR_TIMEOUT).map(|_| ())
 }
 
+/// Docker's own socket on this Mac.
+const DOCKER_SOCKET: &str = ".docker/run/docker.sock";
+
+/// Keeps Docker's commands on this Mac's Docker Desktop. Left alone they go wherever
+/// Docker's settings point, which may be a server: clearing would then remove its
+/// containers and images. `DOCKER_HOST` wins over the context chosen in its settings.
+fn this_mac_only(command: &mut Command) {
+    let socket = std::env::var_os("HOME")
+        .map(|home| Path::new(&home).join(DOCKER_SOCKET))
+        .filter(|socket| socket.exists())
+        .unwrap_or_else(|| PathBuf::from("/var/run/docker.sock"));
+    command
+        .env("DOCKER_HOST", format!("unix://{}", socket.display()))
+        .env_remove("DOCKER_CONTEXT");
+}
+
 /// Runs `program` with `args`, no shell, for at most `timeout`: what it printed, or
 /// what it said went wrong.
 fn execute(program: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
@@ -212,7 +228,9 @@ fn execute(program: &Path, args: &[&str], timeout: Duration) -> Result<String, S
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    this_mac_only(&mut command);
+    let mut child = command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -957,6 +975,24 @@ mod tests {
     #[test]
     fn no_ollama_is_no_rows() {
         assert!(ollama(Path::new("/nowhere/at/all")).is_empty());
+    }
+
+    /// Whatever server Docker is set to use, reading and clearing stay on this Mac.
+    #[test]
+    fn docker_is_only_ever_this_macs() {
+        let mut command = Command::new("docker");
+        command.env("DOCKER_CONTEXT", "production");
+        this_mac_only(&mut command);
+        let set: std::collections::HashMap<_, _> = command.get_envs().collect();
+        let host = set[std::ffi::OsStr::new("DOCKER_HOST")].unwrap();
+        assert!(host.to_string_lossy().starts_with("unix:///"));
+        assert_eq!(set[std::ffi::OsStr::new("DOCKER_CONTEXT")], None);
+        // And every command is run with it.
+        let said = run(
+            Path::new("/bin/sh"),
+            &["-c", "echo $DOCKER_HOST $DOCKER_CONTEXT"],
+        );
+        assert!(said.unwrap().starts_with("unix:///"));
     }
 
     #[test]

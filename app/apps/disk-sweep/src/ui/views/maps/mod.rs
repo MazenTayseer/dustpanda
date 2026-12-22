@@ -12,12 +12,12 @@ pub use treemap::treemap;
 
 use crate::ui::theme::ThemeId;
 use crate::ui::views::View;
-use crate::ui::{Action, Scan, format, theme};
+use crate::ui::{Action, Scan, format, theme, widgets};
 use eframe::egui::{self, Color32, Mesh, Rect, Response, Ui};
 use std::sync::Arc as Shared;
 use sweep::layout::sunburst::Arc;
 use sweep::layout::treemap::Tile;
-use sweep::scan::{NodeId, NodeKind};
+use sweep::scan::{NodeId, NodeKind, Tree};
 
 /// Layouts and meshes kept between frames.
 #[derive(Default)]
@@ -100,16 +100,26 @@ pub(super) fn interact(
                 ),
             )
         };
-        response.clone().on_hover_ui_at_pointer(|ui| {
-            let p = theme::palette(ui.ctx());
-            ui.set_max_width(320.0);
-            ui.label(egui::RichText::new(title).font(theme::text::caption_strong()));
-            ui.label(
-                egui::RichText::new(detail)
-                    .font(theme::text::caption())
-                    .color(p.text_muted),
-            );
-        });
+        let hand = egui::CursorIcon::PointingHand;
+        response
+            .clone()
+            .on_hover_cursor(hand)
+            .on_hover_ui_at_pointer(|ui| {
+                let p = theme::palette(ui.ctx());
+                ui.set_max_width(320.0);
+                ui.label(egui::RichText::new(title).font(theme::text::caption_strong()));
+                ui.label(
+                    egui::RichText::new(detail)
+                        .font(theme::text::caption())
+                        .color(p.text_muted),
+                );
+            });
+        // A "small items" tile stands for several, and its id is their folder's.
+        let can_gather = !hit.is_group && hit.id != Tree::ROOT;
+        if widgets::command_clicked(response) && can_gather {
+            actions.push(Action::ToggleCleanup(hit.id));
+            return;
+        }
         if response.clicked() || response.secondary_clicked() {
             actions.push(Action::Select(hit.id));
         }

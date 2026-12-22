@@ -143,7 +143,7 @@ pub fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
 /// Shows an item in Finder / Explorer / the file manager.
 pub fn reveal_in_file_manager(path: &Path) -> io::Result<()> {
     let mut command = if cfg!(target_os = "macos") {
-        let mut c = std::process::Command::new("open");
+        let mut c = std::process::Command::new("/usr/bin/open");
         c.arg("-R").arg(path);
         c
     } else if cfg!(windows) {
@@ -163,7 +163,7 @@ pub fn reveal_in_file_manager(path: &Path) -> io::Result<()> {
 pub fn open_full_disk_access_settings() -> io::Result<()> {
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open")
+        std::process::Command::new("/usr/bin/open")
             .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")
             .spawn()?;
         Ok(())

@@ -8,16 +8,14 @@ use crate::rules::{Kind as JunkKind, Section};
 use crate::tools::How;
 use eframe::egui::{self, Align2, Rect, RichText, Sense, Ui, pos2, vec2};
 use kit::format;
+use kit::theme::space;
 use kit::theme::{self, AGE_STEPS};
-use kit::widgets::icons::{self, Icon};
 use kit::widgets::{self, Kind};
 use std::time::Duration;
 use sweep::scan::{NodeId, Summary, Tree};
 
 /// How tall the header is.
 pub const HEADER_HEIGHT: f32 = 92.0;
-/// How tall each tab of the header is.
-const TAB_HEIGHT: f32 = 58.0;
 
 /// The header over the map: the two tabs, build folders in projects and tool caches,
 /// each with its total; a line of facts under them; and the age legend on the right.
@@ -51,8 +49,12 @@ pub fn header(
         (Tab::Projects, report.projects.total, "in projects"),
         (Tab::Caches, report.caches.total, "in tool caches"),
     ] {
-        let right = tab_card(ui, pos2(x, top.top()), scan, tab, total, label, actions);
-        x = right + 10.0;
+        let on = scan.view.tab == tab;
+        let card = widgets::total_tab(ui, pos2(x, top.top()), total, label, on);
+        if card.clicked() && !on {
+            actions.push(Action::SetTab(tab));
+        }
+        x = card.rect.right() + 10.0;
     }
 
     // A line of facts about the side shown, or the group open in the map.
@@ -100,7 +102,10 @@ pub fn header(
     };
     let painter = ui.painter();
     let meta_rect = painter.text(
-        pos2(top.left() + 2.0, top.top() + TAB_HEIGHT + 16.0),
+        pos2(
+            top.left() + 2.0,
+            top.top() + widgets::TOTAL_TAB_HEIGHT + 16.0,
+        ),
         Align2::LEFT_CENTER,
         meta,
         theme::text::small(),
@@ -146,91 +151,6 @@ pub fn header(
     }
 }
 
-/// One tab of the header, at `at`: a card with the side's total and what it is. The tab
-/// shown is filled and ringed; the other is dimmed with an arrow, and pressing it
-/// switches. Returns the card's right edge.
-fn tab_card(
-    ui: &mut Ui,
-    at: egui::Pos2,
-    scan: &Scan,
-    tab: Tab,
-    total: u64,
-    label: &str,
-    actions: &mut Vec<Action>,
-) -> f32 {
-    let p = scan.palette;
-    let on = scan.view.tab == tab;
-    let (value, unit) = format::split_bytes(total);
-    let ink = if on { p.text } else { p.text_muted };
-    let size = ui
-        .painter()
-        .layout_no_wrap(format!("{value} {unit}"), theme::heavy(28.0), ink);
-    let words = ui
-        .painter()
-        .layout_no_wrap(label.to_string(), theme::text::small_strong(), ink);
-    let arrow = if on { 0.0 } else { 14.0 };
-    let width = size.size().x.max(words.size().x + arrow) + 34.0;
-    let rect = Rect::from_min_size(at, vec2(width, TAB_HEIGHT));
-    let response = ui
-        .interact(rect, ui.scope_id().with(("tab", tab as u8)), Sense::click())
-        .on_hover_cursor(if on {
-            egui::CursorIcon::Default
-        } else {
-            egui::CursorIcon::PointingHand
-        });
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Tab, true, on, format!("{value} {unit} {label}"))
-    });
-    let hovered = response.hovered() && !on;
-    // The shown tab: the panel color ringed in ink (Daylight) or the accent (Ember).
-    // The other: a lighter fill with a thin outline that darkens under the pointer.
-    let (fill, stroke) = if on {
-        let fill = if p.dark { p.hover } else { p.bg };
-        let line = if p.dark { p.accent } else { p.text };
-        (fill, egui::Stroke::new(2.0, line))
-    } else {
-        let fill = if hovered {
-            p.hover
-        } else if p.dark {
-            p.bg
-        } else {
-            p.bg.gamma_multiply(0.5)
-        };
-        let line = if hovered {
-            p.text_muted
-        } else {
-            p.border_strong
-        };
-        (fill, egui::Stroke::new(1.0, line))
-    };
-    let painter = ui.painter();
-    painter.rect(
-        rect,
-        p.r_control + 2,
-        fill,
-        stroke,
-        egui::StrokeKind::Inside,
-    );
-    let left = rect.left() + 17.0;
-    let size_height = size.size().y;
-    painter.galley(pos2(left, rect.top() + 6.0), size, ink);
-    let words_top = rect.top() + 6.0 + size_height - 2.0;
-    let words_width = words.size().x;
-    let words_height = words.size().y;
-    painter.galley(pos2(left, words_top), words, ink);
-    if !on {
-        let chevron = Rect::from_center_size(
-            pos2(left + words_width + 9.0, words_top + words_height / 2.0),
-            vec2(10.0, 10.0),
-        );
-        icons::paint(painter, chevron, Icon::Chevron, ink);
-    }
-    if response.clicked() && !on {
-        actions.push(Action::SetTab(tab));
-    }
-    rect.right()
-}
-
 /// "used today", "last used 3 months ago".
 pub fn used(last_touched: u64, now: u64) -> String {
     match last_touched {
@@ -266,7 +186,7 @@ pub fn nothing(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
 pub fn selection_bar(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
     let p = scan.palette;
     let shown = scan.side();
-    let side = 14.0;
+    let side = space::INSET;
     let width = ui.available_width() - 2.0 * side;
     let (rule, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().hline(
@@ -274,7 +194,7 @@ pub fn selection_bar(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
         rule.center().y,
         egui::Stroke::new(1.0, p.border),
     );
-    ui.add_space(12.0);
+    ui.add_space(space::INSET);
 
     let selected = scan.view.selected.filter(|s| match *s {
         Selected::Project(id) => shown.group_rank(id).is_some(),
@@ -435,7 +355,7 @@ pub fn selection_bar(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
                 }
             }
         });
-    ui.add_space(14.0);
+    ui.add_space(space::INSET);
 }
 
 /// A command as it reads in a terminal: the program by its name, then its arguments

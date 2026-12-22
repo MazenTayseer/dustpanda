@@ -1,13 +1,12 @@
 //! Notices under the toolbar: an error, folders macOS kept from the scan, a folder being rescanned.
 
 use crate::ui::{Action, format, theme};
-use eframe::egui::{self, Margin, Ui};
+use eframe::egui::{self, Ui};
 use kit::frame::{self, Surface, Tone};
 use sweep::scan::Session;
 
 /// Problems and notices: an error, folders macOS kept from the scan, a folder being rescanned.
-/// Under the top bar they span the window; in a card (the hub) they are rounded strips
-/// inset from its edges.
+/// Rounded strips, level with the panels under them.
 pub fn banners(
     ui: &mut Ui,
     surface: Surface,
@@ -19,20 +18,11 @@ pub fn banners(
     let p = theme::palette(ui.ctx());
     let mut banner =
         |ui: &mut Ui, id: &str, tone: Tone, text: String, buttons: &[(&str, Action)]| {
-            let frame = frame::banner_frame(p, tone);
-            let frame = match surface {
-                Surface::Panels => frame,
-                Surface::Card => frame.corner_radius(p.r_control).outer_margin(Margin {
-                    left: 12,
-                    right: 12,
-                    top: 12,
-                    bottom: 0,
-                }),
-            };
+            let frame = frame::banner_frame(p, tone).outer_margin(surface.banner_margin());
             let labels: Vec<&str> = buttons.iter().map(|(label, _)| *label).collect();
             egui::Panel::top(format!("disk-{id}"))
                 .frame(frame)
-                .show_separator_line(surface == Surface::Panels)
+                .show_separator_line(false)
                 .show(ui, |ui| {
                     if let Some(i) = frame::banner_content(ui, tone, &text, &labels) {
                         actions.push(buttons[i].1.clone());

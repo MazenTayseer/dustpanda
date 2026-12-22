@@ -1,6 +1,6 @@
 ---
 name: Tidybara
-description: The shared look of a family of native desktop cleaning apps (Rust + egui), Tidybara Disk, Tidybara Dev and Tidybara Apps, in two themes, Daylight and Ember. Source of truth is crates/ui (`kit`).
+description: The shared look of a family of native desktop cleaning apps (Rust + egui), Tidybara Disk, Tidybara Dev and Tidybara Apps, in two themes, Daylight and Ember. Source of truth is app/crates/ui (`kit`).
 colors:
   # Daylight (the default): kit::theme::themes::DAYLIGHT
   daylight-ground: "#d8ebf4"
@@ -158,7 +158,7 @@ components:
 
 # Design System: Tidybara
 
-This file is the design system for every app in the Tidybara family. It records what ships in the shared kit, `crates/ui` (package `cleaning-kits-ui`, imported by apps as `kit`), in the shared flows, `crates/flows` (`flows`), and in the three apps built on them, Tidybara Disk, Tidybara Dev and Tidybara Apps. Tokens are Rust constants; the hex values above mirror `crates/ui/src/theme/themes.rs` and the code wins if they ever disagree. There is no CSS anywhere in this project.
+This file is the design system for every app in the Tidybara family. It records what ships in the shared kit, `app/crates/ui` (package `cleaning-kits-ui`, imported by apps as `kit`), in the shared flows, `app/crates/flows` (`flows`), and in the three apps built on them, Tidybara Disk, Tidybara Dev and Tidybara Apps. Tokens are Rust constants; the hex values above mirror `app/crates/ui/src/theme/themes.rs` and the code wins if they ever disagree. The apps use no CSS; the website (`website/`) copies the same colors into its own.
 
 ## Overview
 
@@ -215,7 +215,7 @@ All values live on `kit::theme::Palette`; read them through `theme::palette(ctx)
 
 ## Typography
 
-**Daylight:** Hanken Grotesk. **Ember:** Onest. Both bundled as variable fonts (OFL) in `crates/ui/assets/fonts`, set per theme by `theme::apply`, with Overpass Mono and egui's own fonts as the fallback for arrows and ⌘.
+**Daylight:** Hanken Grotesk. **Ember:** Onest. Both bundled as variable fonts (OFL) in `app/crates/ui/assets/fonts`, set per theme by `theme::apply`, with Overpass Mono and egui's own fonts as the fallback for arrows and ⌘.
 
 Weights come from the variable axis through named families: `theme::regular` 400, `medium` 500, `semibold` 600, `bold` 700, `heavy` 800 in Hanken and 700 in Onest. `mono` and `condensed` remain as aliases (medium and semibold of the theme font) for older call sites; neither face has tabular figures, so columns of sizes are right-aligned instead.
 
@@ -239,7 +239,14 @@ The work area is two columns separated and inset by `PANEL_GAP` 16px, built with
 - **Left, the folder panel** (default 330px, resizable from 280–290px): on the welcome screen the folder browser (`flows::folders`) with Scan and Choose a Folder… at its foot; after a scan the scan's folders (Tidybara Disk) or the projects (Tidybara Dev), with the details strip under them. Tidybara Apps has no welcome screen: its left panel is always the app list (Installed / Already removed, a search field, apps oldest first), with the details strip under it.
 - **Right:** the welcome screen (title, lede, place cards up to 800px, recent scans, a footer about dropping folders and protected folders), the scanning panel, or the results header (78px) over the map.
 
-Spacing from `theme::style`: item spacing 8×6px, button padding 16×8px, `CONTROL_HEIGHT` 36px. Folder rows are 28px, indented 16px per level. Dialogs inset 24px.
+Spacing from `theme::style`: item spacing 8×6px, button padding 16×8px, `CONTROL_HEIGHT` 36px. Folder rows are 28px, indented 16px per level.
+
+Edges come from `theme::space`, never a number picked on the spot:
+- `INSET` 16: from a pane's edge to what is in it (titles, fields, buttons, a row's first icon and last figure), the ends of the Cleanup bar, and around banners.
+- `ROW_INSET` 8, then `ROW_PADDING` 8: a row's highlight, then its contents, which land on `INSET`.
+- `CHART_INSET` 8: around a chart that fills its pane.
+- `DIALOG_INSET` 24 and `FLOAT_INSET` 24: inside dialogs, and around toasts.
+- `ICON_BUTTON_SLACK` 10: a pane's last icon button moves this far out, so its icon and not its square lines up.
 
 ## Elevation & Depth
 
@@ -255,19 +262,29 @@ Each theme has its own corners (`r_control`, `r_panel`, `r_dialog`, `r_tile`): D
 ## Components
 
 Where they live:
-- `crates/ui/src/widgets/mod.rs`: buttons (`button`, `button_sized`, `button_wide`, `split_button`, `icon_button`), segmented controls, `paint_checkbox` with `Tick`, `paint_tick_badge`, `paint_swatch`, `paint_usage`, `paint_legend`, `breadcrumbs` and `path_parts`, `link`, `text_line`.
-- `crates/ui/src/widgets/rows.rs`: a selectable list's rows (`list_row`), their tick boxes (`tick_box` with `TickWords`), and the name-and-size line that heads a selection's details (`name_and_size`).
-- `crates/ui/src/widgets/places.rs`: place cards, recent-scan rows, section labels.
-- `crates/ui/src/frame.rs`: the top bar, the Cleanup bar, rounded panels.
-- `crates/flows`: what every app shares: the folder browser, the Cleanup bar's contents, the review and "Delete permanently?" dialogs, Settings, the Full Disk Access help, the scanning panel and the toast. They report `flows::Event`s; apps describe items through `flows::Marks` (chart color, an optional note, an optional display name).
+- `app/crates/ui/src/widgets/`: one file per component, all used as `kit::widgets::*`: `button`, `menu`, `search_input`, `segmented`, `checkbox`, `chip`, `rows`, `link`, `breadcrumbs`, `toast`, `nav_tile`, `total_tab`, `places`, `legend`, `meter`, `command_box`, `state` (empty and waiting), `pill` and `icons`.
+- `app/crates/ui/src/theme/`: colors, `text` roles and `space`.
+- `app/crates/ui/src/frame.rs`: the top bar, the Cleanup bar, rounded panels, banners, and the edge that resizes a pane (`resize_edge`).
+- `app/crates/flows`: what every app shares: the folder browser, the Cleanup bar's contents, the review and "Delete permanently?" dialogs, Settings, the Full Disk Access help, the scanning panel and when toasts show. They report `flows::Event`s; apps describe items through `flows::Marks` (chart color, an optional note, an optional display name).
 
 ### Buttons
-- **`Kind::Normal`:** outlined in `border_strong`, panel fill in Daylight, clear in Ember; `hover` fill on hover.
+- **`Kind::Normal`:** outlined in `border_strong`, panel fill in Daylight, clear in Ember.
 - **`Kind::Primary` / `Kind::Accent`:** solid act color. One per area: "Scan", "Add to Cleanup", "Review & Move to Trash…", "Move to Trash".
 - **`Kind::AccentOutline`:** outlined, for the undo of a Primary ("Remove from Cleanup").
 - **`Kind::DangerOutline` / `Kind::Danger`:** permanent delete only.
 - **Split button:** outlined, with a divider before the chevron ("Scan Folder…" ▾).
 - **Icon button:** 36px square, ink icon; its label is the tooltip and accessible name.
+- **Hover (every button):** outlined and clear buttons, icon buttons and switch segments take a tint of the text color (10%, 16% held down) and a darker outline; solid buttons shift 14% toward their own text color (24% held down). One rule in `widgets::colors` and `widgets::hover_tint`.
+- **Pointer:** everything that can be clicked shows the pointing hand and changes on hover; something disabled does neither. The kit's components do this themselves.
+- **Text can be selected and copied** (⌘C) wherever it is a plain label: paths, details, the AI helper's answers. Buttons, rows, tiles and the map paint their own text and stay plain click targets.
+- **Toasts:** bottom right, 24px in from the window's right edge and above the Cleanup bar, or the window's bottom edge while there is no bar (a new scan, the welcome screen), stacking upward: short messages, and a spinner while items move to the Trash or are deleted. With the AI helper open they float left of it, never over it.
+- **⌘ click** (Ctrl elsewhere) on a list row or a chart's tile puts the item in Cleanup, or takes it back out, without selecting it (`widgets::command_clicked`). What the system or the person's account depends on is refused with a toast that says why.
+
+### Menus
+`menu::dropdown` under a button, `menu::context` on a right-click (232px). A 1px line around it (`border` in Ember, `border_strong` in Daylight). 6px around the items; an item is 32px (44 with a second line), 10px inside, with an icon before its name, or a tick for one choice of several, and an optional figure or shortcut at the right. `heading` (medium 11, faint) and `separator` divide groups. The hovered or focused item takes `hover`; the only `danger` item is deleting permanently. `submenu` is an item that opens a menu of its own beside this one, with what is chosen there and an arrow at its right end; its last row is level with the item.
+
+### Search fields
+`search_input`: 32px, `sunk`, a magnifier, one line of text centered in the field, × once something is typed, an accent ring while typing.
 
 ### Segmented controls
 A `sunk` well (Ember: `hover`) with the chosen option filled in the act color: "Map / Sunburst", "Oldest / Biggest".
@@ -284,7 +301,7 @@ The display total and its place, a meta line (files · free space, or folders in
 ### Charts
 - **Map (both apps):** squarified tiles in their ramp color with name, size (heavy 20 on big tiles) and a caption. Tidybara Disk frames folders two levels deep with a header line (name and size) and fills files and deeper folders. Tidybara Dev shows projects, or with one open, its build folders; on its Tool caches tab, one tile per tool ("Gradle", "2 caches · 2 years ago"), or with one open, its caches. With no tool open, the Tool caches map is cut into one band per section, each under a 22px label (section name, size, "+ 1.2 GB kept"), sized by what it holds but never under 30px. What a tool keeps is a tile of its own beside the tool's: `sunk` fill with 4px diagonal `tm_stripe` hatching every 12px, a `border_strong` outline, a lock before its name and muted text ("Docker volumes", "Kept: holds your data").
 - **Tidybara Dev header tabs:** two side-by-side cards replace the single total: "37.6 GB / in projects" and "32.1 GB / in tool caches" (size heavy 28, label semibold 13), 58px tall, 10px apart. The shown tab has the panel fill and a 2px ring (ink in Daylight, accent in Ember); the other a lighter fill, a 1px `border_strong` outline that darkens on hover, muted text and a › after its label, so it reads as pressable. A facts line sits under them. Both tabs feed the one Cleanup bar; cache chips read "Gradle caches".
-- **Shelves (Tidybara Apps):** six columns, one per age step, each headed by its name and total. Each app is a block in its age color, as tall as the space it takes, stacked largest at the bottom; one scale serves every shelf, with a 28px floor so a small app stays readable. A shelf with no room folds its smallest apps into one "N more" block. Tall blocks show name, size (bold 18) and "X in Library"; short ones "Name · size".
+- **Shelves (Tidybara Apps):** six columns, one per age step, each headed by its name and total. Every other column stands on a band a little toward the text color (5% in Daylight, 6% in Ember), from its heading to its floor, so neighbors are easy to tell apart. Each app is a block in its age color, as tall as the space it takes, stacked largest at the bottom; one scale serves every shelf, with a 28px floor so a small app stays readable. A shelf with no room folds its smallest apps into one "N more" block. Tall blocks show name, size (bold 18) and "X in Library"; short ones "Name · size".
 - **Ring (Tidybara Apps, one app opened):** a donut of the app's pieces in its age color, sized by space, the app itself first from the top; pieces left out are drawn in `track`, with slices of 3% or more labeled outside. The middle holds the app's letter tile, total and name. Beside it, "What goes with X": every piece with a tick box (the app itself always goes), its folder, its size and a "Password" tag for items in /Library. While the app runs, a caution banner ("X is open … Quit it first") with a Quit button sits under both.
 - **Sunburst (Tidybara Disk):** folders in `folder_ring` neutrals, files in size colors, names turned along their arcs, the total in the hole.
 - **In Cleanup:** a `got` outline and a 16px tick badge in the corner.
@@ -301,10 +318,12 @@ The display total and its place, a meta line (files · free space, or folders in
 In the map's place: "Scanning <name>", the running total at heavy 96, a strip of size-ramp squares that steps while it works, files and folders counted so far, and Cancel.
 
 ### App icons
-Ember night, for every app: an 824px square with 185px corners on a 1024px canvas, filled with a night gradient (`#2b2235` to `#100b17`), the subject in the Ember magma ramp. Each icon shows one piece being swept: Tidybara Disk's sunburst lifts its hottest outer slice out of the ring, Tidybara Dev's branch yard lifts its top build off its track. Tidybara itself is an open room (a `#f7eff8` U) with one block still in it and one rising out of it. Tidybara Apps drops an app tile and its files into a bin (a violet bin, `#6e5f7c` to `#4d3f5c`, rim `#8a7a98`). The lifted piece is the ramp's hottest step (`#fbd65a`) with a soft glow, and its empty place is a dashed outline. `apps/*/assets/icons/icon.svg` is the source; PNG, ICNS and ICO are rendered from it. At 16 to 48 px (the 16 and 32 px ICNS entries, `32x32.png`, and the ICO's 16, 32 and 48) they use `icon-small.svg` instead: the same idea in fewer, bolder pieces, without the dashed outline or the glow, which blur at that size. The apps no longer draw the mark in code.
+Ember night, for every app: an 824px square with 185px corners on a 1024px canvas, filled with a night gradient (`#2b2235` to `#100b17`), the subject in the Ember magma ramp. Each icon shows one piece being swept: Tidybara Disk's sunburst lifts its hottest outer slice out of the ring, Tidybara Dev's branch yard lifts its top build off its track. Tidybara itself is an open room (a `#f7eff8` U) with one block still in it and one rising out of it. Tidybara Apps drops an app tile and its files into a bin (a violet bin, `#6e5f7c` to `#4d3f5c`, rim `#8a7a98`). The lifted piece is the ramp's hottest step (`#fbd65a`) with a soft glow, and its empty place is a dashed outline. `app/apps/*/assets/icons/icon.svg` is the source; PNG, ICNS and ICO are rendered from it. At 16 to 48 px (the 16 and 32 px ICNS entries, `32x32.png`, and the ICO's 16, 32 and 48) they use `icon-small.svg` instead: the same idea in fewer, bolder pieces, without the dashed outline or the glow, which blur at that size. The apps no longer draw the mark in code.
 
 ### AI helper
-A 360px pane on the right, in the window's panel gap (Panels) or flush (Card). The top bar's "AI Helper" button (sparkle icon: three filled four-pointed stars) toggles it, filled accent while open; it shows once there are results. Header (48px): sparkle, "AI helper" (bold 15), a "Claude Code" pill (sunk, medium 12) once ready, then New chat (plus) and Close on the right, over a hairline. Before it is turned on: "Ask about this scan" (heavy 24), a lede, three fact rows on sunk, then "Turn On AI Helper" (Primary) and "Not Now". Setup states are one notice each (icon, bold line, muted line, Check Again): looking for Claude Code (spinner), not installed (mentions Claude Code or Codex, with a "Get Claude Code" link), not signed in (lock, the `claude` command with Copy), didn't answer. The chat: the person's questions right-aligned on sunk bubbles (max 260px), answers as plain text (regular 14), "Looked at …" lines faint 12 with a check, problems in caution 13, "Thinking…" with a spinner. A suggestion is a bordered card: "Suggested to clear" (bold 13), a row per item (checkbox, name medium 13, size right, reason muted 12), then a full-width Primary "Add N to Cleanup · size", replaced by "Added to Cleanup" once used. The question box: a 1px strong-border field with a 32px accent Send square (arrow up; sunk when empty), Enter sends and Shift+Enter breaks the line, and under it "Sends names, sizes and dates. Never what's inside your files." (faint 12). Suggested items are marked until added or the chat is cleared: a dashed accent outline (2px, 6 on 4 off) on Tidybara Disk's map and sunburst, and the sparkle in the accent color beside the size swatch on Tidybara Dev's and Tidybara Apps' rows.
+A pane on the right, 360px until its left edge is dragged (320 to 640px, always leaving 600 for the screen; remembered), in the window's panel gap (Panels) or flush (Card). The top bar's "AI Helper" button (sparkle icon: three filled four-pointed stars) toggles it, filled accent while open; it shows once there are results. Header (48px): sparkle, "AI helper" (bold 15), then on the right New Chat (`small_icon_button`, 28px, a pencil on a sheet; only once the chat has something in it) and Close, over a hairline. No chat history: a chat is about one scan, and nothing is saved. Before it is turned on: "Ask about this scan" (heavy 24), a lede, three fact rows on sunk, then "Turn On AI Helper" (Primary) and "Not Now". Setup states are one notice each (icon, bold line, muted line, Check Again): looking for Claude Code (spinner), not installed (names Claude Code, with a "Get Claude Code" link), not signed in (lock, the `claude` command with Copy), didn't answer. The chat: the person's questions in sunk bubbles on the right (at most 85% wide), their lines starting at the left, answers as plain text (regular 14), what it looked at in a row folded into one muted line (`widgets::steps`: a magnifying glass, "Looked at 4 things", an arrow; a click opens a sunk box listing each step with a check; while it works a spinner and the latest step; a single step is only its line), problems in caution 13, "Thinking…" with a spinner. A suggestion is a bordered card: "Suggested to clear" (bold 13), a row per item (checkbox, name medium 13, size right, reason muted 12), then a full-width Primary "Add N to Cleanup · size", replaced by "Added to Cleanup" once used. The question box: a 1px strong-border field, 12px inside and between its rows, holding, top to bottom, the chips it points at, the question (one row, growing), then "Add a file or folder" (`small_icon_button`, 32px, the @ icon) at the left and the 32px accent Send square (arrow up; sunk when empty) at the right. Enter sends and Shift+Enter breaks the line; chips alone can be sent. Under it "Only sends names, sizes and dates." (faint 12) at the left, and at the right the model and effort (`menu_button`: "Opus" medium 13, "Medium" muted, an arrow; the tooltip has the version once Claude Code has named it), its text ending where the box does. In a panel too narrow for both, the line about what is sent goes below. The menu opens upward: "Model" with Default, Haiku, Sonnet, Opus and Fable, then the `submenu` Effort with Low, Medium (at first), High, Extra high and Max. Both are remembered and count from the next question on, in the same chat. If Claude Code refuses one, the chat says why and the choice goes back.
+
+**Pointing at items.** A chip (`kit::widgets::chip`, 26px, sunk, radius 6): a folder or file icon (muted 14), the name (semibold 13, cut at 150px), the size (12 muted; while measuring a spinner, then the size counted so far beside it; "1.2 GB+" when measuring stopped at its limit; or "Can't read"), and an ×. Its tooltip is the path with home as ~; outside the scan it starts "Not in this scan: Tidybara measured it apart." Send waits while anything is measured. A sent question shows its chips, without ×, right-aligned over its bubble. Ways in: "Ask AI Helper About This" in every item's right-click menu (Tidybara Disk's list and map, Tidybara Dev's and Tidybara Apps' rows; `flows::helper::ask_menu` gives rows without a menu one that holds only it), which opens the panel; and the picker above "Add a file or folder": a search field ("Search this scan"), "Biggest in this scan" or "In this scan" with up to 8 two-line rows (`menu::Item` with a detail: icon, name medium 13, size right, the folder it is in faint 12), then "Anywhere on this Mac" with Choose a File… and Choose a Folder… (the Finder panel). Something outside the scan is measured apart (`sweep` scanner), one at a time and for at most 20 seconds, after which it settles for "at least" what it counted, and only its name, size, date and biggest contents reach Claude Code; it can be talked about, never suggested. Suggested items are marked until added or the chat is cleared: a dashed accent outline (2px, 6 on 4 off) on Tidybara Disk's map and sunburst, and the sparkle in the accent color beside the size swatch on Tidybara Dev's and Tidybara Apps' rows.
 
 ## Do's and Don'ts
 
@@ -319,6 +338,7 @@ A 360px pane on the right, in the window's panel gap (Panels) or flush (Card). T
 ### Don't:
 - **Don't** add category colors, numbered plates or a "Color by" switch; they were removed on purpose.
 - **Don't** restyle locally: no app-specific palettes, fonts, radii or button drawing. Extend `kit` instead.
+- **Don't** pick a margin by eye: use `theme::space`.
 - **Don't** use `danger` for anything but permanent delete.
 - **Don't** show a figure promising space an action does not free.
 - **Don't** put shadows on panels, rows, buttons or tiles.

@@ -145,7 +145,7 @@ fn tool_list() -> Value {
         },
         {
             "name": "item",
-            "description": "One file or folder by its full path: size, file count, age, the app's note, and the biggest items directly inside it.",
+            "description": "One file or folder by its full path: size, file count, age, the app's note, and the biggest items directly inside it. Works for what the person pointed at too, even outside the scan (outside_the_scan).",
             "inputSchema": {
                 "type": "object",
                 "properties": { "path": { "type": "string" } },
@@ -154,7 +154,7 @@ fn tool_list() -> Value {
         },
         {
             "name": PROPOSE,
-            "description": "Suggest items for the person to clear. They are shown as a list the person can tick and add to Cleanup; nothing is moved or deleted. Only suggest items from the scan, by full path, each with a short reason.",
+            "description": "Suggest items for the person to clear. They are shown as a list the person can tick and add to Cleanup; nothing is moved or deleted. Only suggest items from the scan (never one outside_the_scan), by full path, each with a short reason.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -239,13 +239,13 @@ pub fn call(snapshot: &Snapshot, tool: &str, args: &Value, now: u64) -> Result<S
             let (found, missing): (Vec<&str>, Vec<&str>) = items
                 .iter()
                 .filter_map(|item| item["path"].as_str())
-                .partition(|path| snapshot.item(path).is_some());
+                .partition(|path| snapshot.scanned_item(path).is_some());
             if found.is_empty() {
                 return Err("None of these are in the scan; nothing was shown.".into());
             }
             let total: u64 = found
                 .iter()
-                .filter_map(|path| snapshot.item(path))
+                .filter_map(|path| snapshot.scanned_item(path))
                 .map(|item| item.size)
                 .sum();
             json!({
@@ -275,6 +275,9 @@ fn describe(snapshot: &Snapshot, item: &Item, now: u64) -> Value {
     }
     if let Some(note) = &item.note {
         value["note"] = note.clone().into();
+    }
+    if item.outside {
+        value["outside_the_scan"] = true.into();
     }
     if snapshot.in_cleanup.iter().any(|p| p == &item.path) {
         value["in_cleanup"] = true.into();
@@ -328,7 +331,7 @@ mod tests {
             files: 1,
             modified: 0,
             folder,
-            note: None,
+            ..Default::default()
         };
         Snapshot {
             app: "Tidybara Disk".into(),
@@ -345,6 +348,7 @@ mod tests {
                 item("/home/Movies/small.mov", 10_000_000, false),
             ],
             truncated: true,
+            ..Default::default()
         }
     }
 
@@ -478,6 +482,62 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn items_the_person_pointed_at_can_be_looked_at_but_not_proposed() {
+        let mut snapshot = sample();
+        snapshot.referenced = vec![
+            Item {
+                path: "/elsewhere/Archive".into(),
+                size: 7_000_000,
+                folder: true,
+                outside: true,
+                ..Default::default()
+            },
+            Item {
+                path: "/elsewhere/Archive/old.zip".into(),
+                size: 5_000_000,
+                outside: true,
+                ..Default::default()
+            },
+            // Too small to be among the biggest, but pointed at.
+            Item {
+                path: "/home/Movies/tiny.txt".into(),
+                size: 10,
+                ..Default::default()
+            },
+        ];
+        let text = call(&snapshot, "item", &json!({"path":"/elsewhere/Archive"}), 0).unwrap();
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["outside_the_scan"], true);
+        assert_eq!(
+            value["biggest_inside"][0]["path"],
+            "/elsewhere/Archive/old.zip"
+        );
+        assert!(
+            call(
+                &snapshot,
+                "item",
+                &json!({"path":"/home/Movies/tiny.txt"}),
+                0
+            )
+            .is_ok()
+        );
+
+        let text = call(
+            &snapshot,
+            PROPOSE,
+            &json!({"items":[
+                {"path":"/home/Movies/tiny.txt","reason":"small"},
+                {"path":"/elsewhere/Archive","reason":"old"}
+            ]}),
+            0,
+        )
+        .unwrap();
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["shown"], 1);
+        assert_eq!(value["not_in_the_scan"][0], "/elsewhere/Archive");
     }
 
     #[test]

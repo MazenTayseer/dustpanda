@@ -27,6 +27,11 @@ pub struct Snapshot {
     pub items: Vec<Item>,
     /// Smaller items were left out.
     pub truncated: bool,
+    /// What the person pointed at in their questions, with the biggest items directly
+    /// inside: items of the scan too small to be listed, and files and folders outside
+    /// it (`outside`).
+    #[serde(default)]
+    pub referenced: Vec<Item>,
 }
 
 /// One file or folder.
@@ -41,6 +46,9 @@ pub struct Item {
     /// What the app knows about it (Tidybara Dev: how it comes back).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Not in the scan: the person pointed at it, and Tidybara measured it apart.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outside: bool,
 }
 
 impl Snapshot {
@@ -67,19 +75,31 @@ impl Snapshot {
         serde_json::from_slice(&bytes).map_err(io::Error::other)
     }
 
-    /// The item at `path`.
+    /// Every item: the scan's biggest, then what the person pointed at.
+    fn all(&self) -> impl Iterator<Item = &Item> {
+        self.items.iter().chain(&self.referenced)
+    }
+
+    /// The item at `path`, listed or pointed at.
     pub fn item(&self, path: &str) -> Option<&Item> {
         let path = trim(path);
-        self.items.iter().find(|item| item.path == path)
+        self.all().find(|item| item.path == path)
+    }
+
+    /// The item at `path` when it is in the scan (not measured apart).
+    pub fn scanned_item(&self, path: &str) -> Option<&Item> {
+        let path = trim(path);
+        self.all().find(|item| item.path == path && !item.outside)
     }
 
     /// The items directly inside `path`, biggest first.
     pub fn children(&self, path: &str) -> Vec<&Item> {
         let path = trim(path);
+        let mut seen = std::collections::HashSet::new();
         let mut children: Vec<&Item> = self
-            .items
-            .iter()
+            .all()
             .filter(|item| Path::new(&item.path).parent() == Some(Path::new(path)))
+            .filter(|item| seen.insert(item.path.as_str()))
             .collect();
         children.sort_by_key(|item| std::cmp::Reverse(item.size));
         children
@@ -223,7 +243,7 @@ mod tests {
             files: 1,
             modified: 0,
             folder,
-            note: None,
+            ..Default::default()
         };
         Snapshot {
             app: "Tidybara Disk".into(),
@@ -239,6 +259,7 @@ mod tests {
                 item("/home/Movies/small.mov", 10, false),
             ],
             truncated: false,
+            ..Default::default()
         }
     }
 

@@ -17,7 +17,7 @@ pub fn last_opened(apps: &[PathBuf]) -> Vec<Option<u64>> {
     if apps.is_empty() {
         return Vec::new();
     }
-    let output = Command::new("mdls")
+    let output = Command::new("/usr/bin/mdls")
         .args(["-raw", "-name", "kMDItemLastUsedDate"])
         .args(apps)
         .output();
@@ -41,7 +41,7 @@ pub fn parse_mdls(text: &str) -> Vec<Option<u64>> {
 /// The bundle id of every app Spotlight knows of, wherever it is, or None when Spotlight
 /// doesn't answer (indexing off, or `mdfind` failed).
 pub fn known_bundle_ids() -> Option<HashSet<String>> {
-    let output = Command::new("mdfind")
+    let output = Command::new("/usr/bin/mdfind")
         .args([
             "-attr",
             "kMDItemCFBundleIdentifier",
@@ -67,7 +67,10 @@ pub fn parse_mdfind_ids(text: &str) -> HashSet<String> {
 
 /// The programs running now, by the path of their executable.
 pub fn running_programs() -> Vec<PathBuf> {
-    match Command::new("ps").args(["-axww", "-o", "comm="]).output() {
+    match Command::new("/bin/ps")
+        .args(["-axww", "-o", "comm="])
+        .output()
+    {
         Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
             .lines()
             .map(|l| PathBuf::from(l.trim()))
@@ -83,7 +86,7 @@ pub fn is_running(bundle: &Path, programs: &[PathBuf]) -> bool {
 
 /// Asks an app to quit, as quitting it from the Dock does (it may ask to save first).
 pub fn quit(bundle_id: &str) -> Result<(), String> {
-    let status = Command::new("osascript")
+    let status = Command::new("/usr/bin/osascript")
         .args([
             "-e",
             "on run argv",
@@ -115,35 +118,38 @@ end run";
 
 /// The shell script the administrator runs. Each item comes as its path and the real
 /// folder it was checked in (and, for the Trash, its place there and the Trash's real
-/// folder). Just before removing it, the script checks again that the item's folder still
-/// resolves to that real folder and the item is not a symlink, so nothing swapped in
-/// while the password was being asked for is removed as root. It stops at the first
-/// item that changed (exit 3) or failed. What goes to the Trash is then given to the
-/// Trash's owner (you), so it can be dragged back and emptying the Trash needs no
-/// password.
+/// folder). It first goes into the folder it will change and checks that this is still that
+/// real folder, then removes by name from there, so nothing swapped in while the password
+/// was being asked for is removed, or written to, as root. An item that is a symlink is
+/// refused, and a disk mounted inside one is never entered. It stops at the first item
+/// that changed (exit 3) or failed.
+///
+/// What goes to the Trash keeps its owner. Handing it to you (`chown -R`) would hand over
+/// whatever a program had hard-linked into it, such as a system file.
 pub fn admin_shell(how: Removal) -> &'static str {
     match how {
         Removal::Delete => {
             r#"while [ "$#" -gt 0 ]; do
 p="$1"; want="$2"; shift 2
-[ ! -L "$p" ] || exit 3
-got="$(cd -P -- "$(/usr/bin/dirname -- "$p")" && pwd -P)" || exit 3
-[ "$got" = "$want" ] || exit 3
-/bin/rm -rf -- "$p" || exit 1
+cd -P -- "${p%/*}/" || exit 3
+[ "$(/bin/pwd -P)" = "$want" ] || exit 3
+name="./${p##*/}"
+[ ! -L "$name" ] || exit 3
+/bin/rm -rfx -- "$name" || exit 1
 done"#
         }
         Removal::Trash => {
             r#"while [ "$#" -gt 0 ]; do
 p="$1"; want="$2"; spot="$3"; trash="$4"; shift 4
-[ ! -L "$p" ] || exit 3
-got="$(cd -P -- "$(/usr/bin/dirname -- "$p")" && pwd -P)" || exit 3
+got="$(cd -P -- "${p%/*}/" && /bin/pwd -P)" || exit 3
 [ "$got" = "$want" ] || exit 3
-[ ! -e "$spot" ] && [ ! -L "$spot" ] || exit 3
-got="$(cd -P -- "$(/usr/bin/dirname -- "$spot")" && pwd -P)" || exit 3
-[ "$got" = "$trash" ] || exit 3
-/bin/mv -n -- "$p" "$spot" || exit 1
-owner="$(/usr/bin/stat -f '%u:%g' -- "$trash")" || exit 1
-/usr/sbin/chown -R -P "$owner" "$spot" || exit 1
+from="$want/${p##*/}"
+[ ! -L "$from" ] || exit 3
+cd -P -- "${spot%/*}/" || exit 3
+[ "$(/bin/pwd -P)" = "$trash" ] || exit 3
+name="./${spot##*/}"
+[ ! -e "$name" ] && [ ! -L "$name" ] || exit 3
+/bin/mv -n -- "$from" "$name" || exit 1
 done"#
         }
     }
@@ -245,7 +251,7 @@ pub fn remove_as_admin(
         ));
     }
     let args = admin_args(paths, how, places)?;
-    let out = Command::new("osascript")
+    let out = Command::new("/usr/bin/osascript")
         .arg("-e")
         .arg(ADMIN_SCRIPT)
         .arg(admin_shell(how))
@@ -345,10 +351,12 @@ mod tests {
         assert!(ADMIN_SCRIPT.contains("quoted form of item 1 of argv"));
         assert!(ADMIN_SCRIPT.contains("quoted form of item i of argv"));
         assert!(ADMIN_SCRIPT.contains("with administrator privileges"));
-        assert!(admin_shell(Removal::Delete).contains("/bin/rm -rf -- \"$p\""));
-        assert!(admin_shell(Removal::Trash).contains("/bin/mv -n -- \"$p\" \"$spot\""));
-        // In the Trash it is the Trash owner's, not root's, and symlinks inside are not followed.
-        assert!(admin_shell(Removal::Trash).contains("/usr/sbin/chown -R -P \"$owner\" \"$spot\""));
+        assert!(admin_shell(Removal::Delete).contains("/bin/rm -rfx -- \"$name\""));
+        assert!(admin_shell(Removal::Trash).contains("/bin/mv -n -- \"$from\" \"$name\""));
+        // Root never gives files away: a system file may be hard-linked into an item.
+        for how in [Removal::Delete, Removal::Trash] {
+            assert!(!admin_shell(how).contains("chown"));
+        }
     }
 
     /// Runs the administrator's shell script as the current user, the way the
@@ -420,10 +428,14 @@ mod tests {
         std::fs::remove_file(&spot).unwrap();
         assert_eq!(run_admin_shell(Removal::Trash, &args), Some(0));
         assert!(!item.exists() && spot.exists());
-        // It belongs to whoever owns the Trash.
-        use std::os::unix::fs::MetadataExt;
-        let (moved, trash) = (spot.metadata().unwrap(), trash.metadata().unwrap());
-        assert_eq!((moved.uid(), moved.gid()), (trash.uid(), trash.gid()));
+
+        // The Trash was swapped for a link after it was checked: nothing lands there.
+        std::fs::write(&item, "").unwrap();
+        std::fs::remove_file(&spot).unwrap();
+        std::fs::rename(&trash, real.join("Trash.old")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, &trash).unwrap();
+        assert_eq!(run_admin_shell(Removal::Trash, &args), Some(3));
+        assert!(item.exists() && !elsewhere.join("com.x.plist").exists());
     }
 
     #[test]

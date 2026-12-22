@@ -530,7 +530,8 @@ fn the_password_step_waits_beside_the_window() {
     harness
         .state_mut()
         .screen
-        .apply(&ctx, Action::Remove(vec![docker], Removal::Trash));
+        // Not the Trash: that would be this computer's own.
+        .apply(&ctx, Action::Remove(vec![docker], Removal::Delete));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while harness
         .query_by_label("Waiting for your password…")
@@ -549,7 +550,7 @@ fn the_password_step_waits_beside_the_window() {
     act(&mut harness, Action::DismissError);
     assert!(!daemon.exists());
     let toast = harness.state().screen.toast_text().unwrap_or_default();
-    assert!(toast.starts_with("Moved 1 app to the Trash"), "{toast}");
+    assert!(toast.starts_with("Deleted 1 app"), "{toast}");
 }
 
 #[test]
@@ -611,4 +612,22 @@ fn the_ai_helper_suggests_whole_apps_and_marks_them_in_the_list() {
     harness.run_steps(3);
     assert_eq!(harness.state().screen.cleanup_len(), 2);
     assert!(harness.state().screen.suggested.is_empty());
+}
+
+/// ⌘ and a click puts an app in Cleanup, from the list and from its shelf, and the same
+/// again takes it out.
+#[test]
+fn command_click_puts_an_app_in_cleanup_and_takes_it_out() {
+    use egui::accesskit::Role;
+    let (_dir, places) = computer();
+    let mut harness = harness(Theme::Light, places);
+    for role in [Role::ListItem, Role::Button] {
+        for expected in [1, 0] {
+            harness
+                .get_by_role_and_label(role, "Docker")
+                .click_modifiers(egui::Modifiers::COMMAND);
+            harness.run_steps(3);
+            assert_eq!(harness.state().screen.cleanup_len(), expected, "{role:?}");
+        }
+    }
 }

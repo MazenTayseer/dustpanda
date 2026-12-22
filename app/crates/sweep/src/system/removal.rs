@@ -59,8 +59,15 @@ pub fn remove_path(path: &Path, how: Removal) -> Result<(), RemoveError> {
             message: format!("Could not move {} to the Trash: {e}", path.display()),
             trash_failed: true,
         }),
-        Removal::Delete => delete_path(path)
-            .map_err(|e| RemoveError::refused(format!("Could not delete {}: {e}", path.display()))),
+        Removal::Delete => delete_path(path).map_err(|e| {
+            // A folder may be half gone by then, and its size in the scan is the old one.
+            let rescan = if path.is_dir() {
+                ". Some of it may be gone already: rescan to see what is left"
+            } else {
+                ""
+            };
+            RemoveError::refused(format!("Could not delete {}: {e}{rescan}", path.display()))
+        }),
     }
 }
 
@@ -90,9 +97,167 @@ pub fn plan(tree: &Tree, id: NodeId, context: &Context) -> Result<PathBuf, Strin
 fn delete_path(path: &Path) -> std::io::Result<()> {
     // `symlink_metadata` describes a symlink itself, so a link to a folder is removed as a file.
     if fs::symlink_metadata(path)?.is_dir() {
-        fs::remove_dir_all(path)
+        folder::delete(path)
     } else {
         fs::remove_file(path)
+    }
+}
+
+/// Deleting a folder with everything inside, a little slower than it could be.
+#[cfg(unix)]
+mod folder {
+    use rustix::fs::{AtFlags, CWD, Dev, Dir, FileType, Mode, OFlags};
+    use rustix::io::Errno;
+    use std::ffi::CStr;
+    use std::io;
+    use std::os::fd::OwnedFd;
+    use std::path::Path;
+
+    /// Files deleted between short pauses, and how long each pause is. Every deleted file is
+    /// news macOS sends to every app that watches the disk (Spotlight, Time Machine, editors).
+    /// Deleting 150,000 files at full speed kept its `fseventsd` service above 100% CPU and
+    /// made the whole Mac stutter; these pauses lower that by about a third, for a delete
+    /// about 1.5 times as long.
+    const FILES_PER_PAUSE: usize = 500;
+    const PAUSE: std::time::Duration = std::time::Duration::from_millis(10);
+
+    /// Deletes `folder` with everything inside. Works on open folders, never on paths, so
+    /// a folder swapped for a link meanwhile leads nowhere else: links are removed
+    /// themselves, never followed. What something else deletes first is fine.
+    pub fn delete(folder: &Path) -> io::Result<()> {
+        let dir = open(CWD, folder)?;
+        let disk = rustix::fs::fstat(&dir)?.st_dev;
+        empty(&dir, disk, &mut 0)?;
+        gone(rustix::fs::unlinkat(CWD, folder, AtFlags::REMOVEDIR))
+    }
+
+    fn open(at: impl std::os::fd::AsFd, name: impl rustix::path::Arg) -> Result<OwnedFd, Errno> {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        rustix::fs::openat(at, name, flags, Mode::empty())
+    }
+
+    /// Deletes everything in `dir`, pausing every `FILES_PER_PAUSE` files. `deleted` counts
+    /// across the whole folder.
+    fn empty(dir: &OwnedFd, disk: Dev, deleted: &mut usize) -> io::Result<()> {
+        // Listed first: deleting while reading a folder can skip some of it.
+        let entries = Dir::read_from(dir)?.collect::<Result<Vec<_>, _>>()?;
+        for entry in entries {
+            let name = entry.file_name();
+            if name == c"." || name == c".." {
+                continue;
+            }
+            let is_folder = match entry.file_type() {
+                FileType::Directory => true,
+                // Some disks don't say: opening it as a folder tells.
+                FileType::Unknown => true,
+                _ => false,
+            };
+            remove(dir, name, is_folder, disk, deleted)?;
+            *deleted += 1;
+            if (*deleted).is_multiple_of(FILES_PER_PAUSE) {
+                std::thread::sleep(PAUSE);
+            }
+        }
+        Ok(())
+    }
+
+    /// Deletes one entry of `dir`, listed as a folder or not. A folder on another disk than
+    /// `disk` stops it: `plan` refuses a folder with a disk mounted in it, but one can be
+    /// mounted after that check.
+    pub(super) fn remove(
+        dir: &OwnedFd,
+        name: &CStr,
+        is_folder: bool,
+        disk: Dev,
+        deleted: &mut usize,
+    ) -> io::Result<()> {
+        if is_folder {
+            match open(dir, name) {
+                Ok(child) => {
+                    if rustix::fs::fstat(&child)?.st_dev != disk {
+                        return Err(io::Error::other(format!(
+                            "another disk is mounted at {}",
+                            name.to_string_lossy()
+                        )));
+                    }
+                    empty(&child, disk, deleted)?;
+                    return gone(rustix::fs::unlinkat(dir, name, AtFlags::REMOVEDIR));
+                }
+                Err(Errno::NOENT) => return Ok(()),
+                // Not a folder (any more): a link or a file, removed as such.
+                Err(Errno::NOTDIR | Errno::LOOP) => {}
+                Err(err) => return Err(err.into()),
+            }
+        }
+        gone(rustix::fs::unlinkat(dir, name, AtFlags::empty()))
+    }
+
+    /// Something that is gone already counts as deleted.
+    fn gone(result: Result<(), Errno>) -> io::Result<()> {
+        match result {
+            Ok(()) | Err(Errno::NOENT) => Ok(()),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::fs;
+
+        /// While a folder is deleted, another program swaps a folder in it for a link:
+        /// the link goes, what it points to stays.
+        #[test]
+        fn a_folder_swapped_for_a_link_is_not_followed() {
+            let temp = tempfile::tempdir().unwrap();
+            let (doomed, precious) = (temp.path().join("doomed"), temp.path().join("precious"));
+            fs::create_dir(&doomed).unwrap();
+            fs::create_dir(&precious).unwrap();
+            fs::write(precious.join("work.txt"), "work").unwrap();
+            let dir = open(CWD, &doomed).unwrap();
+            let disk = rustix::fs::fstat(&dir).unwrap().st_dev;
+
+            // Listed as a folder, a link by the time it is its turn.
+            std::os::unix::fs::symlink(&precious, doomed.join("package")).unwrap();
+            remove(&dir, c"package", true, disk, &mut 0).unwrap();
+            assert!(doomed.join("package").symlink_metadata().is_err());
+            assert!(precious.join("work.txt").exists());
+
+            // The folder itself, swapped after it was checked: refused.
+            fs::remove_dir(&doomed).unwrap();
+            std::os::unix::fs::symlink(&precious, &doomed).unwrap();
+            assert!(delete(&doomed).is_err());
+            assert!(precious.join("work.txt").exists());
+        }
+
+        #[test]
+        fn what_is_already_gone_does_not_stop_the_delete() {
+            let temp = tempfile::tempdir().unwrap();
+            let dir = open(CWD, temp.path()).unwrap();
+            let disk = rustix::fs::fstat(&dir).unwrap().st_dev;
+            for is_folder in [true, false] {
+                remove(&dir, c"gone", is_folder, disk, &mut 0).unwrap();
+            }
+        }
+
+        #[test]
+        fn a_folder_on_another_disk_is_not_entered() {
+            let temp = tempfile::tempdir().unwrap();
+            fs::create_dir(temp.path().join("mounted")).unwrap();
+            fs::write(temp.path().join("mounted/file"), "").unwrap();
+            let dir = open(CWD, temp.path()).unwrap();
+            let elsewhere = rustix::fs::fstat(&dir).unwrap().st_dev + 1;
+            assert!(remove(&dir, c"mounted", true, elsewhere, &mut 0).is_err());
+            assert!(temp.path().join("mounted/file").exists());
+        }
+    }
+}
+
+#[cfg(not(unix))]
+mod folder {
+    /// Deletes a folder with everything inside; links are removed themselves.
+    pub fn delete(folder: &std::path::Path) -> std::io::Result<()> {
+        std::fs::remove_dir_all(folder)
     }
 }
 
@@ -223,8 +388,12 @@ mod tests {
         assert_eq!(worker.wait(), Some(7));
 
         let lost = Worker::<()>::start(1, |_| panic!("lost")).unwrap();
-        while lost.poll() == Polled::Working {
-            std::thread::yield_now();
-        }
+        let answer = loop {
+            match lost.poll() {
+                Polled::Working => std::thread::yield_now(),
+                answer => break answer,
+            }
+        };
+        assert_eq!(answer, Polled::Lost);
     }
 }

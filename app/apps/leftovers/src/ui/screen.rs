@@ -10,7 +10,8 @@ use crate::system;
 use eframe::egui::{self, Align, Layout, Margin, Ui};
 use flows::{Collector, Review};
 use kit::format;
-use kit::frame::{self, PANEL_GAP, Surface, Tone};
+use kit::frame::{self, Surface, Tone};
+use kit::theme::space;
 use kit::theme::{self, Palette, ThemeId};
 use kit::widgets::icons::Icon;
 use kit::widgets::{self, Kind, Nav};
@@ -767,6 +768,7 @@ fn toolbar(
     searching: bool,
     disk_name: &str,
     nav: bool,
+    helper: &mut dyn FnMut(&mut Ui),
     actions: &mut Vec<Action>,
 ) {
     ui.spacing_mut().item_spacing.x = 2.0;
@@ -789,11 +791,12 @@ fn toolbar(
         None => vec![(disk_name.to_string(), false), (place.to_string(), false)],
     };
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        ui.add_space(12.0);
+        ui.add_space(space::INSET - space::ICON_BUTTON_SLACK);
         ui.spacing_mut().item_spacing.x = 10.0;
         if widgets::settings_button(ui).clicked() {
             actions.push(Action::ShowSettings);
         }
+        helper(ui);
         if widgets::button_sized(ui, "Choose App…", Kind::Normal, !searching, 36.0)
             .on_hover_text("Pick an app anywhere on your Mac to see what it keeps")
             .clicked()
@@ -821,13 +824,8 @@ fn toolbar(
 }
 
 /// A problem, across the top of the work area, with a way to dismiss it.
-fn error_strip(ui: &mut Ui, message: &str, actions: &mut Vec<Action>) {
-    let margin = Margin {
-        left: PANEL_GAP,
-        right: PANEL_GAP,
-        top: 0,
-        bottom: PANEL_GAP,
-    };
+fn error_strip(ui: &mut Ui, surface: Surface, message: &str, actions: &mut Vec<Action>) {
+    let margin = surface.banner_margin();
     if frame::banner(ui, Tone::Caution, message, &["Dismiss"], margin).is_some() {
         actions.push(Action::DismissError);
     }
@@ -907,7 +905,7 @@ impl flows::Screen for Screen {
     /// The bar's contents, right of the window buttons: Installed and Already removed,
     /// the search, Choose App and Settings.
     /// The top bar's contents; `surface` is the body's (a card has no back and forward).
-    fn toolbar(&mut self, ui: &mut Ui, surface: Surface) {
+    fn toolbar(&mut self, ui: &mut Ui, surface: Surface, helper: &mut dyn FnMut(&mut Ui)) {
         let p = theme::palette(ui.ctx());
         let collected = self.collector.ids();
         let home = self.home();
@@ -919,6 +917,7 @@ impl flows::Screen for Screen {
             flows::Screen::busy(self),
             &self.disk_name,
             surface == Surface::Panels,
+            helper,
             &mut actions,
         );
         self.queued.extend(actions);
@@ -966,7 +965,7 @@ impl flows::Screen for Screen {
         let mut actions = Vec::new();
         let shown = shown!(self, p, &collected, home.as_deref());
         if let Some(message) = &self.error {
-            error_strip(ui, message, &mut actions);
+            error_strip(ui, surface, message, &mut actions);
         }
         frame::side_panel(
             ui,
@@ -990,8 +989,12 @@ impl flows::Screen for Screen {
             }),
             Some(shown) => {
                 frame::main_header(ui, |ui| header::header(ui, shown, &mut actions));
-                let margin = if shown.opened().is_some() { 16 } else { 8 };
-                frame::pane(ui, surface, Margin::same(margin), |ui| {
+                let margin = if shown.opened().is_some() {
+                    space::INSET
+                } else {
+                    space::CHART_INSET
+                };
+                frame::pane(ui, surface, Margin::same(margin as i8), |ui| {
                     if let Some(entry) = shown.opened() {
                         opened::opened(ui, shown, entry, &mut actions);
                     } else if shown.apps().is_empty() {

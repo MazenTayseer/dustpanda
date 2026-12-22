@@ -336,6 +336,47 @@ fn the_basket_waits_while_a_section_is_busy() {
 }
 
 /// Tidybara Dev's tools, made up and slow: the scan stays busy for a while.
+/// Asking for a scan while one runs is refused with a toast in the corner, whether or not
+/// another section's results keep the Cleanup bar on screen.
+#[test]
+fn a_refused_scan_says_so_in_the_corner_with_and_without_the_basket() {
+    let code = atlas_project();
+    let home = temp_dir();
+    let files = temp_dir();
+    write(files.path(), &[("notes.txt", 9_000)]);
+    for bar in [0.0, kit::frame::CLEANUP_BAR_HEIGHT] {
+        let mut harness = if bar > 0.0 {
+            disk_scanned(files.path())
+        } else {
+            harness(Theme::Dark)
+        };
+        let app = harness.state_mut();
+        app.section = Section::Dev;
+        app.dev
+            .look_for_tools_in(home.path().to_path_buf(), slow_tools);
+        app.dev.start_scan(code.path().to_path_buf());
+        app.dev.start_scan(code.path().to_path_buf());
+        harness.run_steps(3);
+        assert!(harness.state().dev.busy());
+        let window = harness.ctx.content_rect();
+        let words = harness.get_by_label("A scan is already running.").rect();
+        assert!(
+            (words.right() - (window.right() - 24.0 - 16.0)).abs() <= 1.0,
+            "{words}"
+        );
+        assert!(
+            (words.bottom() - (window.bottom() - bar - 24.0 - 9.0)).abs() <= 1.0,
+            "{words}"
+        );
+        let name = if bar > 0.0 {
+            "toast-bar"
+        } else {
+            "toast-scanning"
+        };
+        screenshot(&mut harness, name);
+    }
+}
+
 fn slow_tools(_: &Path, _: &AtomicBool) -> Vec<devsweep::tools::ToolItem> {
     std::thread::sleep(Duration::from_secs(2));
     Vec::new()

@@ -5,6 +5,7 @@ use crate::ui::views::View;
 use crate::ui::widgets::{self, Kind};
 use crate::ui::{Action, Scan, format, theme};
 use eframe::egui::{self, Align2, Rect, RichText, Sense, Ui, pos2, vec2};
+use kit::theme::space;
 use std::time::Duration;
 use sweep::scan::{NodeKind, Summary, Tree};
 use sweep::system::protection::Protection;
@@ -171,13 +172,13 @@ pub fn selection_bar(
     } = scan;
     let p = theme::palette(ui.ctx());
     let compact = compact(ui);
-    let side = 14.0;
+    let side = space::INSET;
     ui.painter().hline(
         ui.max_rect().x_range(),
         ui.max_rect().top(),
         egui::Stroke::new(1.0, p.border),
     );
-    ui.add_space(14.0);
+    ui.add_space(space::INSET);
     let Some(id) = view.selected.filter(|&id| tree.contains(id)) else {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(side as i8, 0))
@@ -187,7 +188,7 @@ pub fn selection_bar(
                         .color(p.text_muted),
                 );
             });
-        ui.add_space(14.0);
+        ui.add_space(space::INSET);
         return;
     };
     let node = tree.node(id);
@@ -197,18 +198,12 @@ pub fn selection_bar(
         tree.name(id)
     };
 
-    // The name and size on one line.
-    ui.horizontal(|ui| {
-        ui.add_space(side);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_space(side);
-            ui.label(RichText::new(format::bytes(node.size)).font(theme::bold(15.0)));
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.add(egui::Label::new(RichText::new(&name).font(theme::bold(15.0))).truncate())
-                    .on_hover_text(&name);
-            });
+    egui::Frame::new()
+        .inner_margin(egui::Margin::symmetric(side as i8, 0))
+        .show(ui, |ui| {
+            let width = ui.available_width();
+            widgets::name_and_size(ui, name, node.size, width);
         });
-    });
     // Why it has to stay, or where it is.
     let blocked = match protection {
         Some(Protection::Blocked(why)) => Some(why.as_str()),
@@ -290,5 +285,5 @@ pub fn selection_bar(
             }
         });
     });
-    ui.add_space(14.0);
+    ui.add_space(space::INSET);
 }

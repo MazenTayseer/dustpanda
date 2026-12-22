@@ -9,6 +9,7 @@ mod fonts;
 mod ramp;
 mod themes;
 
+pub mod space;
 pub mod text;
 
 pub use fonts::{Font, bold, condensed, heavy, medium, mono, regular, semibold};
@@ -246,10 +247,11 @@ fn style(ctx: &egui::Context, theme: Theme, p: &Palette) {
         style.spacing.item_spacing = egui::vec2(8.0, 6.0);
         style.spacing.button_padding = egui::vec2(16.0, 8.0);
         style.spacing.interact_size.y = CONTROL_HEIGHT;
-        style.interaction.selectable_labels = false;
+        style.interaction.selectable_labels = true;
 
         let v = &mut style.visuals;
         v.dark_mode = p.dark;
+        v.interact_cursor = Some(egui::CursorIcon::PointingHand);
         v.panel_fill = p.ground;
         v.window_fill = p.bg;
         v.extreme_bg_color = p.bg;

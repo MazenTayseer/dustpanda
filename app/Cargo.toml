@@ -6,6 +6,8 @@ members = ["apps/*", "crates/*"]
 edition = "2024"
 rust-version = "1.95"
 license = "MIT OR Apache-2.0"
+# These are apps, not libraries for crates.io.
+publish = false
 
 # Versions shared by every app and crate, so they all use the same egui.
 [workspace.dependencies]

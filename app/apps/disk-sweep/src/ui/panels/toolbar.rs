@@ -6,8 +6,9 @@ use crate::ui::views::{MapView, View};
 use crate::ui::widgets::icons::Icon;
 use crate::ui::widgets::{self, Nav};
 use crate::ui::{Action, Places, RecentScan, file_name};
-use eframe::egui::{self, Align, Layout, RectAlign, Ui};
-use sweep::scan::Tree;
+use eframe::egui::{Align, Layout, RectAlign, Ui};
+use kit::theme::space;
+use sweep::scan::{Session, Tree};
 
 /// Back and forward, at the start of a standalone window's bar.
 pub fn nav(ui: &mut Ui, view: &View, actions: &mut Vec<Action>) {
@@ -19,16 +20,20 @@ pub fn nav(ui: &mut Ui, view: &View, actions: &mut Vec<Action>) {
     }
 }
 
-/// The bar above the results, after `nav` in a standalone window.
+/// The bar above the results, after `nav` in a standalone window (nothing before a scan).
 pub fn show(
     ui: &mut Ui,
-    tree: &Tree,
+    session: &Session,
     view: &View,
-    scanning: bool,
     places: &Places,
     recent: &[RecentScan],
+    helper: &mut dyn FnMut(&mut Ui),
     actions: &mut Vec<Action>,
 ) {
+    let Some(tree) = session.tree() else {
+        return;
+    };
+    let scanning = session.is_scanning();
     ui.spacing_mut().item_spacing.x = 2.0;
 
     // Where the map is: the folders above the scan, then the scan's own folders down to
@@ -49,18 +54,18 @@ pub fn show(
         (name, true)
     }));
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        ui.add_space(12.0);
+        ui.add_space(space::INSET - space::ICON_BUTTON_SLACK);
         ui.spacing_mut().item_spacing.x = 10.0;
         settings_button(ui, actions);
+        helper(ui);
         let (scan, more) =
             widgets::split_button(ui, "Scan Folder…", "Scan another place", !scanning);
         if scan.clicked() {
             actions.push(Action::ChooseFolder);
         }
-        egui::Popup::menu(&more)
-            .align(RectAlign::BOTTOM_END)
-            .gap(6.0)
-            .show(|ui| places_menu::show(ui, places, recent, Some(&tree.root_path), actions));
+        widgets::menu::dropdown(&more, RectAlign::BOTTOM_END, 280.0, |ui| {
+            places_menu::show(ui, places, recent, Some(&tree.root_path), actions)
+        });
         let can_rescan = !scanning && !tree.node(view.zoom).flags.other_volume;
         if widgets::icon_button(ui, Icon::Rescan, "Rescan this folder", false, can_rescan).clicked()
         {

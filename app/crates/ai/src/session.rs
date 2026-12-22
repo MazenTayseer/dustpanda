@@ -26,8 +26,8 @@ pub struct Options {
     pub allowed_tools: Vec<String>,
     /// Added to Claude Code's own system prompt.
     pub system_prompt: String,
-    /// A model alias or name; Claude Code's default when None.
-    pub model: Option<String>,
+    /// How hard it thinks (`--effort`); empty leaves it to Claude Code.
+    pub effort: String,
 }
 
 impl Options {
@@ -68,9 +68,9 @@ impl Options {
             args.push("--append-system-prompt".into());
             args.push(self.system_prompt.clone().into());
         }
-        if let Some(model) = &self.model {
-            args.push("--model".into());
-            args.push(model.into());
+        if !self.effort.is_empty() {
+            args.push("--effort".into());
+            args.push(self.effort.clone().into());
         }
         args
     }
@@ -79,8 +79,13 @@ impl Options {
 /// What Claude Code said, in the order it said it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
-    /// It started and is ready for the first question.
-    Started,
+    /// The full id of the model that answers from now on. Said before every answer, and
+    /// when it changes.
+    Model(String),
+    /// It would not change to the model asked for, and why.
+    ModelRefused(String),
+    /// It would not change to the effort asked for, and why.
+    EffortRefused(String),
     /// A piece of the answer as it is written.
     TextDelta(String),
     /// A whole block of the answer, once written (the pieces of it came before as
@@ -107,7 +112,28 @@ pub fn parse(line: &str) -> Vec<Message> {
     let str_of = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
     match value.get("type").and_then(Value::as_str) {
         Some("system") if str_of(&value, "subtype").as_deref() == Some("init") => {
-            vec![Message::Started]
+            str_of(&value, "model")
+                .map(Message::Model)
+                .into_iter()
+                .collect()
+        }
+        Some("control_response") => {
+            let response = value.get("response").unwrap_or(&Value::Null);
+            if str_of(response, "subtype").as_deref() == Some("error") {
+                let why = str_of(response, "error").unwrap_or_else(|| "it gave no reason".into());
+                if str_of(response, "request_id").as_deref() == Some(EFFORT_REQUEST) {
+                    vec![Message::EffortRefused(why)]
+                } else {
+                    vec![Message::ModelRefused(why)]
+                }
+            } else {
+                response
+                    .get("response")
+                    .and_then(|r| str_of(r, "model"))
+                    .map(Message::Model)
+                    .into_iter()
+                    .collect()
+            }
         }
         Some("stream_event") => {
             let delta = value.pointer("/event/delta");
@@ -158,10 +184,35 @@ pub fn user_line(text: &str) -> String {
     json!({"type": "user", "message": {"role": "user", "content": text}}).to_string()
 }
 
+/// Tells the answer to a change of effort from the answer to a change of model.
+const EFFORT_REQUEST: &str = "effort";
+
+/// The request to answer with another model from the next question on, keeping the
+/// conversation.
+pub fn model_line(model: &str) -> String {
+    json!({
+        "type": "control_request",
+        "request_id": "model",
+        "request": {"subtype": "set_model", "model": model},
+    })
+    .to_string()
+}
+
+/// The request to think as hard as `effort` says from the next question on.
+pub fn effort_line(effort: &str) -> String {
+    json!({
+        "type": "control_request",
+        "request_id": EFFORT_REQUEST,
+        "request": {"subtype": "apply_flag_settings", "settings": {"effortLevel": effort}},
+    })
+    .to_string()
+}
+
 /// A running conversation. Dropping it stops Claude Code.
 pub struct Session {
     child: Child,
-    stdin: Option<ChildStdin>,
+    /// Lines for its input, written on a thread of their own.
+    lines: Option<Sender<String>>,
     rx: Receiver<Message>,
 }
 
@@ -182,21 +233,40 @@ impl Session {
         std::thread::Builder::new()
             .name("ai-session".into())
             .spawn(move || read_output(stdout, stderr, tx))?;
+        let stdin = child.stdin.take().expect("piped stdin");
+        let (lines, to_write) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("ai-session-input".into())
+            .spawn(move || write_input(stdin, &to_write))?;
         Ok(Session {
-            stdin: child.stdin.take(),
             child,
+            lines: Some(lines),
             rx,
         })
     }
 
-    /// Asks a question. The answer comes through `poll`.
-    pub fn send(&mut self, text: &str) -> io::Result<()> {
-        let stdin = self
-            .stdin
-            .as_mut()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "Claude Code has stopped"))?;
-        writeln!(stdin, "{}", user_line(text))?;
-        stdin.flush()
+    /// Asks a question. The answer comes through `poll`, and so does the news that Claude
+    /// Code has stopped (`Message::Exited`), with the reason it gave.
+    pub fn send(&self, text: &str) {
+        self.write_line(user_line(text));
+    }
+
+    /// Answers with `model` (an alias or a full id) from the next question on.
+    pub fn set_model(&self, model: &str) {
+        self.write_line(model_line(model));
+    }
+
+    /// Thinks as hard as `effort` (Claude Code's name for it) from the next question on.
+    pub fn set_effort(&self, effort: &str) {
+        self.write_line(effort_line(effort));
+    }
+
+    /// Never waits: a long question can fill the pipe while Claude Code is busy starting.
+    fn write_line(&self, line: String) {
+        if let Some(lines) = &self.lines {
+            // Fails only once Claude Code has stopped, which `poll` tells.
+            let _ = lines.send(line);
+        }
     }
 
     /// What Claude Code said since the last call.
@@ -207,9 +277,21 @@ impl Session {
 
 impl Drop for Session {
     fn drop(&mut self) {
-        self.stdin = None;
+        self.lines = None;
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+/// Writes `lines` to Claude Code's input until there are no more, or it stops reading.
+fn write_input(mut stdin: ChildStdin, lines: &Receiver<String>) {
+    for line in lines {
+        if writeln!(stdin, "{line}")
+            .and_then(|()| stdin.flush())
+            .is_err()
+        {
+            return;
+        }
     }
 }
 
@@ -249,7 +331,10 @@ mod tests {
     #[test]
     fn reads_a_recorded_answer() {
         let messages: Vec<_> = RECORDED.lines().flat_map(parse).collect();
-        assert_eq!(messages.first(), Some(&Message::Started));
+        assert_eq!(
+            messages.first(),
+            Some(&Message::Model("claude-haiku-5-5".into()))
+        );
         assert!(messages.contains(&Message::TextDelta("hello\n\nNone".into())));
         assert!(messages.contains(&Message::Text("hello\n\nNone".into())));
         assert_eq!(messages.last(), Some(&Message::Done { error: None }));
@@ -265,6 +350,33 @@ mod tests {
                 name: "mcp__tidybara__overview".into(),
                 input: json!({"limit": 3}),
             }]
+        );
+    }
+
+    #[test]
+    fn a_change_of_model_is_confirmed_or_refused() {
+        let line = r#"{"type":"control_response","response":{"subtype":"success","request_id":"model","response":{"model":"claude-sonnet-5-6"}}}"#;
+        assert_eq!(
+            parse(line),
+            vec![Message::Model("claude-sonnet-5-6".into())]
+        );
+        let line = r#"{"type":"control_response","response":{"subtype":"error","request_id":"model","error":"Model 'x' not found"}}"#;
+        assert_eq!(
+            parse(line),
+            vec![Message::ModelRefused("Model 'x' not found".into())]
+        );
+    }
+
+    #[test]
+    fn a_change_of_effort_is_confirmed_or_refused() {
+        // Confirmed without a word on the model, which stays as it was.
+        let line =
+            r#"{"type":"control_response","response":{"subtype":"success","request_id":"effort"}}"#;
+        assert!(parse(line).is_empty());
+        let line = r#"{"type":"control_response","response":{"subtype":"error","request_id":"effort","error":"Unsupported"}}"#;
+        assert_eq!(
+            parse(line),
+            vec![Message::EffortRefused("Unsupported".into())]
         );
     }
 
@@ -301,6 +413,7 @@ mod tests {
             mcp_config: Some("/tmp/mcp.json".into()),
             allowed_tools: vec!["mcp__tidybara__overview".into(), "mcp__tidybara__item".into()],
             system_prompt: "Be brief.".into(),
+            effort: "xhigh".into(),
             ..Default::default()
         };
         let args: Vec<String> = options
@@ -324,6 +437,7 @@ mod tests {
             "mcp__tidybara__overview,mcp__tidybara__item"
         );
         assert_eq!(after("--append-system-prompt"), "Be brief.");
+        assert_eq!(after("--effort"), "xhigh");
         assert!(args.contains(&"--strict-mcp-config".into()));
         assert!(args.contains(&"--no-session-persistence".into()));
         assert!(!args.contains(&"--model".into()));
@@ -359,11 +473,11 @@ mod tests {
             cwd: dir.path().join("empty"),
             ..Default::default()
         };
-        let mut session = Session::start(&options).unwrap();
-        session.send("Say hello").unwrap();
+        let session = Session::start(&options).unwrap();
+        session.send("Say hello");
         let seen = wait_for(&session, |m| matches!(m, Message::Done { .. }));
         assert!(seen.contains(&Message::TextDelta("hello\n\nNone".into())));
-        session.send("Again").unwrap();
+        session.send("Again");
         wait_for(&session, |m| matches!(m, Message::Done { .. }));
         let asked = std::fs::read_to_string(dir.path().join("asked")).unwrap();
         assert_eq!(asked.lines().count(), 2);
@@ -382,5 +496,22 @@ mod tests {
         let session = Session::start(&options).unwrap();
         let seen = wait_for(&session, |m| matches!(m, Message::Exited(_)));
         assert!(seen.contains(&Message::Exited(Some("Invalid API key".into()))));
+    }
+
+    /// A question longer than the pipe holds, to a Claude Code that isn't reading yet.
+    #[test]
+    fn a_long_question_never_waits_for_claude_code() {
+        let dir = tempfile::tempdir().unwrap();
+        let claude = fake_program(dir.path(), "claude", "exec sleep 60");
+        let options = Options {
+            claude,
+            cwd: dir.path().join("empty"),
+            ..Default::default()
+        };
+        let started = Instant::now();
+        let session = Session::start(&options).unwrap();
+        session.send(&"a long log ".repeat(100_000));
+        drop(session);
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 }

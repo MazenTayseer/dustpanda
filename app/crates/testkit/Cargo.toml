@@ -5,7 +5,7 @@ description = "What the apps' window tests share: named temporary folders, setti
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-publish = false
+publish.workspace = true
 
 [lib]
 name = "testkit"

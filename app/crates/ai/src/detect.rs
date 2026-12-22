@@ -5,9 +5,11 @@
 //! login shell.
 
 use std::ffi::OsString;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::{Duration, Instant};
 
 /// The program's name.
 pub const CLAUDE: &str = "claude";
@@ -94,25 +96,87 @@ impl Finder {
 
 /// Asks `claude auth status --json`, which says `"loggedIn": true` when signed in.
 pub fn signed_in(claude: &Path) -> Status {
-    let output = Command::new(claude)
-        .args(["auth", "status", "--json"])
-        .stdin(Stdio::null())
-        .output();
-    let output = match output {
-        Ok(output) => output,
+    signed_in_within(claude, TIMEOUT)
+}
+
+fn signed_in_within(claude: &Path, timeout: Duration) -> Status {
+    let mut command = Command::new(claude);
+    command.args(["auth", "status", "--json"]);
+    let answer = match ask(command, timeout) {
+        Ok(answer) => answer,
         Err(err) => return Status::Failed(claude.to_path_buf(), err.to_string()),
     };
-    let text = String::from_utf8_lossy(&output.stdout);
-    match serde_json::from_str::<serde_json::Value>(text.trim()) {
+    match serde_json::from_str::<serde_json::Value>(answer.said.trim()) {
         Ok(value) => match value.get("loggedIn").and_then(|v| v.as_bool()) {
             Some(true) => Status::Ready(claude.to_path_buf()),
             Some(false) => Status::SignedOut(claude.to_path_buf()),
             None => Status::Failed(claude.to_path_buf(), "no sign-in status".into()),
         },
+        // Too old to know the question.
+        Err(_) if answer.errors.contains("unknown option") => Status::Failed(
+            claude.to_path_buf(),
+            "this version is too old, update it".into(),
+        ),
         // Signed out, some versions print an error and exit with a failure.
-        Err(_) if !output.status.success() => Status::SignedOut(claude.to_path_buf()),
+        Err(_) if !answer.success => Status::SignedOut(claude.to_path_buf()),
         Err(err) => Status::Failed(claude.to_path_buf(), err.to_string()),
     }
+}
+
+/// How long Claude Code, or a login shell, may take to answer.
+const TIMEOUT: Duration = Duration::from_secs(15);
+
+/// What a program printed, and whether it said it succeeded.
+struct Answer {
+    said: String,
+    errors: String,
+    success: bool,
+}
+
+/// Runs `command` and reads what it prints, for at most `timeout`; then it is stopped.
+fn ask(mut command: Command, timeout: Duration) -> io::Result<Answer> {
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    // Read on other threads, and never waited for past the end: something the program
+    // left running may keep its output open.
+    let read = |mut pipe: Box<dyn Read + Send>| {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = pipe.read_to_end(&mut bytes);
+            let _ = tx.send(String::from_utf8_lossy(&bytes).into_owned());
+        });
+        rx
+    };
+    let said = read(Box::new(child.stdout.take().expect("piped stdout")));
+    let errors = read(Box::new(child.stderr.take().expect("piped stderr")));
+    let end = Instant::now() + timeout;
+    let left = || end.saturating_duration_since(Instant::now());
+    let answer = (|| {
+        let said = said.recv_timeout(left()).ok()?;
+        let errors = errors.recv_timeout(left()).ok()?;
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    return Some(Answer {
+                        said,
+                        errors,
+                        success: status.success(),
+                    });
+                }
+                Ok(None) if !left().is_zero() => std::thread::sleep(Duration::from_millis(5)),
+                _ => return None,
+            }
+        }
+    })();
+    answer.ok_or_else(|| {
+        let _ = child.kill();
+        let _ = child.wait();
+        io::Error::new(io::ErrorKind::TimedOut, "it took too long")
+    })
 }
 
 /// A check running on its own thread.
@@ -154,14 +218,10 @@ fn is_runnable(path: &Path) -> bool {
 }
 
 fn from_login_shell() -> Option<PathBuf> {
-    let output = Command::new("/bin/zsh")
-        .args(["-lc", "command -v claude"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    let line = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let path = PathBuf::from(line);
+    let mut command = Command::new("/bin/zsh");
+    command.args(["-lc", "command -v claude"]);
+    let answer = ask(command, TIMEOUT).ok()?;
+    let path = PathBuf::from(answer.said.trim());
     (path.is_absolute() && is_runnable(&path)).then_some(path)
 }
 
@@ -222,6 +282,24 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = fake_program(dir.path(), CLAUDE, "echo 'Not logged in' >&2; exit 1");
         assert_eq!(signed_in(&path), Status::SignedOut(path));
+    }
+
+    #[test]
+    fn a_version_too_old_to_say_is_not_called_signed_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = "echo \"error: unknown option '--json'\" >&2; exit 1";
+        let path = fake_program(dir.path(), CLAUDE, script);
+        assert!(matches!(signed_in(&path), Status::Failed(_, why) if why.contains("too old")));
+    }
+
+    #[test]
+    fn a_claude_that_never_answers_is_given_up_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = fake_program(dir.path(), CLAUDE, "exec sleep 60");
+        let started = Instant::now();
+        let status = signed_in_within(&path, Duration::from_millis(300));
+        assert!(matches!(status, Status::Failed(_, why) if why.contains("too long")));
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //!
 //! - `detect`    finding `claude` and whether it is signed in
 //! - `session`   a conversation with it, one JSON message per line
+//! - `model`     which models it can answer with
 //! - `snapshot`  what it may know about a scan, in a file only its user can read
 //! - `mcp`       the read-only tools it gets, served by the app itself
 //!
@@ -12,7 +13,9 @@
 //! with a non-blocking `poll`, so the window never waits on Claude Code.
 
 pub mod detect;
+pub mod effort;
 pub mod mcp;
+pub mod model;
 pub mod session;
 pub mod snapshot;
 

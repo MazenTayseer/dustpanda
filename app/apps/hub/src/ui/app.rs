@@ -353,16 +353,12 @@ impl eframe::App for App {
                 Section::Apps => apps,
             };
             frame::top_bar(ui, window_buttons.as_ref(), |ui, inset| {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add_space(12.0);
-                    if has_results {
-                        helper.button(ui);
-                    }
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.add_space(inset);
-                        screen.toolbar(ui, Surface::Card);
-                    });
-                });
+                ui.add_space(inset);
+                if has_results {
+                    screen.toolbar(ui, Surface::Card, &mut |ui| helper.button(ui));
+                } else {
+                    screen.toolbar(ui, Surface::Card, &mut |_| {});
+                }
             });
         }
         let any_results = Section::ALL.iter().any(|&s| self.screen(s).has_results());
@@ -394,7 +390,7 @@ impl eframe::App for App {
                 }
                 egui::CentralPanel::default()
                     .frame(Frame::new().inner_margin(Margin {
-                        left: 12,
+                        left: PANEL_GAP,
                         right: PANEL_GAP,
                         top: 0,
                         bottom: PANEL_GAP,

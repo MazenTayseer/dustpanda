@@ -1,4 +1,4 @@
-/target/
+/app/target/
 .DS_Store
 .idea
 .vscode/

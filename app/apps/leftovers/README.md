@@ -66,7 +66,8 @@ does.
 - Tick apps to add them to Cleanup, then **Review & Move to Trash**. A running
   app is never removed: quit it first (the banner offers to). Items in
   `/Library`, and apps installed by another user, ask for your password once
-  for the whole batch.
+  for the whole batch. In the Trash they still belong to the system, so emptying
+  it may ask for your password again.
 - Items go to the Trash, so they can be put back; deleting for good is a
   separate, confirmed choice.
 
@@ -86,6 +87,6 @@ src/
     shelves.rs       every app on six shelves by when it was last opened
     opened.rs        one app taken apart: the ring, its pieces, the "is open" banner
     tests.rs         the app run headless (LEFTOVERS_SCREENSHOTS=<dir> saves pictures)
-examples/find.rs     prints what it finds on this Mac and how long it took
+examples/find_apps.rs  prints what it finds on this Mac and how long it took
 assets/icons/        app icons (icon.svg is the source, icon-small.svg for 16 to 48 px; the PNG, ICNS and ICO are rendered from them)
 ```

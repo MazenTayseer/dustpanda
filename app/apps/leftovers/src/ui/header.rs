@@ -135,15 +135,15 @@ pub fn header(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
         let at = pos2(line_rect.left(), line_rect.bottom() + 4.0);
         let link_rect = Rect::from_min_size(at, link.size());
         painter.galley(at, link, p.text);
-        painter.hline(
-            link_rect.x_range(),
-            link_rect.bottom() - 1.0,
-            egui::Stroke::new(1.0, p.text),
-        );
         let response = ui
             .interact(link_rect, ui.scope_id().with("blocked"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text("macOS keeps some places out until Tidybara Apps has Full Disk Access");
+        painter.hline(
+            link_rect.x_range(),
+            link_rect.bottom() - 1.0,
+            egui::Stroke::new(if response.hovered() { 1.5 } else { 1.0 }, p.text),
+        );
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, true, &text));
         if response.clicked() {
             actions.push(Action::ShowFullDiskAccess);

@@ -6,6 +6,7 @@ authors = ["The Tidybara contributors"]
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [lib]
 name = "sweep"
@@ -14,6 +15,14 @@ name = "sweep"
 rayon = "1.12.0"
 sysinfo = { version = "0.40.1", default-features = false, features = ["disk"] }
 trash = "5.2.9"
+
+# To delete folders through open handles, so a link swapped in meanwhile is never followed.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }
+
+# To list every mounted disk, also those Finder doesn't show.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3.27.0"

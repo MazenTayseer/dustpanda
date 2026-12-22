@@ -465,6 +465,32 @@ fn the_tool_caches_tab_has_sections_and_shows_each_model_by_name() {
     assert!(!every.contains(&whisper));
 }
 
+/// A scan asked for while one runs is refused with a toast, and the running one still
+/// shows what its tools report.
+#[test]
+fn a_refused_scan_leaves_the_running_one_its_tools() {
+    let folder = sample_folder();
+    let home = sample_home();
+    let mut harness = harness(Theme::Light);
+    let screen = &mut harness.state_mut().screen;
+    screen.caches_home = Some(home.path().to_path_buf());
+    screen.probe = Some(fake_probe);
+    screen.start_scan(folder.path().to_path_buf());
+    screen.start_scan(folder.path().to_path_buf());
+    assert!(screen.error.is_none());
+    let toast = screen.toast.as_ref().map(|(message, _)| message.as_str());
+    assert_eq!(toast, Some("A scan is already running."));
+    finish_scan(&mut harness);
+    let (_, report) = harness.state().screen.report.as_ref().unwrap();
+    assert!(
+        report
+            .caches
+            .groups
+            .iter()
+            .any(|g| g.tool == Some("Docker"))
+    );
+}
+
 #[test]
 fn docker_simulators_and_ollama_show_what_clears_and_what_is_kept() {
     let (_scanned, mut harness) = scanned(Theme::Light);
@@ -771,4 +797,45 @@ fn the_ai_helper_suggests_only_build_folders_and_marks_them_in_the_list() {
     harness.run_steps(3);
     assert_eq!(harness.state().screen.collector.items(), [target_id]);
     assert!(harness.state().screen.suggested.is_empty());
+}
+
+/// ⌘ and a click puts a project's build folders in Cleanup, from the list and from the
+/// map, and the same again takes them out.
+#[test]
+fn command_click_puts_a_project_in_cleanup_and_takes_it_out() {
+    use egui::accesskit::Role;
+    let (_scanned, mut harness) = scanned(Theme::Light);
+    for expected in [1, 0] {
+        harness
+            .get_by_role_and_label(Role::ListItem, "raycaster")
+            .click_modifiers(egui::Modifiers::COMMAND);
+        harness.run_steps(3);
+        assert_eq!(harness.state().screen.cleanup_len(), expected);
+    }
+    // Raycaster's tile: the second biggest, at the bottom left of the map.
+    let at = egui::pos2(520.0, 600.0);
+    let raycaster = id_of(&harness, "raycaster");
+    for expected in [1, 0] {
+        harness.hover_at(at);
+        harness.run_steps(2);
+        for pressed in [true, false] {
+            harness.event_modifiers(
+                egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::COMMAND,
+                },
+                egui::Modifiers::COMMAND,
+            );
+            harness.step();
+        }
+        harness.run_steps(3);
+        assert_eq!(harness.state().screen.cleanup_len(), expected);
+        assert_ne!(
+            harness.state().screen.view.selected,
+            Some(Selected::Project(raycaster)),
+            "it isn't selected too"
+        );
+    }
 }

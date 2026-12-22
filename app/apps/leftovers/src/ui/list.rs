@@ -6,6 +6,7 @@ use super::screen::{Action, Selected, Shown};
 use crate::find::{Domain, Kind as PieceKind};
 use crate::inventory::{Entry, Piece, Tab};
 use eframe::egui::{self, Align2, Rect, RichText, Sense, Ui, pos2, vec2};
+use kit::theme::space;
 use kit::widgets::icons::{self, Icon};
 use kit::widgets::{self, Kind, Tick};
 use kit::{format, theme};
@@ -50,10 +51,10 @@ pub fn list(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
 
 /// Installed and Already removed, then the search field.
 fn toolbar(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
-    let p = shown.palette;
-    ui.add_space(8.0);
+    ui.add_space(space::INSET - 4.0);
+    ui.spacing_mut().interact_size.y = 0.0;
     ui.horizontal(|ui| {
-        ui.add_space(12.0);
+        ui.add_space(space::INSET);
         let options = [
             (Tab::Installed, "Installed"),
             (Tab::Removed, "Already removed"),
@@ -64,37 +65,10 @@ fn toolbar(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
     });
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        ui.add_space(12.0);
-        let width = ui.available_width() - 12.0;
+        ui.add_space(space::INSET);
+        let width = ui.available_width() - space::INSET;
         let mut text = shown.view.search.clone();
-        let (field, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
-        ui.painter().rect_filled(field, p.r_control, p.sunk);
-        let clear = Rect::from_center_size(
-            pos2(field.right() - 16.0, field.center().y),
-            vec2(24.0, 24.0),
-        );
-        let edit = Rect::from_min_max(
-            pos2(field.left() + 10.0, field.top()),
-            pos2(clear.left() - 4.0, field.bottom()),
-        );
-        let response = ui.put(
-            edit,
-            egui::TextEdit::singleline(&mut text)
-                .hint_text("Search apps")
-                .font(theme::text::body())
-                .frame(egui::Frame::NONE)
-                .align(egui::Align2::LEFT_CENTER)
-                .margin(egui::Margin::ZERO),
-        );
-        if !text.is_empty() {
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(clear));
-            if widgets::icon_button(&mut child, Icon::Close, "Clear the search", false, true)
-                .clicked()
-            {
-                text.clear();
-                response.request_focus();
-            }
-        }
+        widgets::search_input(ui, &mut text, "Search apps", width);
         if text != shown.view.search {
             actions.push(Action::SetSearch(text));
         }
@@ -112,7 +86,7 @@ fn app_row(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>)
     let (rect, response) = widgets::list_row(ui, ROW_HEIGHT, selected, &entry.name);
     let painter = ui.painter();
     let y = rect.center().y;
-    let x = rect.left() + 14.0;
+    let x = rect.left() + space::INSET;
 
     let chevron = Rect::from_center_size(pos2(x + 6.0, y), vec2(18.0, 18.0));
     let chevron_hit = ui
@@ -121,6 +95,7 @@ fn app_row(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>)
             ui.scope_id().with(("open", anchor)),
             Sense::click(),
         )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(if open {
             "Hide what it keeps"
         } else {
@@ -157,7 +132,7 @@ fn app_row(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>)
     super::paint_tile(painter, tile, &entry.name, shown.is_removed(entry));
 
     let size = painter.text(
-        pos2(rect.right() - 14.0, y),
+        pos2(rect.right() - space::INSET, y),
         Align2::RIGHT_CENTER,
         format::bytes(shown.size(entry)),
         theme::text::small_strong(),
@@ -189,8 +164,11 @@ fn app_row(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>)
     );
     painter.galley(pos2(text_left, y - name.size().y / 2.0), name, p.text);
 
+    flows::helper::ask_menu(&response, || shown.inventory.tree.path(anchor));
     if chevron_hit.clicked() {
         actions.push(Action::ToggleExpand(anchor));
+    } else if widgets::command_clicked(&response) {
+        actions.push(Action::ToggleCleanup(anchor));
     } else if response.double_clicked() {
         actions.push(Action::Open(Some(anchor)));
     } else if response.clicked() {
@@ -206,7 +184,7 @@ fn piece_row(ui: &mut Ui, shown: &Shown, entry: &Entry, piece: Piece, actions: &
     let (rect, response) = widgets::list_row(ui, ROW_HEIGHT, selected, &name);
     let painter = ui.painter();
     let y = rect.center().y;
-    let x = rect.left() + 14.0 + INDENT;
+    let x = rect.left() + space::INSET + INDENT;
     let is_bundle = entry.bundle() == Some(piece.id);
     let left_out = shown.left_out.contains(&piece.id);
     let tick = if left_out { Tick::Off } else { Tick::On };
@@ -230,7 +208,7 @@ fn piece_row(ui: &mut Ui, shown: &Shown, entry: &Entry, piece: Piece, actions: &
     }
     let ink = if left_out { p.text_faint } else { p.text };
     let size = painter.text(
-        pos2(rect.right() - 14.0, y),
+        pos2(rect.right() - space::INSET, y),
         Align2::RIGHT_CENTER,
         format::bytes(tree.node(piece.id).size),
         theme::text::label(),
@@ -250,6 +228,7 @@ fn piece_row(ui: &mut Ui, shown: &Shown, entry: &Entry, piece: Piece, actions: &
         size.left() - 10.0 - text_left,
     );
     painter.galley(pos2(text_left, y - label.size().y / 2.0), label, ink);
+    flows::helper::ask_menu(&response, || tree.path(piece.id));
     if response.clicked() {
         actions.push(Action::Select(Selected::Piece(piece.id)));
     }
@@ -259,7 +238,7 @@ fn piece_row(ui: &mut Ui, shown: &Shown, entry: &Entry, piece: Piece, actions: &
 pub fn details(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
     let p = shown.palette;
     let tree = &shown.inventory.tree;
-    let side = 14.0;
+    let side = space::INSET;
     let width = ui.available_width() - 2.0 * side;
     let (rule, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter().hline(
@@ -267,7 +246,7 @@ pub fn details(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
         rule.center().y,
         egui::Stroke::new(1.0, p.border),
     );
-    ui.add_space(12.0);
+    ui.add_space(space::INSET);
 
     // (the item to show and copy, its name, size, the lines under it, its app)
     let (id, name, size, lines, app): (Option<NodeId>, String, u64, Vec<String>, Option<&Entry>) =
@@ -360,7 +339,7 @@ pub fn details(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
                 }
             }
         });
-    ui.add_space(14.0);
+    ui.add_space(space::INSET);
 }
 
 /// What the strip says with nothing selected: the list shown, and how to go on.

@@ -26,8 +26,9 @@ pub trait Screen {
     /// The keyboard and dropped files.
     fn handle_input(&mut self, ctx: &Context);
     /// The top bar's contents, right of the window buttons. On a card (the hub) there is
-    /// no back and forward: the window's own things sit at the bar's left.
-    fn toolbar(&mut self, ui: &mut Ui, surface: Surface);
+    /// no back and forward: the window's own things sit at the bar's left. `helper` draws
+    /// the AI helper's button: call it just left of Settings, so Settings stays last.
+    fn toolbar(&mut self, ui: &mut Ui, surface: Surface, helper: &mut dyn FnMut(&mut Ui));
     /// Whether there is anything to pick from, so a cleanup bar is worth showing.
     fn has_results(&self) -> bool;
     /// Whether a scan or a removal is under way, when the picks can't be removed yet.
@@ -65,17 +66,11 @@ pub fn standalone<S: Screen>(
     let results = screen.has_results();
     frame::top_bar(ui, buttons, |ui, inset| {
         ui.add_space(inset);
-        if !results {
-            screen.toolbar(ui, Surface::Panels);
-            return;
+        if results {
+            screen.toolbar(ui, Surface::Panels, &mut |ui| helper.button(ui));
+        } else {
+            screen.toolbar(ui, Surface::Panels, &mut |_| {});
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_space(12.0);
-            helper.button(ui);
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                screen.toolbar(ui, Surface::Panels);
-            });
-        });
     });
     under_top_bar(screen, ui);
     if results {

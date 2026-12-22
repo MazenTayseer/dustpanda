@@ -6,6 +6,7 @@ authors = ["The Tidybara contributors"]
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish.workspace = true
 
 [lib]
 name = "flows"
@@ -17,3 +18,8 @@ egui.workspace = true
 ai.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The native panel for pointing the AI helper at a file or folder outside the scan.
+rfd = "0.17"
+
+[dev-dependencies]
+tempfile = "3.27.0"

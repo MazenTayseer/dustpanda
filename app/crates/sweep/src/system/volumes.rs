@@ -1,6 +1,6 @@
 //! Lists the mounted disks ("volumes") shown on the start screen and in the Scan Folder menu.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use sysinfo::Disks;
 
 #[derive(Clone, Debug)]
@@ -57,6 +57,45 @@ pub fn list() -> Vec<Volume> {
     volumes
 }
 
+/// Where every disk is mounted, also those not shown to people (disk images, network
+/// disks and tools' own mounts that Finder hides): nothing may be removed around one.
+pub fn mount_points() -> Vec<PathBuf> {
+    let mut points: Vec<PathBuf> = list()
+        .into_iter()
+        .map(|v| PathBuf::from(v.mount_point))
+        .collect();
+    #[cfg(target_os = "macos")]
+    points.extend(every_mount());
+    points.sort();
+    points.dedup();
+    points
+}
+
+#[cfg(target_os = "macos")]
+fn every_mount() -> Vec<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    // SAFETY: a null buffer only asks how many there are.
+    let count = unsafe { libc::getfsstat(std::ptr::null_mut(), 0, libc::MNT_NOWAIT) };
+    // Room for a few mounted in between.
+    let room = usize::try_from(count).unwrap_or(0) + 8;
+    let mut mounts: Vec<libc::statfs> = Vec::with_capacity(room);
+    let bytes = room * size_of::<libc::statfs>();
+    // SAFETY: the buffer holds `room` entries, `bytes` long; the call fills in at most that
+    // many and returns how many it did, so that many are initialized.
+    unsafe {
+        let filled = libc::getfsstat(mounts.as_mut_ptr(), bytes as libc::c_int, libc::MNT_NOWAIT);
+        mounts.set_len(usize::try_from(filled).unwrap_or(0).min(room));
+    }
+    mounts
+        .iter()
+        .map(|mount| {
+            // SAFETY: the system ends the name with a zero, inside its fixed-size field.
+            let name = unsafe { std::ffi::CStr::from_ptr(mount.f_mntonname.as_ptr()) };
+            PathBuf::from(std::ffi::OsStr::from_bytes(name.to_bytes()))
+        })
+        .collect()
+}
+
 fn is_user_visible(mount: &Path) -> bool {
     // Linux mounts USB drives under /run/media/<user>/..., so keep those.
     mount.starts_with("/run/media") || !HIDDEN.iter().any(|hidden| mount.starts_with(hidden))
@@ -79,7 +118,6 @@ mod tests {
     #[test]
     fn the_main_disk_is_listed_first() {
         let volumes = list();
-        println!("{volumes:#?}");
         assert!(!volumes.is_empty());
         if cfg!(unix) {
             assert_eq!(volumes[0].mount_point, "/");
