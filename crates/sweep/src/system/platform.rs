@@ -238,11 +238,10 @@ pub fn open_full_disk_access_settings() -> io::Result<()> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn scanning_macintosh_hd_skips_the_second_data_mount() {
         let data = vec![PathBuf::from("/System/Volumes/Data")];

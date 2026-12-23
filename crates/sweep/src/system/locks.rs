@@ -121,6 +121,7 @@ mod tests {
         locks.why(Path::new(path), &io::Error::from_raw_os_error(code))
     }
 
+    #[cfg(target_os = "macos")]
     const EPERM: i32 = 1;
     const EACCES: i32 = 13;
 

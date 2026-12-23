@@ -17,9 +17,10 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # One job, not several: GitHub has few free Macs, and each job waits for one.
+  # On Linux, as GitHub's few Macs are often busy. This leaves out the macOS-only code: run
+  # the same checks on a Mac before a release (see CONTRIBUTING.md).
   test:
-    runs-on: macos-15
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,6 +34,9 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # The window tests draw with Vulkan; this one needs no graphics card.
+      - name: Graphics driver
+        run: sudo apt-get update -q && sudo apt-get install -qy mesa-vulkan-drivers
       - name: Format
         run: cargo +stable fmt --all -- --check
       - name: Clippy
@@ -49,7 +53,7 @@ jobs:
 
   # Known vulnerabilities in the libraries Tidybara uses.
   audit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

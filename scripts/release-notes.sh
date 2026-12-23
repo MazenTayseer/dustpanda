@@ -1,7 +1,7 @@
 #!/bin/bash
-# Prints the start of a release's notes, for the draft on GitHub: a place to say what is new,
+# Prints the start of a release's notes for GitHub: a place to say what is new,
 # and how to open an app that isn't signed. The commits since the last release are in a
-# comment, which shows while editing the draft and not on the page.
+# comment, which shows while editing the notes and not on the page.
 #
 #   scripts/release-notes.sh v0.2.0
 set -euo pipefail
