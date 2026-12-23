@@ -692,7 +692,10 @@ mod tests {
             looked_at("mcp__tidybara__item", &json!({"path": "/x/a.zip"})).as_deref(),
             Some("Looked at a.zip")
         );
-        assert_eq!(looked_at("mcp__tidybara__propose_cleanup", &json!({})), None);
+        assert_eq!(
+            looked_at("mcp__tidybara__propose_cleanup", &json!({})),
+            None
+        );
         assert_eq!(looked_at("Bash", &json!({})), None);
     }
 }

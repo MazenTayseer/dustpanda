@@ -411,7 +411,10 @@ mod tests {
         let options = Options {
             claude: "claude".into(),
             mcp_config: Some("/tmp/mcp.json".into()),
-            allowed_tools: vec!["mcp__tidybara__overview".into(), "mcp__tidybara__item".into()],
+            allowed_tools: vec![
+                "mcp__tidybara__overview".into(),
+                "mcp__tidybara__item".into(),
+            ],
             system_prompt: "Be brief.".into(),
             effort: "xhigh".into(),
             ..Default::default()

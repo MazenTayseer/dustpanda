@@ -625,7 +625,8 @@ fn with_access_on_nothing_asks_for_it() {
 fn the_access_banner_counts_only_what_access_opens() {
     let mut harness = whole_disk(Theme::Dark, false);
     // Of 19 locked folders, the 3 private ones.
-    harness.get_by_label("3 private folders were skipped. Full Disk Access lets Tidybara read them.");
+    harness
+        .get_by_label("3 private folders were skipped. Full Disk Access lets Tidybara read them.");
     screenshot(&mut harness, "access-banner");
 
     // Turned on since the scan: the way to include them is to scan again.
