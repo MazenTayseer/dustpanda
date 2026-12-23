@@ -46,6 +46,18 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
   apps). Run them only if you understand what they do:
   `cargo test --workspace -- --ignored`.
 
+## Releasing
+
+Pushes to `main` are only tested. A version tag makes a release:
+
+1. Set the version in `apps/hub/Cargo.toml`, run `cargo check` to update
+   `Cargo.lock`, and push both to `main`.
+2. Push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+3. GitHub tests and builds Tidybara and makes a draft release with the `.dmg`.
+4. Try the `.dmg`, write what is new in the draft, and publish it.
+
+`scripts/package-mac.sh` makes the same `.dmg` on your Mac.
+
 ## Reporting bugs and ideas
 
 Open an issue with the template that fits. For security problems, don't open

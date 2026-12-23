@@ -14,6 +14,13 @@ You review everything before it is removed. Files go to the Trash unless you
 choose to delete them permanently; Docker items are cleared by Docker itself,
 which can't be undone.
 
+## Install
+
+Download the `.dmg` from [Releases](https://github.com/MazenTayseer/tidybara/releases)
+(macOS 11 or newer) and drag Tidybara to Applications. It isn't signed with an Apple
+certificate, so macOS blocks it the first time: allow it in **System Settings ›
+Privacy & Security › Open Anyway**.
+
 ## Build and run
 
 You need macOS, the Xcode Command Line Tools and Rust 1.95 or newer.
@@ -30,10 +37,7 @@ cargo install cargo-bundle --locked    # once
 cd apps/hub && cargo bundle --release  # lands in target/release/bundle/
 ```
 
-Builds are not signed. On another Mac, allow the app once in **System Settings ›
-Privacy & Security › Open Anyway**. If you hand out builds, include the licenses
-of the libraries inside them
-([cargo-about](https://github.com/EmbarkStudios/cargo-about) lists them).
+[CONTRIBUTING.md](CONTRIBUTING.md#releasing) says how a release is made.
 
 ## AI helper
 
