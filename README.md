@@ -3,6 +3,8 @@
 See what takes up space on your Mac, and remove it safely. Free, native, and
 written in Rust. No network use, no telemetry.
 
+![Tidybara after scanning a sample home folder: a sunburst chart of what uses space, and the AI helper suggesting three things to clear](docs/screenshot.png)
+
 | App | What it does |
 |---|---|
 | [Tidybara](apps/hub) | All three below in one window |
