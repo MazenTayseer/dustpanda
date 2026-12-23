@@ -5,7 +5,13 @@ written in Rust. No network use, no telemetry.
 
 **Website:** [tidybara.pages.dev](https://tidybara.pages.dev)
 
-![Tidybara after scanning a sample home folder: a sunburst chart of what uses space, and the AI helper suggesting three things to clear](docs/screenshot.png)
+![Mac full? Just ask. The AI helper suggesting three things to clear, with a reason for each](docs/just-ask.png)
+
+<p>
+  <img src="docs/last-word.png" width="32%" alt="You get the last word: the list you review before anything is removed">
+  <img src="docs/disk-map.png" width="32%" alt="See where the space went: a sunburst chart of a disk">
+  <img src="docs/build-folders.png" width="32%" alt="Clear what you can rebuild: build folders by size and age">
+</p>
 
 | App | What it does |
 |---|---|
