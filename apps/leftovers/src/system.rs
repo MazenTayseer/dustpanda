@@ -372,6 +372,8 @@ mod tests {
             .code()
     }
 
+    // Other systems' `rm` has no `-x`.
+    #[cfg(target_os = "macos")]
     #[test]
     fn the_password_script_removes_only_what_is_still_where_it_was_checked() {
         let dir = tempfile::tempdir().unwrap();

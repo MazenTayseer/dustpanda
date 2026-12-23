@@ -147,7 +147,7 @@ fn a_probe_adds_entries_that_are_not_files_and_they_can_be_forgotten() {
                 ScannedEntry {
                     name: "images".into(),
                     kind: NodeKind::Other,
-                    size: 5_000,
+                    size: 500_000,
                     file_count: 0,
                     modified: 42,
                     flags: Default::default(),
@@ -161,9 +161,9 @@ fn a_probe_adds_entries_that_are_not_files_and_they_can_be_forgotten() {
     let id = tree
         .find(Path::new("tool/docker/images"))
         .expect("attached");
-    assert_eq!(tree.node(id).size, 5_000);
+    assert_eq!(tree.node(id).size, 500_000);
     // Its size is not part of the scanned folder.
-    assert!(tree.node(Tree::ROOT).size < 5_000);
+    assert!(tree.node(Tree::ROOT).size < 500_000);
 
     // Such an entry is never moved to the Trash or deleted: it has no place on disk.
     assert!(session.remove(id, Removal::Trash).is_err());

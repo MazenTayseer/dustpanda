@@ -327,13 +327,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let real = std::fs::canonicalize(dir.path()).unwrap();
         std::fs::create_dir(real.join("projects")).unwrap();
-        std::os::unix::fs::symlink("/System", real.join("sys")).unwrap();
+        std::os::unix::fs::symlink("/usr", real.join("sys")).unwrap();
         assert!(matches!(
-            check_here(&real.join("sys/Library")),
+            check_here(&real.join("sys/bin")),
             Protection::Blocked(_)
         ));
         assert!(matches!(
-            check_here(&real.join("projects/../sys/Library")),
+            check_here(&real.join("projects/../sys/bin")),
             Protection::Blocked(_)
         ));
         assert_eq!(
