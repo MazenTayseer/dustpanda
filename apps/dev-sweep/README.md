@@ -153,5 +153,5 @@ src/
     places_menu.rs   the menu under "Scan Folder…"
     tests.rs         the app run headless (DEVSWEEP_SCREENSHOTS=<dir> saves pictures)
 examples/find.rs     times a scan and the junk search on a folder
-assets/icons/        app icons (icon.svg is the source, icon-small.svg for 16 to 48 px; the PNG, ICNS and ICO are rendered from them)
+assets/icons/        app icons (icon.svg is the source, icon-small.svg for 32 and 48 px, icon-tiny.svg for 16 px; the PNG, ICNS and ICO are rendered from them)
 ```

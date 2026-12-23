@@ -120,7 +120,7 @@ src/
     dialogs/           the unreadable-folders list
     theme.rs           the shared theme
     tests.rs           UI tests
-assets/                app icons (icon.svg is the source, icon-small.svg for 16 to 48 px; the PNG, ICNS and ICO are rendered from them)
+assets/                app icons (icon.svg is the source, icon-small.svg for 32 and 48 px, icon-tiny.svg for 16 px; the PNG, ICNS and ICO are rendered from them)
 ```
 
 Scanning, the scan result, removal, protected places, disks and the treemap and

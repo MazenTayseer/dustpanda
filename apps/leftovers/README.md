@@ -88,5 +88,5 @@ src/
     opened.rs        one app taken apart: the ring, its pieces, the "is open" banner
     tests.rs         the app run headless (LEFTOVERS_SCREENSHOTS=<dir> saves pictures)
 examples/find_apps.rs  prints what it finds on this Mac and how long it took
-assets/icons/        app icons (icon.svg is the source, icon-small.svg for 16 to 48 px; the PNG, ICNS and ICO are rendered from them)
+assets/icons/        app icons (icon.svg is the source, icon-small.svg for 32 and 48 px, icon-tiny.svg for 16 px; the PNG, ICNS and ICO are rendered from them)
 ```
