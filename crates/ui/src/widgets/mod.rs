@@ -43,7 +43,7 @@ pub use segmented::{segmented, segmented_small};
 pub use state::{empty_state, waiting_state};
 pub use steps::steps;
 pub(crate) use toast::keep_toasts_above;
-pub use toast::{keep_toasts_left_of, toast};
+pub use toast::{ToastKind, keep_toasts_left_of, toast};
 pub use total_tab::{TOTAL_TAB_HEIGHT, total_tab};
 
 use egui::Color32;

@@ -220,7 +220,7 @@ impl Screen {
         }
         if apps > 0 {
             let what = format::plural(apps, "app");
-            self.show_message(&match removing.how {
+            self.show_done(match removing.how {
                 Removal::Trash => format!("Moved {what} to the Trash · {}", format::bytes(freed)),
                 Removal::Delete => format!("Deleted {what} · {} freed", format::bytes(freed)),
             });

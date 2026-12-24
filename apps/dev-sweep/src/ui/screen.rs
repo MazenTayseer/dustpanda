@@ -16,7 +16,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use sweep::scan::{NodeId, Removed, Session, Tree};
 use sweep::system::platform;
 use sweep::system::removal::Removal;
@@ -446,7 +446,7 @@ pub struct Screen {
     dialog: Option<Dialog>,
     /// A problem with an action (the scan's own problems are in the session).
     pub(super) error: Option<String>,
-    pub(super) toast: Option<(String, Instant)>,
+    pub(super) toast: Option<flows::Toast>,
     was_focused: bool,
     /// The time when this frame began, in seconds since 1970 (for "3 days ago").
     now: u64,
@@ -651,7 +651,7 @@ impl Screen {
             Action::CopyPath(id) => {
                 if let Some(tree) = self.session.tree() {
                     ctx.copy_text(tree.path(id).display().to_string());
-                    self.show_message("Path copied");
+                    self.show_done("Path copied");
                 }
             }
             Action::AskToRemove(ids) => {
@@ -738,7 +738,7 @@ impl Screen {
                 self.pending_for = scan;
             }
             // Refused, as while another scan runs: that one keeps what its tools report.
-            Err(message) => self.show_message(&message),
+            Err(message) => self.show_note(message),
         }
     }
 
@@ -773,16 +773,16 @@ impl Screen {
             .copied()
             .filter(|id| !before.contains(id))
             .collect();
-        let message = if added.is_empty() {
-            "Already in Cleanup".to_string()
-        } else {
-            format!(
-                "Added {} to Cleanup · {}",
-                format::plural(added.len() as u64, "folder"),
-                format::bytes(report.projects.size_of(&added) + report.caches.size_of(&added))
-            )
-        };
-        self.show_message(&message);
+        if added.is_empty() {
+            self.show_note("Already in Cleanup");
+            return;
+        }
+        let size = report.projects.size_of(&added) + report.caches.size_of(&added);
+        self.show_done(format!(
+            "Added {} to Cleanup · {}",
+            format::plural(added.len() as u64, "folder"),
+            format::bytes(size)
+        ));
     }
 
     /// Gathers a junk folder or a project's junk, or takes it back when it is all gathered.
@@ -853,7 +853,7 @@ impl Screen {
         if !removed.gone.is_empty() {
             let folders = format::plural(removed.gone.len() as u64, "folder");
             let freed = format::bytes(removed.freed);
-            self.show_message(&match removed.how {
+            self.show_done(match removed.how {
                 Removal::Trash => format!("Moved {folders} to the Trash · {freed}"),
                 Removal::Delete => format!("Deleted {folders} · {freed} freed"),
             });
@@ -970,15 +970,21 @@ impl Screen {
     }
 
     fn show_cleared(&mut self, cleared: u64, freed: u64) {
-        self.show_message(&format!(
+        self.show_done(format!(
             "Cleared {} · {} freed",
             format::plural(cleared, "item"),
             format::bytes(freed)
         ));
     }
 
-    fn show_message(&mut self, message: &str) {
-        self.toast = Some((message.to_string(), Instant::now()));
+    /// Says something was done.
+    fn show_done(&mut self, message: impl Into<String>) {
+        self.toast = Some(flows::Toast::done(message));
+    }
+
+    /// Says anything else, such as why something was refused.
+    fn show_note(&mut self, message: impl Into<String>) {
+        self.toast = Some(flows::Toast::note(message));
     }
 }
 

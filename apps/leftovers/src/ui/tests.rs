@@ -434,6 +434,7 @@ fn what_removed_apps_left_is_listed_and_can_go() {
     act(&mut harness, Action::Remove(vec![discord], Removal::Delete));
     assert!(!container.exists());
     assert_eq!(names_in_list(&harness, Tab::Removed), ["Skype"]);
+    screenshot(&mut harness, "removed-toast");
 }
 
 /// How far down the window the row of the app called `name` is in the app panel (the

@@ -79,6 +79,8 @@ pub const DAYLIGHT: Palette = Palette {
     accent_text: hex(0xffffff),
     accent_fill: hex(NAVY),
     accent_fill_text: hex(0xffffff),
+    success: hex(0x1a7349),
+    success_text: hex(0xffffff),
     selection: hex(0xdbdfe4),
     hover: hex(0xf1f2f4),
     danger: hex(0xb01e50),
@@ -141,6 +143,8 @@ pub const EMBER: Palette = Palette {
     accent_text: hex(EMBER_INK),
     accent_fill: hex(0xfbd65a),
     accent_fill_text: hex(EMBER_INK),
+    success: hex(0x5fcb96),
+    success_text: hex(EMBER_INK),
     selection: hex(0x3f3648),
     hover: hex(0x2b2235),
     danger: hex(0xff8095),
@@ -250,6 +254,10 @@ mod tests {
                 contrast(p.danger_text, p.danger) >= 4.5,
                 "{name}: danger button text"
             );
+            assert!(
+                contrast(p.success_text, p.success) >= 4.5,
+                "{name}: text on success"
+            );
             // Nothing on the bar is set in red.
             assert!(
                 name == "bar" || contrast(p.danger_ink, p.bg) >= 4.5,
@@ -280,6 +288,21 @@ mod tests {
                     "{}: label on {color:?}",
                     id.name()
                 );
+            }
+        }
+    }
+
+    /// A toast saying something was done stands out from what it floats over, and is not
+    /// taken for a button.
+    #[test]
+    fn success_stands_out_and_is_no_action_color() {
+        for id in ThemeId::ALL {
+            let p = id.palette();
+            for behind in [p.bg, p.ground] {
+                assert!(contrast(p.success, behind) >= 3.0, "{}", id.name());
+            }
+            for other in [p.accent_fill, p.danger, p.caution] {
+                assert_ne!(p.success, other, "{}", id.name());
             }
         }
     }

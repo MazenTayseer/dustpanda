@@ -12,6 +12,17 @@ const PADDING: egui::Vec2 = vec2(16.0, 9.0);
 const SPINNER: f32 = 13.0;
 const SPINNER_GAP: f32 = 8.0;
 
+/// What a toast says, which picks its color.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ToastKind {
+    /// Something was done: green, so it is not taken for a button.
+    Done,
+    /// Anything else, such as why something was refused.
+    Note,
+    /// Something is under way: with a spinner.
+    Progress,
+}
+
 fn right_id() -> egui::Id {
     egui::Id::unique("toasts-left-of")
 }
@@ -46,10 +57,15 @@ pub(crate) fn keep_toasts_above(ctx: &egui::Context, y: f32) {
     mark(ctx, bottom_id(), y);
 }
 
-/// Shows `message` at the bottom right this frame, above the Cleanup bar if there is one, with a spinner
-/// while something is under way. Toasts shown in the same frame stack upwards.
-pub fn toast(ctx: &egui::Context, id: egui::Id, message: &str, spinner: bool) {
+/// Shows `message` at the bottom right this frame, above the Cleanup bar if there is one.
+/// Toasts shown in the same frame stack upwards.
+pub fn toast(ctx: &egui::Context, id: egui::Id, message: &str, kind: ToastKind) {
     let p = theme::palette(ctx);
+    let (fill, ink) = match kind {
+        ToastKind::Done => (p.success, p.success_text),
+        ToastKind::Note | ToastKind::Progress => (p.accent_fill, p.accent_fill_text),
+    };
+    let spinner = kind == ToastKind::Progress;
     let frame = ctx.cumulative_frame_nr();
     // How many toasts this frame has shown already.
     let below = ctx.data_mut(|d| {
@@ -67,12 +83,8 @@ pub fn toast(ctx: &egui::Context, id: egui::Id, message: &str, spinner: bool) {
     // Measured first: an Area placed by its bottom right corner goes by the size it had the
     // last time, so new words would start out in the wrong place.
     let words = ctx.fonts_mut(|f| {
-        f.layout_no_wrap(
-            message.to_owned(),
-            theme::text::small_strong(),
-            p.accent_fill_text,
-        )
-        .size()
+        f.layout_no_wrap(message.to_owned(), theme::text::small_strong(), ink)
+            .size()
     });
     let spinner_width = if spinner { SPINNER + SPINNER_GAP } else { 0.0 };
     let size = vec2(words.x + spinner_width, words.y) + 2.0 * PADDING;
@@ -87,7 +99,7 @@ pub fn toast(ctx: &egui::Context, id: egui::Id, message: &str, spinner: bool) {
         .interactable(false)
         .show(ctx, |ui| {
             Frame::new()
-                .fill(p.accent_fill)
+                .fill(fill)
                 .corner_radius(p.r_control)
                 .inner_margin(Margin::symmetric(PADDING.x as i8, PADDING.y as i8))
                 .show(ui, |ui| {
@@ -97,14 +109,14 @@ pub fn toast(ctx: &egui::Context, id: egui::Id, message: &str, spinner: bool) {
                     ui.spacing_mut().item_spacing.x = SPINNER_GAP;
                     ui.horizontal(|ui| {
                         if spinner {
-                            ui.add(egui::Spinner::new().size(SPINNER).color(p.accent_fill_text));
+                            ui.add(egui::Spinner::new().size(SPINNER).color(ink));
                         }
                         // One line: the message sets the toast's width.
                         ui.add(
                             Label::new(
                                 RichText::new(message)
                                     .font(theme::text::small_strong())
-                                    .color(p.accent_fill_text),
+                                    .color(ink),
                             )
                             .extend(),
                         );

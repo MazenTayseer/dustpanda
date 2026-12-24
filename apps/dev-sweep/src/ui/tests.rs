@@ -478,7 +478,7 @@ fn a_refused_scan_leaves_the_running_one_its_tools() {
     screen.start_scan(folder.path().to_path_buf());
     screen.start_scan(folder.path().to_path_buf());
     assert!(screen.error.is_none());
-    let toast = screen.toast.as_ref().map(|(message, _)| message.as_str());
+    let toast = screen.toast.as_ref().map(|t| t.message.as_str());
     assert_eq!(toast, Some("A scan is already running."));
     finish_scan(&mut harness);
     let (_, report) = harness.state().screen.report.as_ref().unwrap();

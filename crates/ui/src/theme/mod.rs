@@ -52,6 +52,9 @@ pub struct Palette {
     /// The main action's fill (navy in Daylight, yellow in Ember) and its text.
     pub accent_fill: Color32,
     pub accent_fill_text: Color32,
+    /// Something was done: the fill of the toast that says so, and its text.
+    pub success: Color32,
+    pub success_text: Color32,
     pub selection: Color32,
     pub hover: Color32,
     /// Deleting for good: the button's fill, the text on it, and the color as text.

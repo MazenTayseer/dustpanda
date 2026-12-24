@@ -14,7 +14,7 @@ use flows::{Collector, Review};
 use kit::theme::space;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use sweep::scan::{NodeId, Removed, Session, Tree};
 use sweep::system::platform;
 use sweep::system::protection::{self, Protection};
@@ -171,7 +171,7 @@ pub struct Screen {
     locked: Option<(u64, dialogs::Locked)>,
     pub(super) hide_access_banner: bool,
     /// A short message at the bottom of the window, and when it appeared.
-    pub(super) toast: Option<(String, Instant)>,
+    pub(super) toast: Option<flows::Toast>,
     /// What the AI helper suggests (outlined on the maps).
     pub(super) suggested: HashSet<NodeId>,
     /// To notice when the window comes back into focus (e.g. after plugging in a disk).
@@ -303,7 +303,7 @@ impl Screen {
             Action::CopyPath(id) => {
                 if let Some(tree) = tree {
                     ctx.copy_text(tree.path(id).display().to_string());
-                    self.show_message("Path copied");
+                    self.show_done("Path copied");
                 }
             }
             Action::ToggleCleanup(id) => {
@@ -315,9 +315,9 @@ impl Screen {
                 } else if let Protection::Blocked(why) =
                     removal::protection_of(tree, id, &protection::Context::here())
                 {
-                    self.show_message(&format!("{} can't go to Cleanup. {why}", tree.name(id)));
+                    self.show_note(format!("{} can't go to Cleanup. {why}", tree.name(id)));
                 } else if let Some(message) = self.collector.add(tree, id) {
-                    self.show_message(&message);
+                    self.show_note(message);
                 }
             }
             Action::RemoveFromCleanup(id) => self.collector.remove(&[id]),
@@ -339,7 +339,7 @@ impl Screen {
                     }
                 }
                 if let Some(message) = refused {
-                    self.show_message(&message);
+                    self.show_note(message);
                 }
             }
             Action::Suggest(ids) => self.suggested = ids.into_iter().collect(),
@@ -421,7 +421,7 @@ impl Screen {
         if !removed.gone.is_empty() {
             let items = format::plural(removed.gone.len() as u64, "item");
             let freed = removed.freed;
-            self.show_message(&match how {
+            self.show_done(match how {
                 Removal::Trash => format!("Moved {items} to the Trash · {}", format::bytes(freed)),
                 Removal::Delete => format!("Deleted {items} · {} freed", format::bytes(freed)),
             });
@@ -433,7 +433,7 @@ impl Screen {
 
     pub fn start_scan(&mut self, path: PathBuf) {
         if let Err(message) = self.session.start_scan(path) {
-            self.show_message(&message);
+            self.show_note(message);
         }
     }
 
@@ -442,8 +442,14 @@ impl Screen {
         space.is_some_and(|(hidden, _)| hidden == id)
     }
 
-    fn show_message(&mut self, message: &str) {
-        self.toast = Some((message.to_string(), Instant::now()));
+    /// Says something was done.
+    fn show_done(&mut self, message: impl Into<String>) {
+        self.toast = Some(flows::Toast::done(message));
+    }
+
+    /// Says anything else, such as why something was refused.
+    fn show_note(&mut self, message: impl Into<String>) {
+        self.toast = Some(flows::Toast::note(message));
     }
 }
 

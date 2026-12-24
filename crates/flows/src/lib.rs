@@ -36,7 +36,7 @@ pub use helper::{Helper, HelperSettings, paint_suggested, paint_suggested_mark, 
 pub use review::{Part, Review, review, review_parts};
 pub use scanning::scanning;
 pub use screen::{Picks, Screen, standalone};
-pub use toast::{progress, removal_message, toast};
+pub use toast::{Toast, progress, removal_message, toast};
 
 use egui::Color32;
 use kit::theme::ThemeId;

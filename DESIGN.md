@@ -15,6 +15,7 @@ colors:
   daylight-hover: "#f1f2f4"
   daylight-bar: "#10284a"
   daylight-bar-muted: "#bcd0df"
+  daylight-success: "#1a7349"
   daylight-danger: "#b01e50"
   daylight-caution: "#7d4300"
   daylight-warning-bg: "#fff0cf"
@@ -43,6 +44,7 @@ colors:
   ember-act: "#fbd65a"
   ember-act-ink: "#1c2421"
   ember-selection: "#3f3648"
+  ember-success: "#5fcb96"
   ember-danger: "#ff8095"
   ember-danger-text: "#2a0710"
   ember-caution: "#ffc98a"
@@ -190,8 +192,11 @@ All values live on `kit::theme::Palette`; read them through `theme::palette(ctx)
 - **Selection** (`selection`) and **Hover** (`hover`): full-row fills in the folder panel and menus.
 
 ### Action
-- **Act** (`accent_fill` / `accent_fill_text`): Primary buttons, the chosen segment, toasts. Daylight navy under white; Ember yellow under near-black (ember-act-ink).
+- **Act** (`accent_fill` / `accent_fill_text`): Primary buttons, the chosen segment, and toasts that note or refuse something or show progress. Daylight navy under white; Ember yellow under near-black (ember-act-ink).
 - **Got** (`got`): the outline and badge of things in Cleanup on the map. Navy in Daylight, white in Ember.
+
+### Success
+- **Success** (`success` / `success_text`): the toast that says something was done ("Path copied", "Moved 3 items to the Trash"), and nothing else. Green in both themes, so it is never taken for a button: daylight-success under white, ember-success under near-black (ember-act-ink).
 
 ### Cleanup bar
 `theme::shell(ui)` switches to the bar palette (`on_bar`): Daylight navy (daylight-bar) with white text and a white Primary button; Ember plum (ember-panel) keeping its yellow. Chips in the bar take the item's own chart color.
@@ -277,7 +282,7 @@ Where they live:
 - **Hover (every button):** outlined and clear buttons, icon buttons and switch segments take a tint of the text color (10%, 16% held down) and a darker outline; solid buttons shift 14% toward their own text color (24% held down). One rule in `widgets::colors` and `widgets::hover_tint`.
 - **Pointer:** everything that can be clicked shows the pointing hand and changes on hover; something disabled does neither. The kit's components do this themselves.
 - **Text can be selected and copied** (⌘C) wherever it is a plain label: paths, details, the AI helper's answers. Buttons, rows, tiles and the map paint their own text and stay plain click targets.
-- **Toasts:** bottom right, 24px in from the window's right edge and above the Cleanup bar, or the window's bottom edge while there is no bar (a new scan, the welcome screen), stacking upward: short messages, and a spinner while items move to the Trash or are deleted. With the AI helper open they float left of it, never over it.
+- **Toasts:** bottom right, 24px in from the window's right edge and above the Cleanup bar, or the window's bottom edge while there is no bar (a new scan, the welcome screen), stacking upward: short messages (`ToastKind::Done` in `success` when something was done, `ToastKind::Note` for the rest), and a spinner while items move to the Trash or are deleted. With the AI helper open they float left of it, never over it.
 - **⌘ click** (Ctrl elsewhere) on a list row or a chart's tile puts the item in Cleanup, or takes it back out, without selecting it (`widgets::command_clicked`). What the system or the person's account depends on is refused with a toast that says why.
 
 ### Menus

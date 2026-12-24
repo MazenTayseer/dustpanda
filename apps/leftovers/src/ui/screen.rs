@@ -398,7 +398,7 @@ pub struct Screen {
     dialog: Option<Dialog>,
     /// A problem with an action.
     pub(super) error: Option<String>,
-    toast: Option<(String, Instant)>,
+    toast: Option<flows::Toast>,
     /// The programs running, and when that was last checked.
     pub(super) running: Vec<PathBuf>,
     running_checked: Option<Instant>,
@@ -594,7 +594,7 @@ impl Screen {
             Action::CopyPath(id) => {
                 if let Some(path) = self.path_of(id) {
                     ctx.copy_text(path.display().to_string());
-                    self.show_message("Path copied");
+                    self.show_done("Path copied");
                 }
             }
             Action::Quit(anchor) => {
@@ -749,20 +749,18 @@ impl Screen {
             }
             None => return,
         };
-        self.show_message(&format!(
-            "Added {name} to Cleanup · {}",
-            format::bytes(size)
-        ));
+        self.show_done(format!("Added {name} to Cleanup · {}", format::bytes(size)));
     }
 
     /// The message on screen now, if any.
     #[cfg(test)]
     pub(super) fn toast_text(&self) -> Option<&str> {
-        self.toast.as_ref().map(|(m, _)| m.as_str())
+        self.toast.as_ref().map(|t| t.message.as_str())
     }
 
-    fn show_message(&mut self, message: &str) {
-        self.toast = Some((message.to_string(), Instant::now()));
+    /// Says something was done.
+    fn show_done(&mut self, message: impl Into<String>) {
+        self.toast = Some(flows::Toast::done(message));
     }
 }
 

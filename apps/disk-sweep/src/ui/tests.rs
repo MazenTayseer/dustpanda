@@ -8,6 +8,7 @@ use eframe::egui::{self, Theme};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use flows::Screen as _;
+use kit::widgets::ToastKind;
 use std::fs;
 use std::time::{Duration, Instant};
 use sweep::scan::scanner::ScannedEntry;
@@ -722,6 +723,8 @@ fn removal_runs_beside_the_window_and_then_says_what_was_freed() {
     finish_removal(&mut harness);
     assert!(!folder.path().join("Downloads/setup.dmg").exists());
     harness.get_by_label_contains("Deleted 1 item");
+    let toast = harness.state().screen.toast.as_ref();
+    assert_eq!(toast.map(|t| t.kind), Some(ToastKind::Done));
 }
 
 /// The AI helper, pointed at a folder holding a fake `claude` that runs `script` (or none
@@ -1448,9 +1451,12 @@ fn toasts_sit_at_the_window_s_bottom_when_there_is_no_cleanup_bar() {
     screen.start_scan(folder.path().to_path_buf());
     screen.start_scan(folder.path().to_path_buf());
     let toast = screen.toast.take();
-    let (message, _) = toast
+    let refusal = toast
         .clone()
         .expect("a second scan is refused with a toast");
+    let message = refusal.message;
+    // Nothing was done, so it does not look like a success.
+    assert_eq!(refusal.kind, ToastKind::Note);
     // Shown on the welcome screen, which has no bar either and does not end by itself.
     screen.session.cancel();
     while harness.state().screen.session.is_scanning() {
@@ -1479,7 +1485,7 @@ fn a_toast_whose_words_change_stays_in_the_corner() {
     let (_folder, mut harness) = scanned(Theme::Light);
     let movies = id_of(&harness, "Movies");
     act(&mut harness, Action::CopyPath(movies));
-    harness.state_mut().screen.toast = Some(("A scan is already running.".into(), Instant::now()));
+    harness.state_mut().screen.toast = Some(flows::Toast::note("A scan is already running."));
     harness.step();
     let words = harness.get_by_label("A scan is already running.").rect();
     assert!(
