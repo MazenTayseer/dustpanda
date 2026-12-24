@@ -1,6 +1,7 @@
-//! The app panel: Installed and Already removed, the search field, then the apps oldest
-//! first (each with a tick box, its tile, how long unopened and its age color) and, under
-//! an open one, its pieces. Under the list: the details strip for what is selected.
+//! The app panel: Installed and Already removed, the search field, then the apps
+//! (installed ones oldest first, removed ones largest first; each with a tick box, its
+//! tile, how long unopened and its age color) and, under an open one, its pieces. Under
+//! the list: the details strip for what is selected.
 
 use super::screen::{Action, Selected, Shown};
 use crate::find::{Domain, Kind as PieceKind};

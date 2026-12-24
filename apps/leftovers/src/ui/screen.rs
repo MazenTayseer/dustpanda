@@ -121,7 +121,9 @@ pub struct Shown<'a> {
 }
 
 impl<'a> Shown<'a> {
-    /// The apps of the list shown, in order: oldest first, those matching the search.
+    /// The apps of the list shown that match the search, in order: installed apps oldest
+    /// first, removed apps largest first. Pieces left out don't change the order, so rows
+    /// stay put while pieces are ticked.
     pub fn apps(&self) -> Vec<&'a Entry> {
         let search = self.view.search.trim().to_lowercase();
         let mut apps: Vec<&Entry> = self
@@ -131,10 +133,13 @@ impl<'a> Shown<'a> {
             .filter(|e| search.is_empty() || e.name.to_lowercase().contains(&search))
             .filter(|e| e.anchor().is_some())
             .collect();
-        apps.sort_by_key(|e| match e.last_used {
-            0 => u64::MAX,
-            t => t,
-        });
+        // The inventory already keeps removed apps largest first.
+        if self.view.tab == Tab::Installed {
+            apps.sort_by_key(|e| match e.last_used {
+                0 => u64::MAX,
+                t => t,
+            });
+        }
         apps
     }
 

@@ -436,6 +436,45 @@ fn what_removed_apps_left_is_listed_and_can_go() {
     assert_eq!(names_in_list(&harness, Tab::Removed), ["Skype"]);
 }
 
+/// How far down the window the row of the app called `name` is in the app panel (the
+/// leftmost place its name shows; the shelves are to its right).
+fn row_top(harness: &Harness<'_, App>, name: &str) -> f32 {
+    harness
+        .query_all_by_label(name)
+        .map(|node| node.rect())
+        .min_by(|a, b| a.left().total_cmp(&b.left()))
+        .unwrap_or_else(|| panic!("{name} is not shown"))
+        .top()
+}
+
+#[test]
+fn removed_apps_are_shown_largest_first_and_installed_ones_oldest_first() {
+    let (_dir, places) = computer();
+    let mut harness = harness(Theme::Light, places);
+    // Discord left more than Skype, but Skype's files are older.
+    let inventory = harness.state_mut().screen.inventory.as_mut().unwrap();
+    for entry in &mut inventory.removed {
+        entry.last_used -= if entry.name == "Skype" { 900 } else { 10 } * DAY;
+    }
+    act(&mut harness, Action::SetTab(Tab::Removed));
+    assert!(row_top(&harness, "Discord") < row_top(&harness, "Skype"));
+
+    // VLC is smaller than Docker, but has gone unopened longer.
+    act(&mut harness, Action::SetTab(Tab::Installed));
+    assert!(row_top(&harness, "VLC") < row_top(&harness, "Docker"));
+}
+
+#[test]
+fn leaving_a_piece_out_keeps_removed_apps_in_place() {
+    let (_dir, places) = computer();
+    let mut harness = harness(Theme::Light, places);
+    act(&mut harness, Action::SetTab(Tab::Removed));
+    // Without its container, Discord would free less than Skype.
+    let container = app(&harness, "Discord");
+    act(&mut harness, Action::ToggleLeftOut(container));
+    assert!(row_top(&harness, "Discord") < row_top(&harness, "Skype"));
+}
+
 #[test]
 fn with_nothing_left_behind_the_removed_list_says_so() {
     let (_dir, places) = computer();
