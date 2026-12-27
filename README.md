@@ -8,9 +8,10 @@ written in Rust. No network use, no telemetry.
 ![Mac full? Just ask. The AI helper suggesting three things to clear, with a reason for each](docs/just-ask.png)
 
 <p>
-  <img src="docs/last-word.png" width="32%" alt="You get the last word: the list you review before anything is removed">
-  <img src="docs/disk-map.png" width="32%" alt="See where the space went: a sunburst chart of a disk">
-  <img src="docs/build-folders.png" width="32%" alt="Clear what you can rebuild: build folders by size and age">
+  <img src="docs/first-page.png" width="49%" alt="Ask before you scan: pick a place and type a question, or just press Scan with no AI">
+  <img src="docs/last-word.png" width="49%" alt="You get the last word: the list you review before anything is removed">
+  <img src="docs/disk-map.png" width="49%" alt="See where the space went: a sunburst chart of a disk">
+  <img src="docs/build-folders.png" width="49%" alt="Clear what you can rebuild: build folders by size and age">
 </p>
 
 | App | What it does |
@@ -53,7 +54,8 @@ cd apps/hub && cargo bundle --release  # lands in target/release/bundle/
 
 Optional, and off until you turn it on. It answers questions about a scan and
 suggests what to clear, using your own [Claude Code](https://code.claude.com)
-and account.
+and account. You can type a question on the first page of Explore Disk, before or
+during a scan, or open the helper next to the results.
 
 - **What it sends:** names, paths, sizes and dates of the biggest items in the
   scan and of anything you point it at, what is in Cleanup, and Tidybara's notes on
@@ -67,7 +69,7 @@ and account.
 apps/           the four apps
 crates/ui       shared look and controls
 crates/sweep    scanning, removal, protected places
-crates/flows    shared screens: folder browser, Cleanup, review, settings
+crates/flows    shared screens: Cleanup, review, settings
 crates/ai       the AI helper
 crates/testkit  helpers for tests
 ```
