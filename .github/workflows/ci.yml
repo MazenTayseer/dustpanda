@@ -60,4 +60,6 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo install cargo-audit --locked
-      - run: cargo audit
+      # RUSTSEC-2026-0724 is in zbus, which only the Linux build uses (accesskit, through
+      # eframe); the Mac app doesn't have it. Remove this once eframe brings zbus 6.9 or newer.
+      - run: cargo audit --ignore RUSTSEC-2026-0724
