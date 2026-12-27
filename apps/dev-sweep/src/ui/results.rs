@@ -10,6 +10,7 @@ use eframe::egui::{self, Align2, Rect, RichText, Sense, Ui, pos2, vec2};
 use kit::format;
 use kit::theme::space;
 use kit::theme::{self, AGE_STEPS};
+use kit::widgets::icons::Icon;
 use kit::widgets::{self, Kind};
 use std::time::Duration;
 use sweep::scan::{NodeId, Summary, Tree};
@@ -58,7 +59,7 @@ pub fn header(
     }
 
     // A line of facts about the side shown, or the group open in the map.
-    let folder_name = super::file_name(&summary.root_path);
+    let folder_name = scan.root_name;
     let folder_size = scan.tree.node(Tree::ROOT).size;
     let opened = scan.opened_group();
     let meta = match (scan.view.tab, opened) {
@@ -89,7 +90,7 @@ pub fn header(
             "None found in your home folder".to_string()
         }
         (Tab::Caches, None) if side.kept > 0 => format!(
-            "{} from {} · + {} kept, which Tidybara Dev doesn’t clear",
+            "{} from {} · + {} kept, which Tidybara doesn’t clear",
             format::plural(side.findings.len() as u64, "item"),
             format::plural(side.groups.len() as u64, "tool"),
             format::bytes(side.kept),
@@ -140,7 +141,7 @@ pub fn header(
             .interact(link_rect, ui.scope_id().with("unreadable"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(if full_disk_access == Some(false) {
-                "macOS keeps some folders out of the scan until Tidybara Dev has Full Disk Access"
+                "macOS keeps some folders out of the scan until Tidybara has Full Disk Access"
             } else {
                 "Some folders could not be read"
             });
@@ -162,21 +163,21 @@ pub fn used(last_touched: u64, now: u64) -> String {
 
 /// The map's place when the side shown has nothing to clear.
 pub fn nothing(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
-    let name = super::file_name(&scan.tree.root_path);
+    let name = scan.root_name;
     let (title, text) = match scan.view.tab {
         Tab::Projects => (
             "Nothing to clear",
             format!(
-                "Tidybara Dev found no build folders in {name}. They show up here after you install packages or build a project."
+                "Tidybara found no build folders in {name}. They show up here after you install packages or build a project."
             ),
         ),
         Tab::Caches => (
             "No tool caches",
-            "Tidybara Dev looked in your home folder for the caches of Xcode, Gradle, npm, Yarn, Cargo, pip, Homebrew, CocoaPods and Go, and found none.".to_string(),
+            "Tidybara looked in your home folder for the caches of Xcode, Gradle, npm, Yarn, Cargo, pip, Homebrew, CocoaPods and Go, and found none.".to_string(),
         ),
     };
     let button = (scan.view.tab == Tab::Projects).then_some("Scan Folder…");
-    if widgets::empty_state(ui, title, &text, button) {
+    if widgets::empty_state(ui, Icon::Check, title, &text, button) {
         actions.push(Action::ChooseFolder);
     }
 }
@@ -226,7 +227,7 @@ pub fn selection_bar(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
                             .into(),
                     ),
                     (Some(tool), _) => lines.push(format!(
-                        "What {tool} keeps. Each row says how it comes back; what is locked holds your data, and Tidybara Dev leaves it alone."
+                        "What {tool} keeps. Each row says how it comes back; what is locked holds your data, and Tidybara leaves it alone."
                     )),
                     (None, _) => {}
                 }
@@ -266,9 +267,14 @@ pub fn selection_bar(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
             None => match scan.view.tab {
                 Tab::Projects => (
                     Tree::ROOT,
-                    super::file_name(&scan.tree.root_path),
+                    scan.root_name.to_string(),
                     shown.total,
-                    vec!["Everything here comes back when you build again.".into()],
+                    // Nothing found: nothing to say about it either.
+                    if shown.findings.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec!["Everything here comes back when you build again.".into()]
+                    },
                     Vec::new(),
                 ),
                 Tab::Caches => (
@@ -313,8 +319,8 @@ pub fn selection_bar(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
             if let Some((line, owner)) = &command {
                 ui.add_space(6.0);
                 ui.label(
-                    RichText::new(format!("CLEARED WITH {}’S COMMAND", owner.to_uppercase()))
-                        .font(theme::bold(11.0))
+                    RichText::new(format!("Cleared with {owner}’s command"))
+                        .font(theme::text::caption_strong())
                         .color(p.text_muted),
                 );
                 widgets::command_box(ui, line, width, false);

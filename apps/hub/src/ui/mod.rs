@@ -28,6 +28,7 @@ pub fn run() -> eframe::Result {
         options,
         Box::new(|cc| {
             theme::install(&cc.egui_ctx);
+            kit::frame::set_app_name(&cc.egui_ctx, "Tidybara");
             Ok(Box::new(App::new(cc)))
         }),
     )

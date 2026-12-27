@@ -283,6 +283,22 @@ fn the_welcome_screen_offers_places_to_look_and_a_folder_picker() {
     screenshot(&mut harness, "welcome");
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn how_to_allow_access_is_in_settings_and_not_on_the_first_screen() {
+    let mut harness = harness(Theme::Dark);
+    harness.run_steps(2);
+    assert!(
+        harness
+            .query_by_label_contains("protected folders")
+            .is_none()
+    );
+    act(&mut harness, Action::ShowSettings);
+    harness.get_by_label("How to Allow Access").click();
+    harness.run_steps(3);
+    harness.get_by_label("Allow access to protected folders");
+}
+
 #[test]
 fn the_results_list_projects_oldest_first_with_the_cleanup_bar() {
     let (_scanned, mut harness) = scanned(Theme::Dark);
@@ -545,10 +561,10 @@ fn docker_simulators_and_ollama_show_what_clears_and_what_is_kept() {
 
     // What the tool clears says with which command.
     act(&mut harness, Action::Select(Selected::Folder(images)));
-    harness.get_by_label("CLEARED WITH DOCKER’S COMMAND");
+    harness.get_by_label("Cleared with Docker’s command");
     screenshot(&mut harness, "docker-daylight");
     act(&mut harness, Action::Select(Selected::Folder(runtime)));
-    harness.get_by_label("CLEARED WITH XCODE’S COMMAND");
+    harness.get_by_label("Cleared with Xcode’s command");
     harness.get_by_label_contains("Comes back by downloading it again in Xcode");
 
     // An Ollama model goes to the Trash, and says it comes back only by downloading.
@@ -556,7 +572,7 @@ fn docker_simulators_and_ollama_show_what_clears_and_what_is_kept() {
     harness.get_by_label_contains("Comes back only by downloading it again");
     assert!(
         harness
-            .query_by_label("CLEARED WITH OLLAMA’S COMMAND")
+            .query_by_label("Cleared with Ollama’s command")
             .is_none()
     );
     act(&mut harness, Action::SelectRoot);
@@ -633,6 +649,17 @@ fn docker_items_clear_with_its_command_and_an_ollama_model_goes_to_the_trash() {
     harness.get_by_label_contains("Docker clears its items with its own command");
     screenshot(&mut harness, "review-clear-daylight");
     harness.get_by_label("true image prune -a -f");
+    // Clearing asks once more, naming only what has no way back; Cancel goes back.
+    let mixed = "Clear & Move to Trash…";
+    harness.get_by_label(mixed).click();
+    harness.run_steps(3);
+    harness.get_by_label("Clear 3 items for good?");
+    harness.get_by_label_contains("The other item goes to the Trash.");
+    assert!(harness.state().screen.clearing.is_none(), "nothing ran yet");
+    screenshot(&mut harness, "clear-for-good-daylight");
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(3);
+    harness.get_by_label(mixed);
 
     act(&mut harness, Action::Remove(ids, Removal::Delete));
     for _ in 0..100 {
@@ -699,7 +726,7 @@ fn build_folders_are_removed_beside_the_window() {
             .unwrap()
             .contains(target)
     );
-    harness.get_by_label_contains("Deleted 1 folder");
+    harness.get_by_label_contains("Deleted 1 item");
     drop(scanned);
 }
 
@@ -711,7 +738,10 @@ fn temp_dir() -> tempfile::TempDir {
 fn the_theme_sort_and_recent_scans_survive_a_restart() {
     // Daylight and Size, since Ember and Age are what a fresh install has anyway.
     let (scanned, mut harness) = scanned(Theme::Dark);
-    act(&mut harness, Action::SetTheme(theme::ThemeId::Daylight));
+    act(
+        &mut harness,
+        Action::SetTheme(theme::ThemeId::Daylight.into()),
+    );
     act(&mut harness, Action::SetSort(SortBy::Size));
     let mut storage = MemoryStorage::default();
     eframe::App::save(harness.state_mut(), &mut storage);
@@ -766,7 +796,7 @@ fn the_ai_helper_suggests_only_build_folders_and_marks_them_in_the_list() {
     harness.get_by_label("Turn On AI Helper").click();
     let deadline = Instant::now() + Duration::from_secs(10);
     while harness
-        .query_by_label_contains("what's safe to clear")
+        .query_by_label_contains("what’s safe to clear")
         .is_none()
     {
         harness.step();
@@ -838,4 +868,41 @@ fn command_click_puts_a_project_in_cleanup_and_takes_it_out() {
             "it isn't selected too"
         );
     }
+}
+
+#[test]
+fn the_project_list_works_from_the_keyboard() {
+    use egui::Key;
+    let (_scanned, mut harness) = scanned(Theme::Dark);
+    let press = |harness: &mut Harness<'_, App>, key: Key| {
+        harness.key_press(key);
+        harness.run_steps(4);
+    };
+    // The scanned folder is selected to begin with; the first project is under it.
+    press(&mut harness, Key::ArrowDown);
+    let Some(Selected::Project(project)) = harness.state().screen.view.selected else {
+        panic!("no project selected");
+    };
+    press(&mut harness, Key::Space);
+    assert!(harness.state().screen.cleanup_len() > 0);
+    press(&mut harness, Key::Space);
+    assert_eq!(harness.state().screen.cleanup_len(), 0);
+    // Right opens it, then goes to its first build folder; Left comes back.
+    press(&mut harness, Key::ArrowRight);
+    assert!(harness.state().screen.view.expanded.contains(&project));
+    press(&mut harness, Key::ArrowRight);
+    assert!(matches!(
+        harness.state().screen.view.selected,
+        Some(Selected::Folder(_))
+    ));
+    press(&mut harness, Key::ArrowLeft);
+    assert_eq!(
+        harness.state().screen.view.selected,
+        Some(Selected::Project(project))
+    );
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().screen.view.opened, Some(project));
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::OpenBracket);
+    harness.run_steps(3);
+    assert_eq!(harness.state().screen.view.opened, None);
 }

@@ -1,7 +1,6 @@
 //! The parts every Tidybara app shares between finding things and removing them,
 //! drawn with the shared kit and working on a `sweep` scan:
 //!
-//! - `browser`     the welcome screens' folder panel: disks and home as a tree
 //! - `Collector`   the gathered items, waiting in the Trash bin
 //! - `bar`         the cleanup bar's contents: the gathered items as chips, the total, Review
 //!   (and `basket`, the hub's bar for several apps' items)
@@ -17,7 +16,6 @@
 //! which the app turns into its own actions.
 
 mod bar;
-mod browser;
 mod collector;
 pub mod dialogs;
 pub mod helper;
@@ -25,21 +23,30 @@ mod review;
 mod scanning;
 mod screen;
 mod toast;
+mod watch;
 
 /// Runs the AI helper's tools when the app was started as their server, and returns the
 /// exit code; None when it wasn't. Every app's `main` calls it first.
 pub use ai::mcp::run_from_args as run_helper_tools;
 pub use bar::{bar, basket};
-pub use browser::{Browser, Pick, Root, folders};
 pub use collector::Collector;
 pub use helper::{Helper, HelperSettings, paint_suggested, paint_suggested_mark, rect_points};
 pub use review::{Part, Review, review, review_parts};
 pub use scanning::scanning;
 pub use screen::{Picks, Screen, standalone};
 pub use toast::{Toast, progress, removal_message, toast};
+pub use watch::Watch;
+
+/// What to say when an item could not be shown in the Finder.
+pub fn cannot_show(path: &std::path::Path, err: &impl std::fmt::Display) -> String {
+    format!(
+        "{} couldn’t be shown. It may have been moved or deleted since the scan; scan again to see what is there now. ({err})",
+        path.display()
+    )
+}
 
 use egui::Color32;
-use kit::theme::ThemeId;
+use kit::theme::ThemeChoice;
 use sweep::scan::{NodeId, Tree};
 use sweep::system::removal::Removal;
 
@@ -54,9 +61,11 @@ pub enum Event {
     RemoveFromCleanup(NodeId),
     /// Remove these items, to the Trash or permanently (confirmed).
     Remove(Vec<NodeId>, Removal),
+    /// Free this item so it can go (`Marks::held`): Tidybara Apps quits the open app.
+    Free(NodeId),
     /// Close the review without removing anything.
     CancelRemoval,
-    SetTheme(ThemeId),
+    SetTheme(ThemeChoice),
     ShowFullDiskAccess,
     OpenFullDiskAccessSettings,
     /// Close the open dialog.
@@ -66,6 +75,15 @@ pub enum Event {
     /// The AI helper suggests these items: mark them until they are added or the chat is
     /// cleared (empty: none).
     Suggest(Vec<NodeId>),
+}
+
+/// Why an item has to wait, from `Marks::held`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hold {
+    /// "Docker is open. Quit it first; its files are in use."
+    pub why: String,
+    /// The button that frees it ("Quit Docker"), when the app can do that.
+    pub free: Option<String>,
 }
 
 /// How the app marks an item in the shared parts.
@@ -98,6 +116,17 @@ pub trait Marks {
     }
     /// A warning about the item for the review (Tidybara Apps: "asks for your password").
     fn caution(&self, _id: NodeId) -> Option<String> {
+        None
+    }
+    /// Why the item can't go right now (Tidybara Apps: the app is open). It stays in
+    /// Cleanup, but isn't counted or removed until this is None again.
+    fn held(&self, _id: NodeId) -> Option<Hold> {
+        None
+    }
+    /// When removing the item skips the Trash and can't be undone, a sentence that says so
+    /// (Tidybara Dev: what a tool clears with its own command). The review asks once more
+    /// before it.
+    fn for_good(&self, _id: NodeId) -> Option<String> {
         None
     }
     /// The review's title and the sentence under it, instead of the general ones.

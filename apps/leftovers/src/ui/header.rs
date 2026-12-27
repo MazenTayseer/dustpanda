@@ -7,6 +7,7 @@ use eframe::egui::{self, Align2, Rect, RichText, Sense, Ui, pos2, vec2};
 use kit::format;
 use kit::theme::{self, AGE_STEPS};
 use kit::widgets;
+use kit::widgets::icons::Icon;
 use std::time::Instant;
 use sweep::system::locks::Lock;
 
@@ -83,8 +84,7 @@ pub fn header(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
                     1 => "left by 1 removed app".to_string(),
                     n => format!("left by {} removed apps", format::count(n as u64)),
                 },
-                "The apps are gone; these files stay in your Library until you remove them"
-                    .to_string(),
+                "Files they left in your Library".to_string(),
             )
         }
     };
@@ -139,7 +139,7 @@ pub fn header(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
         let response = ui
             .interact(link_rect, ui.scope_id().with("blocked"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text("macOS keeps some places out until Tidybara Apps has Full Disk Access");
+            .on_hover_text("macOS keeps some places out until Tidybara has Full Disk Access");
         painter.hline(
             link_rect.x_range(),
             link_rect.bottom() - 1.0,
@@ -159,6 +159,20 @@ pub fn waiting(ui: &mut Ui, started: Option<Instant>) {
         lines.push("Large apps and libraries take a little longer.");
     }
     widgets::waiting_state(ui, Some("Looking through your apps"), &lines);
+}
+
+/// The map's place when there is no home folder to look in, instead of waiting for ever.
+pub fn no_home(ui: &mut Ui, actions: &mut Vec<Action>) {
+    let text = "Tidybara couldn’t find your home folder, so it can’t see what your apps keep there. Log out of your Mac and back in, then try again.";
+    if widgets::empty_state(
+        ui,
+        Icon::Home,
+        "Can’t look through your apps",
+        text,
+        Some("Try Again"),
+    ) {
+        actions.push(Action::Refresh);
+    }
 }
 
 /// The app panel while the apps are looked through.
@@ -186,8 +200,13 @@ pub fn nothing(ui: &mut Ui, shown: &Shown) {
         ),
         (false, Tab::Installed) => (
             "No apps found".to_string(),
-            "Tidybara Apps looked in /Applications and in the Applications folder of your home folder.".to_string(),
+            "Tidybara looked in /Applications and in the Applications folder of your home folder.".to_string(),
         ),
     };
-    widgets::empty_state(ui, &title, &text, None);
+    // Only a clean Library is good news.
+    let icon = match (searching, shown.view.tab) {
+        (false, Tab::Removed) => Icon::Check,
+        _ => Icon::Search,
+    };
+    widgets::empty_state(ui, icon, &title, &text, None);
 }

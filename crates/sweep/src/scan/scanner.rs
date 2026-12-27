@@ -97,9 +97,32 @@ impl std::fmt::Display for ScanError {
                 "macOS blocked access to {}. Give the app Full Disk Access to scan it.",
                 path.display()
             ),
-            ScanError::CannotRead(path, err) => write!(f, "Cannot read {}: {err}", path.display()),
-            ScanError::NotAFolder(path) => write!(f, "{} is not a folder.", path.display()),
-            ScanError::Threads(err) => write!(f, "Could not start the scanner: {err}"),
+            ScanError::CannotRead(path, err) => {
+                let path = path.display();
+                match err.kind() {
+                    io::ErrorKind::NotFound => write!(
+                        f,
+                        "{path} is no longer there. If it is on another disk, connect it and scan again, or choose another folder."
+                    ),
+                    io::ErrorKind::PermissionDenied => write!(
+                        f,
+                        "Your account isn’t allowed to open {path}. Choose a folder inside it that is yours, or ask an administrator for access."
+                    ),
+                    _ => write!(
+                        f,
+                        "{path} couldn’t be read. If it is on another disk, check that it is still connected, then scan again. ({err})"
+                    ),
+                }
+            }
+            ScanError::NotAFolder(path) => write!(
+                f,
+                "{} is a file, not a folder. Choose the folder it is in.",
+                path.display()
+            ),
+            ScanError::Threads(err) => write!(
+                f,
+                "The scan couldn’t start. Quit a few other apps, then scan again. ({err})"
+            ),
         }
     }
 }

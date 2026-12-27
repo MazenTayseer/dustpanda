@@ -147,6 +147,30 @@ pub enum ChipClick {
     Remove,
 }
 
+/// The widest a `color_chip`'s name gets before it is cut.
+const COLOR_CHIP_NAME: f32 = 170.0;
+
+/// How wide a `color_chip` with this name and size is.
+pub fn color_chip_width(ui: &Ui, name: &str, size: &str) -> f32 {
+    let font = theme::text::small_strong();
+    let name = text_line(
+        ui.painter(),
+        name,
+        font,
+        Color32::PLACEHOLDER,
+        COLOR_CHIP_NAME,
+    );
+    let size =
+        ui.painter()
+            .layout_no_wrap(size.to_owned(), theme::text::small(), Color32::PLACEHOLDER);
+    color_chip_around(name.size().x, size.size().x)
+}
+
+/// A `color_chip`'s width around a name and a size this wide.
+fn color_chip_around(name: f32, size: f32) -> f32 {
+    10.0 + name + 8.0 + size + 4.0 + 18.0 + 4.0
+}
+
 /// A chip filled with `fill` (its item's color in the chart): the name (cut to fit), its
 /// size and an ×. `id` tells it apart from the other chips.
 pub fn color_chip(
@@ -159,11 +183,17 @@ pub fn color_chip(
 ) -> Option<ChipClick> {
     let p = theme::palette_in(ui);
     let ink = p.ink_on(fill);
-    let name = text_line(ui.painter(), name, theme::text::small_strong(), ink, 170.0);
+    let name = text_line(
+        ui.painter(),
+        name,
+        theme::text::small_strong(),
+        ink,
+        COLOR_CHIP_NAME,
+    );
     let size = ui
         .painter()
         .layout_no_wrap(size.to_owned(), theme::text::small(), ink);
-    let width = 10.0 + name.size().x + 8.0 + size.size().x + 4.0 + 18.0 + 4.0;
+    let width = color_chip_around(name.size().x, size.size().x);
     let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
     let y = rect.center().y;
     let painter = ui.painter();

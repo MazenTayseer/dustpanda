@@ -20,6 +20,11 @@ pub fn headline() -> FontId {
     heavy(36.0)
 }
 
+/// The title of Tidybara Disk's first page, which also counts while it scans.
+pub fn headline_large() -> FontId {
+    heavy(40.0)
+}
+
 /// The running total while a scan works.
 pub fn counter() -> FontId {
     heavy(96.0)
@@ -43,6 +48,16 @@ pub fn section() -> FontId {
 /// What a screen is for, under its title.
 pub fn lede() -> FontId {
     regular(15.0)
+}
+
+/// What leads at the size of a lede: a place to scan, a count, a notice's title.
+pub fn lede_strong() -> FontId {
+    bold(15.0)
+}
+
+/// What is typed in the welcome screen's question box.
+pub fn question() -> FontId {
+    regular(18.0)
 }
 
 /// Ordinary text: hints, meta lines, messages.

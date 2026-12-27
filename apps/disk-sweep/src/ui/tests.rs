@@ -2,6 +2,7 @@
 //!
 //! Set `DISKSWEEP_SCREENSHOTS=<folder>` to also save a picture of each screen there.
 
+use super::screens::welcome::HINT;
 use super::views::MapView;
 use super::{Action, App, theme};
 use eframe::egui::{self, Theme};
@@ -15,6 +16,7 @@ use sweep::scan::scanner::ScannedEntry;
 use sweep::scan::tree::{HiddenSpace, NodeId, Tree};
 use sweep::system::locks::Lock;
 use sweep::system::removal::Removal;
+use sweep::system::volumes::Volume;
 use testkit::MemoryStorage;
 
 fn harness(theme_kind: Theme) -> Harness<'static, App> {
@@ -29,8 +31,15 @@ fn harness(theme_kind: Theme) -> Harness<'static, App> {
                 Theme::Dark => theme::ThemeId::Ember,
             };
             theme::apply(&cc.egui_ctx, id);
-            App::default()
+            let mut app = App::default();
+            // Never this computer's own Claude Code.
+            app.helper = flows::Helper::default().with_finder(finder_in(Vec::new()));
+            app
         })
+}
+
+fn finder_in(dirs: Vec<std::path::PathBuf>) -> flows::helper::Finder {
+    flows::helper::Finder::only(dirs)
 }
 
 /// Saves a picture of the window when screenshots were asked for (`DISKSWEEP_SCREENSHOTS`).
@@ -117,13 +126,640 @@ fn finish_removal(harness: &mut Harness<'_, App>) {
     harness.run_steps(3);
 }
 
-#[test]
-fn the_welcome_screen_offers_a_folder_picker_and_the_home_folder() {
-    let mut harness = harness(Theme::Light);
+/// The welcome screen of a Mac with two disks, `home` scanned before, and a fake `claude`
+/// (or none). Returns the folder that holds it.
+fn welcome(
+    harness: &mut Harness<'_, App>,
+    home: &std::path::Path,
+    claude: Option<&str>,
+) -> tempfile::TempDir {
+    let dir = with_helper(harness, claude);
+    let volume = |name: &str, mount: &str, total: u64, free: u64| Volume {
+        name: name.into(),
+        mount_point: mount.into(),
+        total_bytes: total,
+        available_bytes: free,
+        removable: false,
+    };
+    const GB: u64 = 1_000_000_000;
+    let screen = &mut harness.state_mut().screen;
+    screen.places.volumes = vec![
+        volume("Macintosh HD", "/", 995 * GB, 214 * GB),
+        volume("Backup", "/Volumes/Backup", 2_000 * GB, 1_400 * GB),
+    ];
+    screen.places.home = Some(home.to_path_buf());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    screen.recent = vec![
+        super::RecentScan {
+            path: home.to_path_buf(),
+            total_size: 306 * GB,
+            scanned_at: now,
+        },
+        super::RecentScan {
+            path: "/Volumes/Backup/Projects".into(),
+            total_size: 84_200_000_000,
+            scanned_at: now - 3 * 86_400,
+        },
+    ];
+    // Looking for `claude` takes a moment.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while flows::helper::offer(&harness.ctx).installed.is_none() {
+        harness.step();
+        assert!(Instant::now() < deadline, "never looked for Claude Code");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     harness.run_steps(2);
-    harness.get_by_label("Choose a Folder…");
-    harness.get_by_label_contains("Scan Home");
-    screenshot(&mut harness, "welcome");
+    dir
+}
+
+fn type_question(harness: &mut Harness<'_, App>, question: &str) {
+    harness.get_by_label(HINT).focus();
+    harness.run_steps(2);
+    harness.get_by_label(HINT).type_text(question);
+    harness.run_steps(2);
+}
+
+/// Chooses a place on the first page by the start of its button's label.
+fn choose_place(harness: &mut Harness<'_, App>, name: &str) {
+    harness.get_by_label_contains(&format!("{name}, ")).click();
+    harness.run_steps(3);
+}
+
+#[test]
+fn the_first_page_says_how_full_the_disk_is_and_offers_a_scan_and_a_question() {
+    for (theme_kind, name) in [(Theme::Light, "daylight"), (Theme::Dark, "ember")] {
+        let mut harness = harness(theme_kind);
+        let _claude = welcome(&mut harness, "/Users/sam".as_ref(), Some(&answering("Hi.")));
+        harness.get_by_label("Macintosh HD is 78% full");
+        for place in ["Macintosh HD, 214 GB free", "Home, 306 GB, today"] {
+            harness.get_by_label(place);
+        }
+        // One column: the places fill it, and the buttons end where they do.
+        let first = harness.get_by_label("Macintosh HD, 214 GB free").rect();
+        let last = harness.get_by_label("Another folder…").rect();
+        let scan = harness.get_by_label("Scan").rect();
+        assert_eq!((first.left(), last.right()), (200.0, 1000.0));
+        assert_eq!((first.top(), last.top()), (first.top(), first.top()));
+        assert_eq!(scan.right(), 1000.0);
+        // Home has a button of its own, so only the other folder is listed.
+        harness.get_by_label_contains("Scan /Volumes/Backup/Projects again");
+        assert!(
+            harness
+                .query_by_label_contains("Scan /Users/sam again")
+                .is_none()
+        );
+        assert!(harness.query_by_label("Set It Up").is_none());
+        screenshot(&mut harness, &format!("welcome-{name}"));
+        // Only looking whether `claude` is there doesn't turn anything on.
+        assert!(!harness.state().helper.settings().turned_on);
+        assert!(harness.state().helper.status().is_none());
+    }
+}
+
+#[test]
+fn picking_a_place_changes_the_title() {
+    let mut harness = harness(Theme::Light);
+    let _claude = welcome(&mut harness, "/Users/sam".as_ref(), None);
+    choose_place(&mut harness, "Home");
+    harness.get_by_label("Home takes up 306 GB");
+    harness.get_by_label("Home, Scanned today");
+    screenshot(&mut harness, "welcome-home");
+    choose_place(&mut harness, "Backup");
+    harness.get_by_label("Backup is 30% full");
+    harness.state_mut().screen.recent.clear();
+    choose_place(&mut harness, "Home");
+    harness.get_by_label("What’s filling Home?");
+    harness.get_by_label("Home, Not scanned yet");
+    assert!(harness.query_by_label("Recent").is_none());
+}
+
+#[test]
+fn a_folder_chosen_or_dropped_on_the_welcome_screen_waits_for_the_button() {
+    let folder = sample_folder();
+    let mut harness = harness(Theme::Light);
+    let _claude = welcome(&mut harness, "/Users/sam".as_ref(), None);
+    let screen = &mut harness.state_mut().screen;
+    screen.open_folder(folder.path().to_path_buf());
+    harness.run_steps(3);
+    assert!(!harness.state().screen.session.is_scanning());
+    let name = super::file_name(folder.path());
+    harness.get_by_label(&format!("What’s filling {name}?"));
+    harness.get_by_label("Scan").click();
+    harness.step();
+    finish_scan(&mut harness);
+    let root = &harness.state().screen.session.tree().unwrap().root_path;
+    assert_eq!(root, folder.path());
+    // With results on screen, it is scanned at once.
+    let screen = &mut harness.state_mut().screen;
+    screen.open_folder(folder.path().join("Movies"));
+    assert!(screen.session.is_scanning());
+    finish_scan(&mut harness);
+}
+
+#[test]
+fn without_claude_code_the_first_page_only_scans() {
+    for (theme_kind, name) in [(Theme::Light, "daylight"), (Theme::Dark, "ember")] {
+        let mut harness = harness(theme_kind);
+        let _claude = welcome(&mut harness, "/Users/sam".as_ref(), None);
+        harness.get_by_label("Scan");
+        harness.get_by_label("Set It Up");
+        assert!(harness.query_by_label(HINT).is_none());
+        assert!(harness.query_by_label("What’s safe to clear?").is_none());
+        screenshot(&mut harness, &format!("welcome-no-claude-{name}"));
+    }
+}
+
+#[test]
+fn the_first_question_says_it_turns_the_helper_on_and_is_answered_after_the_scan() {
+    for (theme_kind, name) in [(Theme::Light, "daylight"), (Theme::Dark, "ember")] {
+        let folder = sample_folder();
+        let mut harness = harness(theme_kind);
+        let _claude = welcome(
+            &mut harness,
+            folder.path(),
+            Some(&answering("Your Movies folder is the biggest.")),
+        );
+        choose_place(&mut harness, "Home");
+        let recent = harness.get_by_label("Recent").rect();
+        harness.get_by_label("What’s safe to clear?").click();
+        harness.run_steps(3);
+        harness.get_by_label("This turns on the AI helper. You’re only asked this once.");
+        harness.get_by_label("Names, sizes and dates.");
+        assert_eq!(harness.get_by_label("Recent").rect(), recent);
+        screenshot(&mut harness, &format!("welcome-ask-{name}"));
+        assert!(!harness.state().helper.settings().turned_on);
+
+        harness.get_by_label("Turn On and Ask").click();
+        harness.step();
+        let screen = &harness.state().screen;
+        assert_eq!(
+            screen.waiting_question.as_deref(),
+            Some("What’s safe to clear?")
+        );
+        finish_scan(&mut harness);
+        wait_for(&mut harness, "Your Movies folder is the biggest.");
+        harness.run_steps(3);
+        harness.get_by_label("What’s safe to clear?");
+        let helper = &harness.state().helper;
+        assert!(helper.is_open() && helper.settings().turned_on);
+        assert!(harness.state().screen.waiting_question.is_none());
+        screenshot(&mut harness, &format!("welcome-answered-{name}"));
+    }
+}
+
+#[test]
+fn just_a_scan_leaves_the_helper_off_and_the_question_unasked() {
+    let folder = sample_folder();
+    let mut harness = harness(Theme::Light);
+    let _claude = welcome(&mut harness, folder.path(), Some(&answering("Hi.")));
+    choose_place(&mut harness, "Home");
+    // Return in the empty box has nothing to ask.
+    harness.get_by_label(HINT).focus();
+    harness.run_steps(2);
+    harness.key_press(egui::Key::Enter);
+    harness.run_steps(2);
+    assert!(!harness.state().screen.session.is_scanning());
+    assert!(harness.state().screen.session.tree().is_none());
+
+    type_question(&mut harness, "What is old?");
+    harness.get_by_label("Scan").click();
+    harness.step();
+    finish_scan(&mut harness);
+    let helper = &harness.state().helper;
+    assert!(!helper.is_open() && !helper.settings().turned_on && !helper.has_chat());
+}
+
+#[test]
+fn once_on_a_question_scans_without_asking_again() {
+    for (theme_kind, name) in [(Theme::Light, "daylight"), (Theme::Dark, "ember")] {
+        let folder = sample_folder();
+        let mut harness = harness(theme_kind);
+        let _claude = welcome(&mut harness, folder.path(), Some(&answering("Hi.")));
+        harness.state_mut().helper.turn_on();
+        harness.run_steps(3);
+        screenshot(&mut harness, &format!("welcome-on-{name}"));
+        choose_place(&mut harness, "Home");
+        type_question(&mut harness, "What is old?");
+        screenshot(&mut harness, &format!("welcome-on-ask-{name}"));
+        harness.get_by_label("Ask");
+        assert!(harness.query_by_label("What it sends").is_none());
+        harness.get_by_label("Clear the question").click();
+        harness.run_steps(2);
+        assert!(harness.state().screen.start.question.is_empty());
+
+        // Return asks.
+        type_question(&mut harness, "What is old?");
+        harness.key_press(egui::Key::Enter);
+        harness.step();
+        let screen = &harness.state().screen;
+        assert_eq!(screen.waiting_question.as_deref(), Some("What is old?"));
+        finish_scan(&mut harness);
+    }
+}
+
+#[test]
+fn the_model_can_be_changed_on_the_first_page() {
+    let mut harness = harness(Theme::Dark);
+    let _claude = welcome(&mut harness, "/Users/sam".as_ref(), Some(&answering("Hi.")));
+    harness.state_mut().helper.turn_on();
+    harness.run_steps(3);
+    harness
+        .get_by_label("Model: Default, effort: Medium")
+        .click();
+    harness.run_steps(3);
+    screenshot(&mut harness, "welcome-model");
+    harness.get_by_label("Opus").click();
+    harness.run_steps(3);
+    harness.get_by_label("Model: Opus, effort: Medium");
+    let model = harness.state().helper.settings().model;
+    assert_eq!(model, flows::helper::Model::Opus);
+}
+
+#[test]
+fn a_signed_out_claude_code_says_how_to_sign_in_in_the_boxs_place() {
+    for (theme_kind, name) in [(Theme::Light, "daylight"), (Theme::Dark, "ember")] {
+        let mut harness = harness(theme_kind);
+        let signed_out = r#"echo '{"loggedIn": false}'"#;
+        let claude = welcome(&mut harness, "/Users/sam".as_ref(), Some(signed_out));
+        harness.state_mut().helper.turn_on();
+        wait_for(&mut harness, "Copy Command");
+        harness.get_by_label_contains("Claude Code isn’t signed in");
+        assert!(harness.query_by_label(HINT).is_none());
+        harness.get_by_label("Scan");
+        screenshot(&mut harness, &format!("welcome-signed-out-{name}"));
+        ai::testing::fake_program(claude.path(), "claude", &answering("Hi."));
+        harness.get_by_label("Check Again").click();
+        wait_for(&mut harness, HINT);
+    }
+}
+
+#[test]
+fn a_recent_scan_takes_the_question_along_but_never_turns_the_helper_on() {
+    let folder = sample_folder();
+    let mut harness = harness(Theme::Light);
+    let _claude = welcome(&mut harness, "/Users/sam".as_ref(), Some(&answering("Hi.")));
+    harness.state_mut().screen.recent[1].path = folder.path().to_path_buf();
+    type_question(&mut harness, "What is old?");
+    let again = format!("Scan {} again", folder.path().display());
+    harness.get_by_label_contains(&again).click();
+    harness.run_steps(3);
+    // It is only chosen: the button says what a first question does.
+    assert!(!harness.state().screen.session.is_scanning());
+    let name = super::file_name(folder.path());
+    harness.get_by_label(&format!("{name} takes up 84.2 GB"));
+    harness.get_by_label("Turn On and Ask");
+
+    harness.state_mut().screen.start.picked = None;
+    harness.state_mut().helper.turn_on();
+    harness.run_steps(2);
+    harness.get_by_label_contains(&again).click();
+    harness.step();
+    assert!(harness.state().screen.waiting_question.is_some());
+    finish_scan(&mut harness);
+}
+
+/// What the first page shows in a window of its own, so a scan can stand still.
+struct Shown {
+    size: egui::Vec2,
+    offer: flows::helper::Offer,
+    /// The path of the scan that runs, 184 GB in.
+    scan: Option<&'static str>,
+    waiting: Option<&'static str>,
+    start: super::screens::welcome::Start,
+    actions: Vec<Action>,
+}
+
+impl Default for Shown {
+    fn default() -> Self {
+        Shown {
+            size: egui::vec2(1200.0, 724.0),
+            offer: flows::helper::Offer {
+                installed: Some(true),
+                turned_on: true,
+                ..Default::default()
+            },
+            scan: None,
+            waiting: None,
+            start: Default::default(),
+            actions: Vec::new(),
+        }
+    }
+}
+
+fn first_page(theme_kind: Theme, shown: Shown) -> Harness<'static, Shown> {
+    const GB: u64 = 1_000_000_000;
+    let mut harness = Harness::builder()
+        .with_size(shown.size)
+        .wgpu()
+        .build_ui_state(
+            move |ui, shown: &mut Shown| {
+                let id = match theme_kind {
+                    Theme::Light => theme::ThemeId::Daylight,
+                    Theme::Dark => theme::ThemeId::Ember,
+                };
+                theme::apply(ui.ctx(), id);
+                // Stands still in pictures.
+                kit::motion::set_reduced(ui.ctx(), true);
+                let ground = theme::palette(ui.ctx()).ground;
+                ui.painter().rect_filled(ui.max_rect(), 0, ground);
+                let volume = |name: &str, mount: &str, total: u64, free: u64| Volume {
+                    name: name.into(),
+                    mount_point: mount.into(),
+                    total_bytes: total * GB,
+                    available_bytes: free * GB,
+                    removable: false,
+                };
+                let mut places = super::Places::default();
+                places.home = Some("/Users/sam".into());
+                places.volumes = vec![
+                    volume("Macintosh HD", "/", 995, 214),
+                    volume("Backup", "/Volumes/Backup", 2_000, 760),
+                ];
+                const DAY: u64 = 86_400;
+                let recent = [
+                    ("/Users/sam", 306_000_000_000, 0),
+                    ("/Volumes/Backup/Projects", 84_200_000_000, 3 * DAY),
+                    ("/Users/sam/Downloads", 21_700_000_000, 7 * DAY),
+                ]
+                .map(|(path, total_size, ago)| super::RecentScan {
+                    path: path.into(),
+                    total_size,
+                    scanned_at: 100 * DAY - ago,
+                });
+                let status = shown.scan.map(|path| sweep::scan::session::ScanStatus {
+                    path: path.into(),
+                    is_new_scan: true,
+                    files: 268_114,
+                    dirs: 31_902,
+                    bytes: 184 * GB,
+                    errors: 0,
+                    elapsed: Duration::from_millis(6_400),
+                });
+                let page = super::screens::welcome::Page {
+                    places: &places,
+                    recent: &recent,
+                    now: 100 * DAY,
+                    offer: shown.offer,
+                    surface: kit::frame::Surface::Panels,
+                    scan: status.as_ref(),
+                    waiting: shown.waiting,
+                };
+                super::screens::welcome::show(ui, &page, &mut shown.start, &mut shown.actions);
+            },
+            shown,
+        );
+    harness.run_steps(3);
+    harness
+}
+
+/// Where the parts of the page are that are there before a scan and during one.
+fn parts_of(harness: &Harness<'_, Shown>, button: &str) -> Vec<egui::Rect> {
+    let mut rects: Vec<_> = ["Macintosh HD, ", "Home, ", "Backup, "]
+        .map(|place| harness.get_by_label_contains(place).rect())
+        .into();
+    rects.push(harness.get_by_label("Recent").rect());
+    rects.push(harness.get_by_label(button).rect());
+    rects.push(harness.get_by_label_contains("Projects again").rect());
+    rects
+}
+
+#[test]
+fn a_scan_runs_on_the_same_page_and_moves_nothing() {
+    scan_moves_nothing(Theme::Light, "daylight");
+}
+
+#[test]
+fn a_scan_runs_on_the_same_page_and_moves_nothing_in_ember() {
+    scan_moves_nothing(Theme::Dark, "ember");
+}
+
+fn scan_moves_nothing(theme_kind: Theme, theme: &str) {
+    let question = Some("What’s safe to clear?");
+    let off = flows::helper::Offer {
+        installed: Some(true),
+        ..Default::default()
+    };
+    let on = Shown::default().offer;
+    let none = flows::helper::Offer {
+        installed: Some(false),
+        ..Default::default()
+    };
+    let (wide, small) = (Shown::default().size, egui::vec2(600.0, 724.0));
+    for (name, size, offer, waiting) in [
+        ("on", wide, on, None),
+        ("question", wide, on, question),
+        ("off", wide, off, None),
+        ("none", wide, none, None),
+        ("small", small, on, None),
+        ("small-question", small, on, question),
+    ] {
+        let shown = |scan, waiting| Shown {
+            size,
+            offer,
+            scan,
+            waiting,
+            ..Default::default()
+        };
+        let before = parts_of(&first_page(theme_kind, shown(None, None)), "Scan");
+        // Places with a button, and a recent scan's folder, which has none.
+        for path in ["/", "/Users/sam/Downloads"] {
+            let mut during = first_page(theme_kind, shown(Some(path), waiting));
+            let what = format!("{name} {theme} {path}");
+            assert_eq!(before, parts_of(&during, "Cancel"), "{what}");
+            if path == "/" {
+                during.get_by_label("184 GB found in Macintosh HD");
+                screenshot(&mut during, &format!("scanning-{name}-{theme}"));
+            }
+        }
+    }
+}
+
+#[test]
+fn a_question_can_be_asked_and_taken_back_while_the_scan_runs() {
+    let shown = Shown {
+        scan: Some("/"),
+        ..Default::default()
+    };
+    let mut harness = first_page(Theme::Dark, shown);
+    harness.get_by_label("Answers after the scan");
+    harness.get_by_label("What’s safe to clear?").click();
+    harness.run_steps(2);
+    harness.get_by_label("Ask").click();
+    harness.run_steps(2);
+    assert!(matches!(
+        &harness.state().actions[..],
+        [Action::AskAfterScan(question)] if question == "What’s safe to clear?"
+    ));
+
+    let shown = Shown {
+        scan: Some("/"),
+        waiting: Some("What’s safe to clear?"),
+        ..Default::default()
+    };
+    let mut harness = first_page(Theme::Dark, shown);
+    harness.get_by_label("Your question: What’s safe to clear?");
+    harness.get_by_label("Claude answers this when the scan is done");
+    assert!(harness.query_by_label("Ask").is_none());
+    harness.get_by_label("Remove the question").click();
+    harness.run_steps(2);
+    harness.get_by_label("Cancel").click();
+    harness.run_steps(2);
+    assert!(matches!(
+        harness.state().actions[..],
+        [Action::RemoveQuestion, Action::CancelScan]
+    ));
+}
+
+#[test]
+fn nothing_else_can_be_scanned_while_a_scan_runs() {
+    let shown = Shown {
+        scan: Some("/"),
+        ..Default::default()
+    };
+    let mut harness = first_page(Theme::Light, shown);
+    for label in ["Backup, ", "Another folder…", "Projects again"] {
+        harness.get_by_label_contains(label).click();
+        harness.run_steps(2);
+    }
+    assert!(harness.state().actions.is_empty());
+}
+
+#[test]
+fn a_question_asked_during_the_scan_is_answered_after_it() {
+    let folder = sample_folder();
+    let mut harness = harness(Theme::Light);
+    let _claude = welcome(&mut harness, folder.path(), Some(&answering("Movies is.")));
+    let ctx = harness.ctx.clone();
+    let screen = &mut harness.state_mut().screen;
+    screen.start_scan(folder.path().to_path_buf());
+    screen.apply(&ctx, Action::AskAfterScan("What is biggest?".into()));
+    finish_scan(&mut harness);
+    wait_for(&mut harness, "Movies is.");
+    assert!(harness.state().helper.settings().turned_on);
+}
+
+#[test]
+fn a_long_question_grows_the_box_and_pushes_down_what_follows() {
+    let long = "What did I download last year and never open again, and which of the old \
+                project folders could I archive to the Backup disk without breaking anything?";
+    let before = first_page(Theme::Light, Shown::default());
+    let mut shown = Shown::default();
+    shown.start.question = long.into();
+    let mut harness = first_page(Theme::Light, shown);
+    let recent = |harness: &Harness<'_, Shown>| harness.get_by_label("Recent").rect().top();
+    assert!(recent(&harness) > recent(&before) + 10.0);
+    let field = harness.get_by_label(HINT).rect();
+    assert!(field.bottom() <= harness.get_by_label("Ask").rect().top());
+    screenshot(&mut harness, "welcome-long");
+}
+
+#[test]
+fn cancelling_the_scan_puts_the_question_back_in_the_box() {
+    let folder = sample_folder();
+    let mut harness = harness(Theme::Light);
+    let _claude = welcome(&mut harness, folder.path(), Some(&answering("Hi.")));
+    let question = "What is old?";
+    let ask = Action::ScanAndAsk(folder.path().to_path_buf(), question.into());
+    let ctx = harness.ctx.clone();
+    let screen = &mut harness.state_mut().screen;
+    screen.apply(&ctx, ask);
+    screen.session.cancel();
+    while harness.state().screen.session.is_scanning() {
+        harness.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run_steps(3);
+    let screen = &harness.state().screen;
+    assert!(screen.waiting_question.is_none());
+    assert_eq!(screen.start.question, question);
+    // The button turned the helper on, so it isn't asked again.
+    harness.get_by_label("Ask");
+    assert!(harness.state().helper.settings().turned_on);
+}
+
+#[test]
+fn turning_the_helper_off_while_the_scan_runs_drops_the_question() {
+    let folder = sample_folder();
+    let mut harness = harness(Theme::Light);
+    let _claude = welcome(&mut harness, folder.path(), Some(&answering("Hi.")));
+    let ask = Action::ScanAndAsk(folder.path().to_path_buf(), "What is old?".into());
+    let ctx = harness.ctx.clone();
+    harness.state_mut().screen.apply(&ctx, ask);
+    flows::helper::switch(&ctx, false);
+    harness.step();
+    finish_scan(&mut harness);
+    harness.run_steps(3);
+    let helper = &harness.state().helper;
+    assert!(!helper.settings().turned_on && !helper.is_open() && !helper.has_chat());
+}
+
+#[test]
+fn a_question_waits_until_claude_code_is_signed_in() {
+    let folder = sample_folder();
+    let mut harness = harness(Theme::Dark);
+    let signed_out = r#"echo '{"loggedIn": false}'"#;
+    let claude = welcome(&mut harness, folder.path(), Some(signed_out));
+    choose_place(&mut harness, "Home");
+    type_question(&mut harness, "What is old?");
+    harness.get_by_label("Turn On and Ask").click();
+    harness.step();
+    finish_scan(&mut harness);
+    wait_for(&mut harness, "Claude Code isn’t signed in");
+    ai::testing::fake_program(claude.path(), "claude", &answering("The trip video is."));
+    harness.get_by_label("Check Again").click();
+    wait_for(&mut harness, "The trip video is.");
+}
+
+#[test]
+fn the_helper_can_be_turned_off_in_settings() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    act(&mut harness, Action::ShowSettings);
+    assert!(harness.query_by_label("Turn Off AI Helper").is_none());
+    act(&mut harness, Action::CloseDialog);
+    let _claude = with_helper(&mut harness, Some(&answering("Hi.")));
+    open_chat(&mut harness);
+    act(&mut harness, Action::ShowSettings);
+    screenshot(&mut harness, "settings-helper-on");
+    harness.get_by_label("Turn Off AI Helper").click();
+    harness.run_steps(3);
+    let helper = &harness.state().helper;
+    assert!(!helper.settings().turned_on && !helper.is_open());
+    assert!(harness.query_by_label("Turn Off AI Helper").is_none());
+}
+
+#[test]
+fn the_first_page_fits_a_narrow_window() {
+    let shown = Shown {
+        size: egui::vec2(560.0, 700.0),
+        offer: flows::helper::Offer::default(),
+        start: super::screens::welcome::Start {
+            picked: Some("/Users/sam/Projects/a-client-with-a-rather-long-name".into()),
+            question: "What is this, and can any of it go?".into(),
+        },
+        ..Default::default()
+    };
+    let mut harness = first_page(Theme::Light, shown);
+    screenshot(&mut harness, "welcome-narrow");
+    for label in ["Another folder…", "Turn On and Ask", "Scan"] {
+        let rect = harness.get_by_label(label).rect();
+        assert!(
+            rect.left() >= 16.0 && rect.right() <= 544.0,
+            "{label}: {rect}"
+        );
+    }
+    let facts = harness
+        .get_by_label("Claude Code, your own sign-in.")
+        .rect();
+    assert!(facts.bottom() < harness.get_by_label("Recent").rect().top());
+    harness.get_by_label("Another folder…").click();
+    harness.run_steps(2);
+    assert!(matches!(
+        harness.state().actions[..],
+        [Action::ChooseFolder]
+    ));
 }
 
 #[test]
@@ -137,7 +773,7 @@ fn a_finished_scan_replaces_the_welcome_screen_and_is_remembered() {
     harness.step();
     finish_scan(&mut harness);
 
-    assert!(harness.query_by_label("Choose a Folder…").is_none());
+    assert!(harness.query_by_label("Another folder…").is_none());
     let recent = &harness.state().screen.recent;
     assert_eq!(recent.len(), 1);
     assert_eq!(recent[0].path, folder.path());
@@ -319,7 +955,7 @@ fn an_item_that_cannot_go_to_the_trash_is_only_deleted_after_asking() {
     );
     harness.state_mut().screen.review = Some(review);
     harness.run_steps(3);
-    harness.get_by_label("“setup.dmg” can't go to the Trash");
+    harness.get_by_label("“setup.dmg” can’t go to the Trash");
     screenshot(&mut harness, "trash-failed");
     assert!(folder.path().join("Downloads/setup.dmg").exists());
 
@@ -332,12 +968,16 @@ fn an_item_that_cannot_go_to_the_trash_is_only_deleted_after_asking() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn how_to_allow_access_is_one_click_from_the_first_screen() {
+fn how_to_allow_access_is_in_settings_and_not_on_the_first_page() {
     let mut harness = harness(Theme::Dark);
     harness.run_steps(2);
-    harness
-        .get_by_label("How to scan protected folders")
-        .click();
+    assert!(
+        harness
+            .query_by_label_contains("protected folders")
+            .is_none()
+    );
+    act(&mut harness, Action::ShowSettings);
+    harness.get_by_label("How to Allow Access").click();
     harness.run_steps(3);
     assert!(harness.state().screen.dialog == Some(super::screen::Dialog::FullDiskAccess));
 }
@@ -653,7 +1293,10 @@ fn temp_dir() -> tempfile::TempDir {
 fn the_theme_map_and_recent_scans_survive_a_restart() {
     // Daylight, since Ember is what a fresh install has anyway.
     let (folder, mut harness) = scanned(Theme::Dark);
-    act(&mut harness, Action::SetTheme(theme::ThemeId::Daylight));
+    act(
+        &mut harness,
+        Action::SetTheme(theme::ThemeId::Daylight.into()),
+    );
     act(&mut harness, Action::SetMap(MapView::Treemap));
     let mut storage = MemoryStorage::default();
     eframe::App::save(harness.state_mut(), &mut storage);
@@ -678,8 +1321,8 @@ fn the_theme_map_and_recent_scans_survive_a_restart() {
     assert_eq!(reopened.state().screen.recent[0].path, folder.path());
 }
 
-/// Where the welcome screen's folder panel puts its "Choose a Folder…" button when the screen is drawn on `surface`.
-fn folder_button_left(surface: kit::frame::Surface) -> f32 {
+/// Where the folder panel puts a folder's row when the results are drawn on `surface`.
+fn folder_row_left(surface: kit::frame::Surface) -> f32 {
     let mut harness = Harness::builder()
         .with_size(egui::vec2(1200.0, 780.0))
         .wgpu()
@@ -693,16 +1336,29 @@ fn folder_button_left(surface: kit::frame::Surface) -> f32 {
             super::Screen::default(),
         );
     harness.run_steps(2);
+    let folder = sample_folder();
+    harness.state_mut().start_scan(folder.path().to_path_buf());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !harness.state().has_results() {
+        harness.step();
+        assert!(Instant::now() < deadline, "scan did not finish");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run_steps(3);
     if surface == kit::frame::Surface::Card {
         screenshot(&mut harness, "card");
     }
-    harness.get_by_label("Choose a Folder…").rect().left()
+    harness
+        .query_all_by_label_contains("Movies")
+        .map(|node| node.rect().left())
+        .min_by(f32::total_cmp)
+        .expect("Movies is not shown")
 }
 
 #[test]
 fn on_a_card_the_screen_drops_the_gaps_between_its_panels() {
-    let panels = folder_button_left(kit::frame::Surface::Panels);
-    let card = folder_button_left(kit::frame::Surface::Card);
+    let panels = folder_row_left(kit::frame::Surface::Panels);
+    let card = folder_row_left(kit::frame::Surface::Card);
     assert_eq!(panels - card, f32::from(kit::frame::PANEL_GAP));
 }
 
@@ -734,8 +1390,10 @@ fn with_helper(harness: &mut Harness<'_, App>, claude: Option<&str>) -> tempfile
     if let Some(script) = claude {
         ai::testing::fake_program(dir.path(), "claude", script);
     }
-    let finder = flows::helper::Finder::only(vec![dir.path().to_path_buf()]);
-    harness.state_mut().helper = flows::Helper::default().with_finder(finder);
+    let finder = finder_in(vec![dir.path().to_path_buf()]);
+    harness.state_mut().helper = flows::Helper::default()
+        .for_app(super::AI_HELPER.0, super::AI_HELPER.1)
+        .with_finder(finder);
     harness.run_steps(2);
     dir
 }
@@ -786,13 +1444,13 @@ fn the_ai_helper_asks_to_sign_in_and_finds_claude_after_check_again() {
     harness.get_by_label("AI Helper").click();
     harness.run_steps(2);
     harness.get_by_label("Turn On AI Helper").click();
-    wait_for(&mut harness, "Claude Code isn't signed in");
+    wait_for(&mut harness, "Claude Code isn’t signed in");
     harness.get_by_label("Copy");
     screenshot(&mut harness, "helper-signed-out-dark");
 
     ai::testing::fake_program(claude.path(), "claude", r#"echo '{"loggedIn": true}'"#);
     harness.get_by_label("Check Again").click();
-    wait_for(&mut harness, "what's safe to clear");
+    wait_for(&mut harness, "what’s safe to clear");
 }
 
 #[test]
@@ -838,7 +1496,7 @@ fn open_chat(harness: &mut Harness<'_, App>) {
     harness.get_by_label("AI Helper").click();
     harness.run_steps(2);
     harness.get_by_label("Turn On AI Helper").click();
-    wait_for(harness, "what's safe to clear");
+    wait_for(harness, "what’s safe to clear");
     // The question box's panel takes a frame to settle.
     harness.run_steps(2);
 }
@@ -883,7 +1541,7 @@ fn the_ai_helper_streams_an_answer_and_starts_over() {
             .query_by_label("What takes the most space?")
             .is_none()
     );
-    harness.get_by_label_contains("what's safe to clear");
+    harness.get_by_label_contains("what’s safe to clear");
     assert!(
         harness.query_by_label("New Chat").is_none(),
         "no chat to leave"
@@ -1130,7 +1788,7 @@ fn command_click_puts_an_item_in_cleanup_and_takes_it_out() {
         .screen
         .session
         .tree()
-        .map(|tree| tree.name(sweep::scan::Tree::ROOT).to_string())
+        .map(|tree| crate::ui::file_name(&tree.root_path))
         .unwrap();
     harness
         .get_by_role_and_label(egui::accesskit::Role::ListItem, &root)
@@ -1222,7 +1880,7 @@ fn the_ai_helper_shows_its_model_and_changes_it_in_the_same_chat() {
     choose_model(&mut harness, "Fable");
     harness.state_mut().helper.ask("Three");
     wait_for_answer(&mut harness);
-    harness.get_by_label("Claude Code can't use Fable: not in your plan");
+    harness.get_by_label("Claude Code can’t use Fable: not in your plan");
     harness.get_by_label("Model: Sonnet 5.6, effort: Medium");
     assert_eq!(
         harness.state().helper.settings().model,
@@ -1242,7 +1900,7 @@ fn the_ai_helper_shows_its_model_and_changes_it_in_the_same_chat() {
     choose_model(&mut harness, "Fable");
     harness.state_mut().helper.ask("Five");
     wait_for_answer(&mut harness);
-    harness.get_by_label("Claude Code can't use Fable: not in your plan");
+    harness.get_by_label("Claude Code can’t use Fable: not in your plan");
     harness.get_by_label("from claude-opus-5-6");
     assert_eq!(
         harness.state().helper.settings().model,
@@ -1305,7 +1963,7 @@ fn the_ai_helpers_effort_changes_in_the_same_chat() {
     choose_effort(&mut harness, "Max");
     harness.state_mut().helper.ask("Three");
     wait_for_answer(&mut harness);
-    harness.get_by_label("Claude Code can't use max effort: not in your plan");
+    harness.get_by_label("Claude Code can’t use max effort: not in your plan");
     harness.get_by_label("Model: Default, effort: Extra high");
 
     // A new chat starts with the effort chosen.
@@ -1374,7 +2032,7 @@ fn a_protected_item_is_refused_with_its_reason() {
     for action in [Action::ToggleCleanup(ls), Action::AddToCleanup(vec![ls])] {
         act(&mut harness, action);
         assert!(harness.state().screen.collector.items().is_empty());
-        harness.get_by_label("ls can't go to Cleanup. This is part of the operating system.");
+        harness.get_by_label("ls can’t go to Cleanup. This is part of the operating system.");
     }
 }
 
@@ -1492,4 +2150,126 @@ fn a_toast_whose_words_change_stays_in_the_corner() {
         (words.right() - (1200.0 - 24.0 - 16.0)).abs() <= 1.0,
         "{words}"
     );
+}
+
+#[test]
+fn what_the_bar_has_no_room_for_is_listed_by_its_more_button() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    harness.set_size(egui::vec2(960.0, 700.0));
+    for name in ["backup.zip", "Xcode.xip", "target", "Raw"] {
+        let id = id_of(&harness, name);
+        act(&mut harness, Action::ToggleCleanup(id));
+    }
+    assert!(harness.query_by_label("Select Raw").is_none());
+    harness.get_by_label("Show +2 more").click();
+    harness.run_steps(3);
+    screenshot(&mut harness, "bar-more");
+    harness.get_by_label("Raw").click();
+    harness.run_steps(3);
+    assert_eq!(
+        harness.state().screen.view.selected,
+        Some(id_of(&harness, "Raw"))
+    );
+}
+
+/// Presses a key on its own.
+fn press(harness: &mut Harness<'_, App>, key: egui::Key) {
+    harness.key_press(key);
+    harness.run_steps(4);
+}
+
+#[test]
+fn the_folder_list_works_from_the_keyboard() {
+    use egui::Key;
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let selected = |harness: &Harness<'_, App>| {
+        let screen = &harness.state().screen;
+        let tree = screen.session.tree().unwrap();
+        screen.view.selected.map(|id| match id {
+            Tree::ROOT => "/".to_string(),
+            id => tree.name(id),
+        })
+    };
+    // The scanned folder, then what is in it, largest first, without a click before.
+    press(&mut harness, Key::ArrowDown);
+    assert_eq!(selected(&harness).as_deref(), Some("/"));
+    press(&mut harness, Key::ArrowDown);
+    assert_eq!(selected(&harness).as_deref(), Some("Movies"));
+    // Right opens it, then goes into it; Left goes back out, then closes it.
+    press(&mut harness, Key::ArrowRight);
+    press(&mut harness, Key::ArrowRight);
+    let inside = selected(&harness).unwrap();
+    assert_ne!(inside, "Movies");
+    press(&mut harness, Key::ArrowLeft);
+    assert_eq!(selected(&harness).as_deref(), Some("Movies"));
+    press(&mut harness, Key::ArrowLeft);
+    press(&mut harness, Key::ArrowDown);
+    assert_ne!(selected(&harness).unwrap(), inside, "Movies is still open");
+    press(&mut harness, Key::ArrowUp);
+    // Space puts it in Cleanup, Return shows it in the map.
+    let movies = id_of(&harness, "Movies");
+    press(&mut harness, Key::Space);
+    assert_eq!(harness.state().screen.collector.items(), &[movies]);
+    press(&mut harness, Key::Space);
+    assert!(harness.state().screen.collector.items().is_empty());
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().screen.view.zoom, movies);
+    // And back and forward have their Mac keys.
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::OpenBracket);
+    harness.run_steps(3);
+    assert_eq!(harness.state().screen.view.zoom, Tree::ROOT);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::CloseBracket);
+    harness.run_steps(3);
+    assert_eq!(harness.state().screen.view.zoom, movies);
+}
+
+#[test]
+fn a_dialog_keeps_the_keys_to_itself() {
+    use egui::Key;
+    let (_folder, mut harness) = scanned(Theme::Dark);
+    act(&mut harness, Action::ShowSettings);
+    press(&mut harness, Key::ArrowDown);
+    assert_eq!(harness.state().screen.view.selected, None);
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::R);
+    harness.run_steps(2);
+    assert!(!harness.state().screen.session.is_scanning());
+}
+
+#[test]
+fn the_control_the_keyboard_is_on_has_a_ring() {
+    for theme_kind in [Theme::Light, Theme::Dark] {
+        let mut harness = harness(theme_kind);
+        harness.run_steps(3);
+        let before = harness.render().unwrap();
+        harness.get_by_label("Another folder…").focus();
+        harness.run_steps(3);
+        let after = harness.render().unwrap();
+        let changed = before
+            .pixels()
+            .zip(after.pixels())
+            .filter(|(a, b)| a != b)
+            .count();
+        assert!(changed > 500, "{theme_kind:?}: {changed} pixels changed");
+        screenshot(&mut harness, &format!("focus-{theme_kind:?}"));
+    }
+}
+
+#[test]
+fn match_system_follows_the_mac_and_is_remembered() {
+    let mut harness = harness(Theme::Light);
+    act(&mut harness, Action::ShowSettings);
+    screenshot(&mut harness, "settings-themes");
+    harness.get_by_label("Match System").click();
+    harness.run_steps(3);
+    let showing = |harness: &mut Harness<'_, App>, system: Theme| {
+        harness.input_mut().system_theme = Some(system);
+        harness.run_steps(3);
+        theme::active(&harness.ctx)
+    };
+    assert_eq!(showing(&mut harness, Theme::Dark), theme::ThemeId::Ember);
+    assert_eq!(
+        showing(&mut harness, Theme::Light),
+        theme::ThemeId::Daylight
+    );
+    assert_eq!(theme::choice(&harness.ctx), theme::ThemeChoice::System);
 }

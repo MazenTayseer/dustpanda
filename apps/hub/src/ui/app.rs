@@ -3,12 +3,13 @@
 
 use super::rail::{self, Space};
 use eframe::egui::{self, Frame, Margin, Ui};
-use flows::{Event, Part, Picks, Review, Screen};
+use flows::{Event, Part, Picks, Review, Screen, Watch};
 use kit::frame::{self, PANEL_GAP, Surface};
-use kit::theme::{self, ThemeId};
+use kit::shortcuts::{self, Shortcut};
+use kit::theme::{self, ThemeChoice};
 use kit::widgets::icons::Icon;
 use kit::window_buttons::WindowButtons;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A section of the hub: one app's screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -73,12 +74,12 @@ pub struct App {
     /// The review of the whole basket while it is open, and the sections it holds, in
     /// the order of its parts.
     pub(super) review: Option<(Review, Vec<Section>)>,
-    /// The startup disk's space for the rail, and when it was read.
-    space: Option<(Space, Instant)>,
+    /// The startup disk's space for the rail.
+    space: Watch<Option<Space>>,
     /// macOS: the window buttons, moved down into the top bar.
     window_buttons: Option<WindowButtons>,
     /// The theme in use, for saving (`save` gets no context to read it from).
-    theme: ThemeId,
+    theme: ThemeChoice,
     /// The AI helper, about the section shown.
     pub(super) helper: flows::Helper,
     /// The section the helper was last about.
@@ -89,7 +90,7 @@ pub struct App {
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct Settings {
-    theme_id: ThemeId,
+    theme_id: ThemeChoice,
     section: Section,
     disk: disksweep::ui::ScreenSettings,
     dev: devsweep::ui::ScreenSettings,
@@ -105,6 +106,20 @@ impl App {
             .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
             .unwrap_or_default();
         theme::apply(&cc.egui_ctx, settings.theme_id);
+        shortcuts::install_menus(
+            &cc.egui_ctx,
+            &[
+                (Shortcut::Settings, "Settings…"),
+                (Shortcut::Open, "Open…"),
+                (Shortcut::Rescan, "Scan Again"),
+                (Shortcut::Find, "Find App"),
+                (Shortcut::Section(0), Section::Disk.label()),
+                (Shortcut::Section(1), Section::Dev.label()),
+                (Shortcut::Section(2), Section::Apps.label()),
+                (Shortcut::Back, "Back"),
+                (Shortcut::Forward, "Forward"),
+            ],
+        );
         App {
             disk: disksweep::ui::Screen::new(settings.disk),
             dev: devsweep::ui::Screen::new(settings.dev),
@@ -144,26 +159,6 @@ impl App {
     /// Whether any section is scanning or removing, when the basket has to wait.
     fn busy(&mut self) -> bool {
         self.screens().iter().any(|screen| screen.busy())
-    }
-
-    /// The startup disk's space, read again every few seconds.
-    fn space(&mut self) -> Option<Space> {
-        if self
-            .space
-            .is_none_or(|(_, read)| read.elapsed() > SPACE_EVERY)
-        {
-            let startup = sweep::system::volumes::list()
-                .into_iter()
-                .find(|v| v.mount_point == "/");
-            self.space = startup.map(|v| {
-                let space = Space {
-                    total: v.total_bytes,
-                    free: v.available_bytes,
-                };
-                (space, Instant::now())
-            });
-        }
-        self.space.map(|(space, _)| space)
     }
 
     /// The basket along the bottom: everything picked, from every section.
@@ -259,12 +254,36 @@ impl App {
     }
 }
 
+/// The startup disk's space now.
+fn read_space() -> Option<Space> {
+    let startup = sweep::system::volumes::list()
+        .into_iter()
+        .find(|v| v.mount_point == "/")?;
+    Some(Space {
+        total: startup.total_bytes,
+        free: startup.available_bytes,
+    })
+}
+
 /// `picks`, or None when nothing is picked in it.
 fn picked(picks: Option<Picks<'_>>) -> Option<Picks<'_>> {
     picks.filter(|p| !p.collector.items().is_empty())
 }
 
 impl App {
+    /// ⌘1 to ⌘3 show a section; ⌘F goes to the one with a search field.
+    fn switch_section(&mut self, ctx: &egui::Context) {
+        for (i, section) in (0..).zip(Section::ALL) {
+            if shortcuts::pressed(ctx, Shortcut::Section(i)) {
+                self.section = section;
+            }
+        }
+        if self.section != Section::Apps && shortcuts::pressed(ctx, Shortcut::Find) {
+            self.section = Section::Apps;
+            shortcuts::press(ctx, Shortcut::Find);
+        }
+    }
+
     /// Points the helper at the section shown: a new chat when it changes, and the
     /// section it was about no longer marks its suggestions.
     fn follow_section(&mut self, section: Section) {
@@ -324,6 +343,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let p = theme::palette(&ctx);
+        self.switch_section(&ctx);
         self.apps_opened |= self.section == Section::Apps;
         let apps_opened = self.apps_opened;
         for (section, screen) in Section::ALL.into_iter().zip(self.screens()) {
@@ -337,6 +357,8 @@ impl eframe::App for App {
 
         let section = self.section;
         self.follow_section(section);
+        let takes_questions = self.screen(section).takes_questions();
+        self.helper.poll_offer(&ctx, takes_questions);
         let has_results = self.screen(section).has_results();
         {
             let App {
@@ -355,9 +377,9 @@ impl eframe::App for App {
             frame::top_bar(ui, window_buttons.as_ref(), |ui, inset| {
                 ui.add_space(inset);
                 if has_results {
-                    screen.toolbar(ui, Surface::Card, &mut |ui| helper.button(ui));
+                    screen.toolbar(ui, &mut |ui| helper.button(ui));
                 } else {
-                    screen.toolbar(ui, Surface::Card, &mut |_| {});
+                    screen.toolbar(ui, &mut |_| {});
                 }
             });
         }
@@ -366,7 +388,11 @@ impl eframe::App for App {
             frame::cleanup_bar(ui, |ui| self.basket(ui));
         }
 
-        let space = self.space();
+        let space = self
+            .space
+            .poll(&ctx, SPACE_EVERY, read_space)
+            .copied()
+            .flatten();
         egui::CentralPanel::default()
             .frame(Frame::new().fill(p.ground))
             .show(ui, |ui| {
@@ -408,6 +434,6 @@ impl eframe::App for App {
             screen.apply_queued(&ctx);
         }
         // After the actions, so a theme just picked is the one saved.
-        self.theme = theme::active(&ctx);
+        self.theme = theme::choice(&ctx);
     }
 }

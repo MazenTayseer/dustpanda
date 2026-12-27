@@ -101,7 +101,7 @@ pub fn quit(bundle_id: &str) -> Result<(), String> {
     if status.success() {
         Ok(())
     } else {
-        Err("The app didn't quit.".into())
+        Err("The app didn’t quit.".into())
     }
 }
 
@@ -181,7 +181,7 @@ fn admin_args(
         let real = folder.join(path.file_name().unwrap_or_default());
         if !places.may_remove(&real) {
             return Err(format!(
-                "Tidybara Apps won't remove {}: it is really {}.",
+                "Tidybara won’t remove {}: it is really {}.",
                 path.display(),
                 real.display()
             ));
@@ -246,7 +246,7 @@ pub fn remove_as_admin(
     }
     if let Some(path) = refused(paths, places) {
         return Err(format!(
-            "Tidybara Apps won't remove {}: it isn't an app or a file an app keeps.",
+            "Tidybara won’t remove {}: it isn’t an app or a file an app keeps.",
             path.display()
         ));
     }

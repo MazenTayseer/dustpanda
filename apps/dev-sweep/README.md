@@ -8,7 +8,7 @@ Trash. Everything it finds comes back the next time you install or build.
 
 Written in pure Rust with [egui](https://github.com/emilk/egui), on the
 Tidybara shared code: scanning and removal from `crates/sweep`, the
-cleanup flow (the folder browser, the Cleanup bar, the review, Settings) from `crates/flows`,
+cleanup flow (the Cleanup bar, the review, Settings) from `crates/flows`,
 and the look from the UI kit in `crates/ui`.
 
 ## Run it
@@ -130,7 +130,8 @@ builds), and Go's module cache (its files are read-only).
   older). Sort the list oldest or biggest first.
 - Click a build folder, or double-click a project on the map, to see that
   project's build folders in the map; Back returns to all projects.
-- Settings (the gear, or ⌘,) switches between the Daylight and Ember themes.
+- Settings (the gear, or ⌘,) switches between the Daylight and Ember
+  themes, or matches your Mac's appearance.
 - **Review & Move to Trash** lists what goes and how each comes back. Items go
   to the Trash, so they can be put back; deleting for good is a separate,
   confirmed choice. When Cleanup holds items a tool clears itself, the button
@@ -146,7 +147,7 @@ src/
   report.rs          junk grouped into projects, with sizes and last-touched dates
   ui/
     app.rs           the app state, the screen layout, and what each action does
-    welcome.rs       the folder browser, places to look, recent scans
+    welcome.rs       places to look, any other folder, recent scans
     results.rs       the header over the map, the details strip, "Nothing to clear"
     list.rs          the folder panel: projects and their build folders, Add in Bulk
     map.rs           the map of projects, or of one project's build folders

@@ -8,8 +8,9 @@ use eframe::egui::{self, Align, Layout, Margin, RectAlign, Ui};
 use flows::{Collector, Review};
 use kit::format;
 use kit::frame::{self, Surface, Tone};
+use kit::shortcuts::{Shortcut, pressed};
 use kit::theme::space;
-use kit::theme::{self, Palette, ThemeId};
+use kit::theme::{self, Palette, ThemeChoice};
 use kit::widgets::icons::Icon;
 use kit::widgets::{self, Nav};
 use std::collections::HashSet;
@@ -83,7 +84,7 @@ pub enum Action {
     Remove(Vec<NodeId>, Removal),
     CancelRemoval,
     ShowSettings,
-    SetTheme(ThemeId),
+    SetTheme(ThemeChoice),
     ShowFullDiskAccess,
     OpenFullDiskAccessSettings,
     CloseDialog,
@@ -100,6 +101,8 @@ impl From<flows::Event> for Action {
             Event::Select(id) => Action::Select(Selected::Folder(id)),
             Event::RemoveFromCleanup(id) => Action::RemoveFromCleanup(id),
             Event::Remove(ids, how) => Action::Remove(ids, how),
+            // No build folder is ever held back, so nothing asks to be freed.
+            Event::Free(id) => Action::Select(Selected::Folder(id)),
             Event::CancelRemoval => Action::CancelRemoval,
             Event::SetTheme(id) => Action::SetTheme(id),
             Event::ShowFullDiskAccess => Action::ShowFullDiskAccess,
@@ -131,6 +134,16 @@ pub struct Places {
 }
 
 impl Places {
+    /// What a scanned place is called: the startup disk by its own name, a folder by the
+    /// folder's.
+    pub fn name_of(&self, path: &Path) -> String {
+        if path == Path::new("/") {
+            self.disk_name.clone()
+        } else {
+            super::file_name(path)
+        }
+    }
+
     fn refresh(&mut self) {
         self.home = std::env::var_os("HOME")
             .or_else(|| std::env::var_os("USERPROFILE"))
@@ -169,6 +182,8 @@ pub struct View {
 #[derive(Clone, Copy)]
 pub struct Scan<'a> {
     pub tree: &'a Tree,
+    /// The scanned folder's name, or the disk's (see `Places::name_of`).
+    pub root_name: &'a str,
     pub report: &'a Report,
     pub view: &'a View,
     pub collected: &'a HashSet<NodeId>,
@@ -210,7 +225,7 @@ impl Scan<'_> {
         let group = &self.report.side(tab).groups[rank];
         match group.tool {
             Some(tool) => tool.to_string(),
-            None if group.id == Tree::ROOT => super::file_name(&self.tree.root_path),
+            None if group.id == Tree::ROOT => self.root_name.to_string(),
             None => self.tree.name(group.id),
         }
     }
@@ -364,6 +379,11 @@ impl flows::Marks for Scan<'_> {
         })
     }
 
+    fn for_good(&self, id: NodeId) -> Option<String> {
+        self.is_command(id)
+            .then(|| "This can’t be undone.".to_string())
+    }
+
     fn review_heading(&self, ids: &[NodeId]) -> Option<(String, String)> {
         let owners = self.command_owners(ids);
         if owners.is_empty() {
@@ -394,9 +414,9 @@ impl flows::Marks for Scan<'_> {
             return None;
         }
         let button = if ids.iter().all(|&id| self.is_command(id)) {
-            "Clear"
+            "Clear…"
         } else {
-            "Clear & Move to Trash"
+            "Clear & Move to Trash…"
         };
         Some(("Review & Clear…".into(), button.into()))
     }
@@ -433,11 +453,12 @@ impl Scan<'_> {
 #[derive(Default)]
 pub struct Screen {
     pub(super) session: Session,
+    /// The scanned folder's name (see `Places::name_of`).
+    root_name: String,
     /// The report of the scan, and the scan version it was made from.
     pub(super) report: Option<(u64, Report)>,
     pub(super) view: View,
     places: Places,
-    browser: welcome::Browser,
     recent: Vec<RecentScan>,
     pub(super) collector: Collector,
     /// What the AI helper suggests (marked in the list).
@@ -502,6 +523,7 @@ macro_rules! shown {
         match ($screen.session.tree(), &$screen.report) {
             (Some(tree), Some((_, report))) if !new_scan => Some(Scan {
                 tree,
+                root_name: &$screen.root_name,
                 report,
                 view: &$screen.view,
                 collected: $collected,
@@ -645,7 +667,7 @@ impl Screen {
                 if let Some(tree) = self.session.tree()
                     && let Err(err) = platform::reveal_in_file_manager(&tree.path(id))
                 {
-                    self.error = Some(format!("Could not show {}: {err}", tree.path(id).display()));
+                    self.error = Some(flows::cannot_show(&tree.path(id), &err));
                 }
             }
             Action::CopyPath(id) => {
@@ -655,11 +677,10 @@ impl Screen {
                 }
             }
             Action::AskToRemove(ids) => {
-                let from_collector = ids == self.collector.items();
                 self.review = self
                     .session
                     .tree()
-                    .map(|tree| Review::new(tree, &ids, from_collector, false));
+                    .map(|tree| Review::new(tree, &ids, false));
             }
             Action::RemoveFromCleanup(id) => self.collector.remove(&[id]),
             Action::AddToCleanup(ids) => {
@@ -761,28 +782,15 @@ impl Screen {
         let (Some(tree), Some((_, report))) = (self.session.tree(), &self.report) else {
             return;
         };
-        let before: HashSet<NodeId> = self.collector.ids();
+        // The cleanup bar shows what comes in, so only nothing new needs saying.
+        let before = self.collector.items().len();
         // What is kept is never gathered.
         for &id in ids.iter().filter(|&&id| !report.caches.is_kept(id)) {
             self.collector.add(tree, id);
         }
-        let added: Vec<NodeId> = self
-            .collector
-            .items()
-            .iter()
-            .copied()
-            .filter(|id| !before.contains(id))
-            .collect();
-        if added.is_empty() {
+        if self.collector.items().len() == before {
             self.show_note("Already in Cleanup");
-            return;
         }
-        let size = report.projects.size_of(&added) + report.caches.size_of(&added);
-        self.show_done(format!(
-            "Added {} to Cleanup · {}",
-            format::plural(added.len() as u64, "folder"),
-            format::bytes(size)
-        ));
     }
 
     /// Gathers a junk folder or a project's junk, or takes it back when it is all gathered.
@@ -851,11 +859,11 @@ impl Screen {
             self.collector.prune(tree);
         }
         if !removed.gone.is_empty() {
-            let folders = format::plural(removed.gone.len() as u64, "folder");
+            let items = format::plural(removed.gone.len() as u64, "item");
             let freed = format::bytes(removed.freed);
             self.show_done(match removed.how {
-                Removal::Trash => format!("Moved {folders} to the Trash · {freed}"),
-                Removal::Delete => format!("Deleted {folders} · {freed} freed"),
+                Removal::Trash => format!("Moved {items} to the Trash · {freed}"),
+                Removal::Delete => format!("Deleted {items} · {freed} freed"),
             });
         }
         if !removed.failures.is_empty() {
@@ -995,17 +1003,14 @@ fn toolbar(
     scan: &Scan,
     places: &Places,
     recent: &[RecentScan],
-    nav: bool,
     helper: &mut dyn FnMut(&mut Ui),
     actions: &mut Vec<Action>,
 ) {
     ui.spacing_mut().item_spacing.x = 2.0;
-    if nav {
-        match widgets::nav_buttons(ui, scan.view.opened.is_some(), scan.view.forward.is_some()) {
-            Some(Nav::Back) => actions.push(Action::Back),
-            Some(Nav::Forward) => actions.push(Action::Forward),
-            None => {}
-        }
+    match widgets::nav_buttons(ui, scan.view.opened.is_some(), scan.view.forward.is_some()) {
+        Some(Nav::Back) => actions.push(Action::Back),
+        Some(Nav::Forward) => actions.push(Action::Forward),
+        None => {}
     }
     // The folders above the scan, the scanned folder (back to all projects), and the
     // open project.
@@ -1015,7 +1020,7 @@ fn toolbar(
         .map(|parent| widgets::path_parts(parent, &places.disk_name))
         .unwrap_or_default();
     let root_index = parts.len();
-    parts.push((super::file_name(root), true));
+    parts.push((scan.root_name.to_string(), true));
     if let Some(rank) = scan.opened_group() {
         parts.push((scan.group_name(rank), false));
     }
@@ -1120,6 +1125,7 @@ impl flows::Screen for Screen {
             }
             let report = Report::new(tree, self.caches_home().as_deref(), &self.tool_items);
             let root = tree.root_path.clone();
+            self.root_name = self.places.name_of(&root);
             self.collector.prune(tree);
             if let Some(Selected::Folder(id) | Selected::Project(id)) = self.view.selected
                 && !tree.contains(id)
@@ -1144,37 +1150,38 @@ impl flows::Screen for Screen {
         if let Some(path) = dropped {
             self.start_scan(path);
         }
-        // ⌘, opens the settings, as in every Mac app.
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
+        if pressed(ctx, Shortcut::Settings) {
             self.dialog = Some(Dialog::Settings);
+        }
+        if !self.session.is_scanning() {
+            if pressed(ctx, Shortcut::Open) {
+                self.queued.push(Action::ChooseFolder);
+            }
+            if pressed(ctx, Shortcut::Rescan) {
+                self.queued.push(Action::Rescan);
+            }
+        }
+        if pressed(ctx, Shortcut::Back) {
+            self.queued.push(Action::Back);
+        }
+        if pressed(ctx, Shortcut::Forward) {
+            self.queued.push(Action::Forward);
         }
     }
 
     /// The bar's contents, right of the window buttons: where you are, the tabs and the
     /// scan menu (just the path and Settings while a new scan runs).
-    /// The top bar's contents; `surface` is the body's (a card has no back and forward).
-    fn toolbar(&mut self, ui: &mut Ui, surface: Surface, helper: &mut dyn FnMut(&mut Ui)) {
-        let nav = surface == Surface::Panels;
+    fn toolbar(&mut self, ui: &mut Ui, helper: &mut dyn FnMut(&mut Ui)) {
         let p = theme::palette(ui.ctx());
         let collected = self.collector.ids();
         let home = self.caches_home();
         let mut actions = Vec::new();
         let shown = shown!(self, p, &collected, home.as_deref());
         if let Some(scan) = &shown {
-            toolbar(
-                ui,
-                scan,
-                &self.places,
-                &self.recent,
-                nav,
-                helper,
-                &mut actions,
-            );
+            toolbar(ui, scan, &self.places, &self.recent, helper, &mut actions);
         } else {
             if let Some(status) = self.session.status().filter(|s| s.is_new_scan) {
-                if nav {
-                    ui.add_space(70.0);
-                }
+                ui.add_space(70.0);
                 widgets::breadcrumbs(
                     ui,
                     &widgets::path_parts(&status.path, &self.places.disk_name),
@@ -1210,8 +1217,13 @@ impl flows::Screen for Screen {
         if let Some(scan) = shown!(self, p, &collected, home.as_deref()) {
             flows::bar(
                 ui,
-                "Tick the build folders you can do without, then move them to the Trash together.",
-                "folder",
+                match self.view.tab {
+                    Tab::Projects => {
+                        "Tick the build folders you can do without, then clear them together."
+                    }
+                    Tab::Caches => "Tick the caches you can do without, then clear them together.",
+                },
+                "item",
                 scan.tree,
                 &scan,
                 &self.collector,
@@ -1223,8 +1235,8 @@ impl flows::Screen for Screen {
     }
 
     /// The screen's content: the error strip, the folder panel on the left and the map,
-    /// the welcome screen, or the scan's progress. `surface` says whether its parts are
-    /// rounded panels (the standalone window) or panes in one card (the hub).
+    /// or on their own the welcome screen or the scan's progress. `surface` says whether
+    /// its parts are rounded panels (the standalone window) or panes in one card (the hub).
     fn body(&mut self, ui: &mut Ui, surface: Surface) {
         let p = theme::palette(ui.ctx());
         let collected = self.collector.ids();
@@ -1236,48 +1248,50 @@ impl flows::Screen for Screen {
         if let Some(message) = self.error.as_deref().or(self.session.error()) {
             error_strip(ui, surface, message, &mut actions);
         }
-        // The folder panel on the left: the projects, or places to scan.
-        frame::side_panel(ui, surface, "dev-folders", 290.0, 480.0, |ui| {
-            if let Some(scan) = &shown {
-                frame::details_strip(ui, "dev-selection", |ui| {
-                    results::selection_bar(ui, scan, &mut actions)
-                });
-                list::list(ui, scan, &mut actions);
-            } else {
-                welcome::folders(ui, &mut self.browser, &self.places, &mut actions);
-            }
-        });
-        frame::main_panel(ui, surface, |ui| {
-            if let Some(status) = &new_scan {
-                frame::pane(ui, surface, Margin::same(0), |ui| {
-                    if flows::scanning(ui, status) {
-                        actions.push(Action::CancelScan);
-                    }
-                });
-            } else if let (Some(scan), Some(summary)) = (&shown, self.session.summary()) {
-                frame::main_header(ui, |ui| {
-                    results::header(
-                        ui,
-                        scan,
-                        summary,
-                        self.session.last_duration(),
-                        self.places.full_disk_access,
-                        &mut actions,
-                    );
-                });
-                if scan.side().findings.is_empty() {
-                    frame::pane(ui, surface, Margin::same(16), |ui| {
-                        results::nothing(ui, scan, &mut actions)
-                    });
-                } else if p.map_on_panel {
-                    frame::pane(ui, surface, Margin::same(space::CHART_INSET as i8), |ui| {
-                        map::map(ui, scan, &mut actions)
+        // Nothing found yet, so nothing to list on the left.
+        let (Some(scan), Some(summary), None) = (&shown, self.session.summary(), &new_scan) else {
+            frame::whole_panel(ui, surface, |ui| {
+                if let Some(status) = &new_scan {
+                    frame::pane(ui, surface, Margin::same(0), |ui| {
+                        if flows::scanning(ui, status) {
+                            actions.push(Action::CancelScan);
+                        }
                     });
                 } else {
-                    map::map(ui, scan, &mut actions);
+                    welcome::show(ui, surface, &self.places, &self.recent, now, &mut actions);
                 }
+            });
+            self.queued.extend(actions);
+            return;
+        };
+        // The folder panel on the left: the projects.
+        frame::side_panel(ui, surface, "dev-folders", 290.0, 480.0, |ui| {
+            frame::details_strip(ui, "dev-selection", |ui| {
+                results::selection_bar(ui, scan, &mut actions)
+            });
+            list::list(ui, scan, &mut actions);
+        });
+        frame::main_panel(ui, surface, |ui| {
+            frame::main_header(ui, |ui| {
+                results::header(
+                    ui,
+                    scan,
+                    summary,
+                    self.session.last_duration(),
+                    self.places.full_disk_access,
+                    &mut actions,
+                );
+            });
+            if scan.side().findings.is_empty() {
+                frame::pane(ui, surface, Margin::same(16), |ui| {
+                    results::nothing(ui, scan, &mut actions)
+                });
+            } else if p.map_on_panel {
+                frame::pane(ui, surface, Margin::same(space::CHART_INSET as i8), |ui| {
+                    map::map(ui, scan, &mut actions)
+                });
             } else {
-                welcome::show(ui, &self.places, &self.recent, now, &mut actions);
+                map::map(ui, scan, &mut actions);
             }
         });
         self.queued.extend(actions);
@@ -1307,15 +1321,12 @@ impl flows::Screen for Screen {
             match dialog {
                 Dialog::Settings => flows::dialogs::settings(
                     ctx,
-                    "Tidybara Dev",
                     "Colors and type for the whole app, including the map.",
-                    theme::active(ctx),
+                    theme::choice(ctx),
                     self.places.full_disk_access,
                     &mut events,
                 ),
-                Dialog::FullDiskAccess => {
-                    flows::dialogs::full_disk_access(ctx, "Tidybara Dev", &mut events)
-                }
+                Dialog::FullDiskAccess => flows::dialogs::full_disk_access(ctx, &mut events),
             }
             actions.extend(events.into_iter().map(Action::from));
         }

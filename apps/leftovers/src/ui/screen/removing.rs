@@ -240,7 +240,7 @@ fn remove_with_password(
 ) -> Result<(), String> {
     match places {
         Some(places) => (remove_as_admin.0)(paths, how, &places),
-        None => Err("Tidybara Apps doesn't know where your Library is.".into()),
+        None => Err("Tidybara doesn’t know where your Library is.".into()),
     }
 }
 

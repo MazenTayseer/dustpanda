@@ -1,8 +1,8 @@
 //! Shown while a new scan runs: what is being scanned, the size found so far, a strip
 //! of the size colors running across like a scanner's light, live counters, and Cancel.
 
-use egui::{self, Align2, Rect, RichText, Ui, pos2, vec2};
-use kit::widgets::{self, Kind};
+use egui::{self, Align2, RichText, Ui, pos2, vec2};
+use kit::widgets::{self, Kind, StripTiles};
 use kit::{format, theme};
 use sweep::scan::session::ScanStatus;
 
@@ -12,7 +12,6 @@ pub fn scanning(ui: &mut Ui, status: &ScanStatus) -> bool {
     let p = theme::palette(ui.ctx());
     let area = ui.max_rect();
     let mut cancel = false;
-    ui.ctx().request_repaint();
 
     ui.vertical_centered(|ui| {
         ui.add_space((area.height() * 0.3 - 90.0).max(24.0));
@@ -49,31 +48,15 @@ pub fn scanning(ui: &mut Ui, status: &ScanStatus) -> bool {
         });
         ui.add_space(20.0);
 
-        // The light: a run of squares, warm in the middle, sliding across.
-        let count = 24;
-        let side = 20.0;
-        let gap = 3.0;
-        let width = count as f32 * (side + gap) - gap;
-        let (strip, _) = ui.allocate_exact_size(
-            vec2(width.min(area.width() - 40.0), side + 4.0),
-            egui::Sense::hover(),
-        );
-        let t = ui.input(|i| i.time) as f32;
-        let center = ((t / 2.2).fract() * (count as f32 + 12.0)) - 6.0;
-        for i in 0..count {
-            let x = strip.left() + i as f32 * (side + gap);
-            if x + side > strip.right() + 0.5 {
-                break;
-            }
-            let distance = (i as f32 - center).abs();
-            let step = (5.0 - distance).round().clamp(0.0, 5.0) as usize;
-            let color = if distance > 5.5 { p.sunk } else { p.size[step] };
-            ui.painter().rect_filled(
-                Rect::from_min_size(pos2(x, strip.top() + 2.0), vec2(side, side)),
-                2,
-                color,
-            );
-        }
+        ui.add_space(2.0);
+        let strip = vec2(549.0_f32.min(area.width() - 40.0), 20.0);
+        let tiles = StripTiles {
+            gap: 3.0,
+            radius: 2,
+            rest: p.sunk,
+        };
+        widgets::scan_strip(ui, strip, &tiles);
+        ui.add_space(2.0);
         ui.add_space(24.0);
 
         let stats = [

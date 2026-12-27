@@ -3,10 +3,10 @@
 
 use super::outline::Row;
 use crate::ui::views::View;
-use crate::ui::widgets;
 use crate::ui::widgets::icons::{self, Icon};
+use crate::ui::widgets::{self, ListKey};
 use crate::ui::{Action, Scan, format, theme};
-use eframe::egui::{self, Align2, Color32, Key, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
+use eframe::egui::{self, Align2, Color32, Rect, Sense, Stroke, Ui, Vec2, pos2, vec2};
 use kit::theme::space;
 use sweep::scan::{NodeId, NodeKind, Tree};
 use sweep::system::locks::Lock;
@@ -33,73 +33,44 @@ pub fn list(ui: &mut Ui, scan: Scan, view: &mut View, actions: &mut Vec<Action>)
             .position(|r| matches!(r, Row::Node { id, .. } if *id == sel))
     });
 
-    let mut scroll = egui::ScrollArea::vertical()
-        .id_salt("list")
-        .auto_shrink(false);
-    if view.scroll_to_selection {
-        if let Some(index) = selected_index {
-            let height = ui.available_height();
-            let top = index as f32 * ROW_HEIGHT;
-            let current = ui
-                .ctx()
-                .data(|d| d.get_temp::<f32>(ui.scope_id().with("list-offset")))
-                .unwrap_or(0.0);
-            if top < current || top + ROW_HEIGHT > current + height - 8.0 {
-                scroll = scroll.vertical_scroll_offset((top - height / 3.0).max(0.0));
-            }
-        }
-        view.scroll_to_selection = false;
-    }
-
-    let output = scroll.show_rows(ui, ROW_HEIGHT, rows.len(), |ui, range| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for row in &rows[range] {
-            match *row {
-                Row::Node {
-                    id,
-                    depth,
-                    expanded,
-                } => node_row(ui, scan, view, id, depth, expanded, actions),
-                Row::More {
-                    parent,
-                    depth,
-                    remaining,
-                } => {
-                    let (rect, _) = ui.allocate_exact_size(
-                        vec2(ui.available_width(), ROW_HEIGHT),
-                        Sense::hover(),
-                    );
-                    let x = rect.left() + 10.0 + depth as f32 * 16.0 + 40.0;
-                    let mut child = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(Rect::from_min_max(pos2(x, rect.top() + 6.0), rect.max)),
-                    );
-                    if widgets::link(
-                        &mut child,
-                        &format!(
-                            "Show more ({} not shown)",
-                            format::plural(remaining as u64, "item")
-                        ),
-                        12.0,
-                    )
-                    .clicked()
-                    {
-                        view.outline.show_more(parent);
-                        view.outline_changes += 1;
-                    }
-                }
+    let rows_list = widgets::List {
+        id: "folders",
+        row_height: ROW_HEIGHT,
+        count: rows.len(),
+        selected: selected_index,
+        reveal: std::mem::take(&mut view.scroll_to_selection),
+    };
+    let is_node = |i: usize| matches!(rows[i], Row::Node { .. });
+    let key = rows_list.show(ui, is_node, |ui, index| match rows[index] {
+        Row::Node {
+            id,
+            depth,
+            expanded,
+        } => node_row(ui, scan, view, id, depth, expanded, actions),
+        Row::More {
+            parent,
+            depth,
+            remaining,
+        } => {
+            let (rect, _) =
+                ui.allocate_exact_size(vec2(ui.available_width(), ROW_HEIGHT), Sense::hover());
+            let x = rect.left() + 10.0 + depth as f32 * 16.0 + 40.0;
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(Rect::from_min_max(pos2(x, rect.top() + 6.0), rect.max)),
+            );
+            let label = format!(
+                "Show more ({} not shown)",
+                format::plural(remaining as u64, "item")
+            );
+            if widgets::link(&mut child, &label, 12.0).clicked() {
+                view.outline.show_more(parent);
+                view.outline_changes += 1;
             }
         }
     });
-    ui.ctx().data_mut(|d| {
-        d.insert_temp(
-            ui.scope_id().with("list-offset"),
-            output.state.clamped_offset().y,
-        )
-    });
-
-    if view.list_has_focus {
-        keyboard(ui, tree, view, &rows, selected_index, actions);
+    if let Some(key) = key {
+        on_key(key, tree, view, &rows, selected_index, actions);
     }
 }
 
@@ -130,7 +101,7 @@ fn node_row(
     let p = theme::palette(ui.ctx());
     let node = tree.node(id);
     let selected = view.selected == Some(id);
-    let (outer, response) = widgets::list_row(ui, ROW_HEIGHT, selected, &tree.name(id));
+    let (outer, response) = widgets::list_row(ui, ROW_HEIGHT, selected, &scan.name(id));
     let painter = ui.painter_at(outer);
 
     let cols = columns(outer);
@@ -140,30 +111,12 @@ fn node_row(
     let is_dir = node.kind == NodeKind::Dir;
 
     // The disclosure triangle opens and closes the folder.
-    let chevron = Rect::from_center_size(pos2(x + 8.0, mid), Vec2::splat(16.0));
-    if is_dir && !node.children.is_empty() {
-        let toggle = ui
-            .interact(chevron, ui.scope_id().with(("chevron", id)), Sense::click())
-            .on_hover_cursor(egui::CursorIcon::PointingHand);
-        let color = if toggle.hovered() {
-            p.text
-        } else {
-            p.text_muted
-        };
-        icons::paint(
-            &painter,
-            chevron.shrink(3.0),
-            if expanded {
-                Icon::ChevronOpen
-            } else {
-                Icon::Chevron
-            },
-            color,
-        );
-        if toggle.clicked() {
-            view.outline.toggle(id);
-            view.outline_changes += 1;
-        }
+    if is_dir
+        && !node.children.is_empty()
+        && widgets::disclosure(ui, pos2(x + 8.0, mid), id, expanded, &scan.name(id))
+    {
+        view.outline.toggle(id);
+        view.outline_changes += 1;
     }
     x += 20.0;
     // Items in Cleanup show a tick; folders a folder (the scan's top its own icon);
@@ -236,11 +189,7 @@ fn node_row(
     let end = if locked { cols.size } else { cols.name }.right();
     let ink = if locked { p.text_muted } else { p.text };
     let name_space = (end - x - badges_width).max(24.0);
-    let name = if id == Tree::ROOT {
-        crate::ui::file_name(&tree.root_path)
-    } else {
-        tree.name(id)
-    };
+    let name = scan.name(id);
     let weight = if selected {
         theme::semibold(13.5)
     } else {
@@ -286,7 +235,6 @@ fn node_row(
         actions.push(Action::ToggleCleanup(id));
     } else if response.clicked() || response.secondary_clicked() {
         view.selected = Some(id);
-        view.list_has_focus = true;
     }
     // A folder opens in the map, as in Finder's column view.
     if response.clicked() && is_dir && !to_cleanup {
@@ -295,60 +243,45 @@ fn node_row(
     crate::ui::cleanup::context_menu(&response, scan, id, actions);
 }
 
-/// Arrow keys move through the list, Right and Left open and close folders, Return shows a folder in the map.
-fn keyboard(
-    ui: &Ui,
+/// Does what a key asked of the list. The map stays where it is until Return.
+fn on_key(
+    key: ListKey,
     tree: &Tree,
     view: &mut View,
     rows: &[Row],
-    index: Option<usize>,
+    selected: Option<usize>,
     actions: &mut Vec<Action>,
 ) {
-    let pressed = |key| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
     let node_at = |i: usize| match rows.get(i) {
-        Some(Row::Node { id, .. }) => Some(*id),
+        Some(Row::Node { id, expanded, .. }) => Some((*id, *expanded)),
         _ => None,
     };
-    let step = |from: Option<usize>, dir: isize| -> Option<NodeId> {
-        let mut i = from.map_or(if dir > 0 { 0 } else { rows.len() as isize - 1 }, |i| {
-            i as isize + dir
-        });
-        while i >= 0 && (i as usize) < rows.len() {
-            if let Some(id) = node_at(i as usize) {
-                return Some(id);
-            }
-            i += dir;
-        }
-        None
-    };
-    let mut select = |id: Option<NodeId>| {
-        if let Some(id) = id {
+    if let ListKey::Select(index) = key {
+        if let Some((id, _)) = node_at(index) {
             view.selected = Some(id);
-            view.scroll_to_selection = true;
         }
+        return;
+    }
+    let Some((index, (id, expanded))) = selected.and_then(|i| Some((i, node_at(i)?))) else {
+        return;
     };
-    if pressed(Key::ArrowDown) {
-        select(step(index, 1));
-    } else if pressed(Key::ArrowUp) {
-        select(step(index, -1));
-    } else if let Some(Row::Node { id, expanded, .. }) = index.and_then(|i| rows.get(i)).cloned() {
-        let node = tree.node(id);
-        if pressed(Key::ArrowRight) && !node.children.is_empty() {
-            if expanded {
-                select(step(index, 1));
-            } else {
-                view.outline.toggle(id);
-                view.outline_changes += 1;
+    let node = tree.node(id);
+    match key {
+        ListKey::Select(_) => {}
+        ListKey::Open if expanded => {
+            if let Some((child, _)) = node_at(index + 1) {
+                view.selected = Some(child);
             }
-        } else if pressed(Key::ArrowLeft) {
-            if expanded {
-                view.outline.toggle(id);
-                view.outline_changes += 1;
-            } else {
-                select(node.parent);
-            }
-        } else if pressed(Key::Enter) && node.kind == NodeKind::Dir {
-            actions.push(Action::ShowInMap(id));
         }
+        ListKey::Open if node.children.is_empty() => {}
+        ListKey::Close if !expanded => view.selected = node.parent.or(view.selected),
+        ListKey::Open | ListKey::Close => {
+            view.outline.toggle(id);
+            view.outline_changes += 1;
+        }
+        ListKey::Show if node.kind == NodeKind::Dir => actions.push(Action::ShowInMap(id)),
+        ListKey::Show => {}
+        ListKey::Tick if id != Tree::ROOT => actions.push(Action::ToggleCleanup(id)),
+        ListKey::Tick => {}
     }
 }

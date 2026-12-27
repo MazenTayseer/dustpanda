@@ -101,7 +101,13 @@ fn ring(ui: &mut Ui, shown: &Shown, entry: &Entry, area: Rect, actions: &mut Vec
     // The middle: the app's tile, its size and name.
     painter.circle_filled(center, inner - 6.0, p.sunk);
     let tile = Rect::from_center_size(center - vec2(0.0, inner * 0.36), vec2(34.0, 34.0));
-    super::paint_tile(painter, tile, &entry.name, shown.is_removed(entry));
+    super::paint_tile(
+        painter,
+        tile,
+        &entry.name,
+        shown.is_removed(entry),
+        shown.icon(entry),
+    );
     painter.text(
         center + vec2(0.0, 6.0),
         Align2::CENTER_CENTER,
@@ -158,7 +164,19 @@ fn ring(ui: &mut Ui, shown: &Shown, entry: &Entry, area: Rect, actions: &mut Vec
         );
     }
 
-    let response = ui.interact(area, ui.scope_id().with("ring"), Sense::click());
+    let response = ui.interact(area, ui.scope_id().with("ring"), Sense::CLICK);
+    let pieces = entry
+        .pieces
+        .iter()
+        .map(|piece| (piece.kind.label().to_string(), tree.node(piece.id).size));
+    kit::a11y::name_chart(
+        &response,
+        format!(
+            "What {} takes, by kind: {}",
+            entry.name,
+            kit::a11y::largest(pieces, entry.pieces.len())
+        ),
+    );
     if let Some(id) = hovered {
         let text = format!("{} · {}", tree.name(id), format::bytes(tree.node(id).size));
         response
@@ -321,7 +339,7 @@ fn still_open(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Actio
                     ui.spacing_mut().item_spacing.y = 1.0;
                     ui.label(RichText::new(format!("{} is open", entry.name)).font(theme::bold(14.0)).color(p.caution));
                     ui.label(
-                        RichText::new("Quit it first. Its files are in use, so it can't go to the Trash while it runs.")
+                        RichText::new("Quit it first. Its files are in use, so it can’t go to the Trash while it runs.")
                             .font(theme::text::small())
                             .color(p.caution),
                     );

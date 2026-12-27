@@ -110,7 +110,7 @@ pub static DOCKER_CONTAINERS: Cache = kind(
 pub static DOCKER_VOLUMES: Cache = kind(
     "Docker",
     "Volumes",
-    "Volumes hold your data: databases, uploads, anything a container saved. Docker doesn't rebuild them, so Tidybara Dev doesn't clear them. To remove one yourself: docker volume rm <name>",
+    "Volumes hold your data: databases, uploads, anything a container saved. Docker doesn’t rebuild them, so Tidybara doesn’t clear them. To remove one yourself: docker volume rm <name>",
     Section::Containers,
     false,
 );
@@ -131,14 +131,14 @@ pub static SIM_RUNTIME: Cache = kind(
 pub static SIM_UNAVAILABLE: Cache = kind(
     "Simulators",
     "Unavailable simulators",
-    "Not coming back: they can't run any more, because their system is no longer installed",
+    "Not coming back: they can’t run any more, because their system is no longer installed",
     Section::Containers,
     false,
 );
 pub static SIM_IN_USE: Cache = kind(
     "Simulators",
     "Simulators in use",
-    "These hold the apps and data you installed on your simulators, and the systems they run. Tidybara Dev doesn't clear them; Xcode's Devices window does, one by one.",
+    "These hold the apps and data you installed on your simulators, and the systems they run. Tidybara doesn’t clear them; Xcode’s Devices window does, one by one.",
     Section::Containers,
     false,
 );
@@ -197,7 +197,7 @@ const CLEAR_TIMEOUT: Duration = Duration::from_secs(600);
 /// is what the tool said went wrong.
 pub fn clear(how: &How) -> Result<(), String> {
     let How::Command(args) = how else {
-        return Err("This item isn't cleared with a command.".into());
+        return Err("This item isn’t cleared with a command.".into());
     };
     let (program, args) = args.split_first().ok_or("There is no command.")?;
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -236,7 +236,7 @@ fn execute(program: &Path, args: &[&str], timeout: Duration) -> Result<String, S
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("Couldn't run {name}: {e}"))?;
+        .map_err(|e| format!("Couldn’t run {name}: {e}"))?;
     // Read on other threads, so a lot of output can't fill a pipe and stall it.
     let read = |pipe: Option<Box<dyn std::io::Read + Send>>| {
         std::thread::spawn(move || {
@@ -259,7 +259,7 @@ fn execute(program: &Path, args: &[&str], timeout: Duration) -> Result<String, S
                 let said = stderr.join().unwrap_or_default();
                 let said = said.trim();
                 return Err(if said.is_empty() {
-                    format!("{name} couldn't finish.")
+                    format!("{name} couldn’t finish.")
                 } else {
                     said.to_string()
                 });
@@ -270,7 +270,7 @@ fn execute(program: &Path, args: &[&str], timeout: Duration) -> Result<String, S
                 return Err(format!("{name} took too long, so it was stopped."));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(e) => return Err(format!("Couldn't run {name}: {e}")),
+            Err(e) => return Err(format!("Couldn’t run {name}: {e}")),
         }
     }
 }

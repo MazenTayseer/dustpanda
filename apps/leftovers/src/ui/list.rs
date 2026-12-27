@@ -7,9 +7,9 @@ use super::screen::{Action, Selected, Shown};
 use crate::find::{Domain, Kind as PieceKind};
 use crate::inventory::{Entry, Piece, Tab};
 use eframe::egui::{self, Align2, Rect, RichText, Sense, Ui, pos2, vec2};
+use kit::shortcuts::{self, Shortcut};
 use kit::theme::space;
-use kit::widgets::icons::{self, Icon};
-use kit::widgets::{self, Kind, Tick};
+use kit::widgets::{self, Kind, ListKey, Tick};
 use kit::{format, theme};
 use sweep::scan::NodeId;
 
@@ -34,20 +34,76 @@ pub fn list(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
             rows.extend(entry.pieces.iter().map(|&p| Row::Piece(entry, p)));
         }
     }
-    egui::ScrollArea::vertical().auto_shrink(false).show_rows(
+    let selected = rows.iter().position(|row| match row {
+        Row::App(entry) => {
+            entry.anchor().is_some() && shown.view.selected == entry.anchor().map(Selected::App)
+        }
+        Row::Piece(_, piece) => shown.view.selected == Some(Selected::Piece(piece.id)),
+    });
+    let list = widgets::List {
+        id: "apps",
+        row_height: ROW_HEIGHT,
+        count: rows.len(),
+        selected,
+        reveal: false,
+    };
+    let key = list.show(
         ui,
-        ROW_HEIGHT,
-        rows.len(),
-        |ui, range| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for row in &rows[range] {
-                match row {
-                    Row::App(entry) => app_row(ui, shown, entry, actions),
-                    Row::Piece(entry, piece) => piece_row(ui, shown, entry, *piece, actions),
-                }
-            }
+        |_| true,
+        |ui, index| match rows[index] {
+            Row::App(entry) => app_row(ui, shown, entry, actions),
+            Row::Piece(entry, piece) => piece_row(ui, shown, entry, piece, actions),
         },
     );
+    if let Some(key) = key {
+        on_key(key, shown, &rows, selected, actions);
+    }
+}
+
+/// Does what a key asked of the list.
+fn on_key(
+    key: ListKey,
+    shown: &Shown,
+    rows: &[Row],
+    selected: Option<usize>,
+    actions: &mut Vec<Action>,
+) {
+    let select = |index: usize| {
+        let selected = match rows.get(index)? {
+            Row::App(entry) => Selected::App(entry.anchor()?),
+            Row::Piece(_, piece) => Selected::Piece(piece.id),
+        };
+        Some(Action::Select(selected))
+    };
+    if let ListKey::Select(index) = key {
+        actions.extend(select(index));
+        return;
+    }
+    let Some(index) = selected else { return };
+    match &rows[index] {
+        Row::App(entry) => {
+            let Some(anchor) = entry.anchor() else { return };
+            let open = shown.view.expanded.contains(&anchor);
+            match key {
+                ListKey::Open if open => actions.extend(select(index + 1)),
+                ListKey::Close if !open => {}
+                ListKey::Open | ListKey::Close => actions.push(Action::ToggleExpand(anchor)),
+                ListKey::Show => actions.push(Action::Open(Some(anchor))),
+                ListKey::Tick => actions.push(Action::ToggleCleanup(anchor)),
+                ListKey::Select(_) => {}
+            }
+        }
+        Row::Piece(entry, piece) => match key {
+            ListKey::Close => {
+                actions.extend(entry.anchor().map(|a| Action::Select(Selected::App(a))));
+            }
+            // The app itself always goes.
+            ListKey::Tick if entry.bundle() != Some(piece.id) => {
+                actions.push(Action::ToggleLeftOut(piece.id));
+            }
+            _ => {}
+        },
+    }
 }
 
 /// Installed and Already removed, then the search field.
@@ -69,7 +125,10 @@ fn toolbar(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
         ui.add_space(space::INSET);
         let width = ui.available_width() - space::INSET;
         let mut text = shown.view.search.clone();
-        widgets::search_input(ui, &mut text, "Search apps", width);
+        let field = widgets::search_input(ui, &mut text, "Search apps", width);
+        if shortcuts::pressed(ui.ctx(), Shortcut::Find) {
+            field.request_focus();
+        }
         if text != shown.view.search {
             actions.push(Action::SetSearch(text));
         }
@@ -89,33 +148,7 @@ fn app_row(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>)
     let y = rect.center().y;
     let x = rect.left() + space::INSET;
 
-    let chevron = Rect::from_center_size(pos2(x + 6.0, y), vec2(18.0, 18.0));
-    let chevron_hit = ui
-        .interact(
-            chevron,
-            ui.scope_id().with(("open", anchor)),
-            Sense::click(),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(if open {
-            "Hide what it keeps"
-        } else {
-            "Show what it keeps"
-        });
-    icons::paint(
-        painter,
-        chevron.shrink(3.0),
-        if open {
-            Icon::ChevronOpen
-        } else {
-            Icon::Chevron
-        },
-        if chevron_hit.hovered() {
-            p.text
-        } else {
-            p.text_muted
-        },
-    );
+    let toggled = widgets::disclosure(ui, pos2(x + 6.0, y), anchor, open, &entry.name);
     let tick = if shown.collected.contains(&anchor) {
         Tick::On
     } else {
@@ -130,7 +163,13 @@ fn app_row(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>)
         actions.push(Action::ToggleCleanup(anchor));
     }
     let tile = Rect::from_center_size(pos2(x + 48.0, y), vec2(18.0, 18.0));
-    super::paint_tile(painter, tile, &entry.name, shown.is_removed(entry));
+    super::paint_tile(
+        painter,
+        tile,
+        &entry.name,
+        shown.is_removed(entry),
+        shown.icon(entry),
+    );
 
     let size = painter.text(
         pos2(rect.right() - space::INSET, y),
@@ -166,7 +205,7 @@ fn app_row(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>)
     painter.galley(pos2(text_left, y - name.size().y / 2.0), name, p.text);
 
     flows::helper::ask_menu(&response, || shown.inventory.tree.path(anchor));
-    if chevron_hit.clicked() {
+    if toggled {
         actions.push(Action::ToggleExpand(anchor));
     } else if widgets::command_clicked(&response) {
         actions.push(Action::ToggleCleanup(anchor));

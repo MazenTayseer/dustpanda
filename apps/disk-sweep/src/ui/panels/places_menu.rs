@@ -3,7 +3,7 @@
 
 use crate::ui::widgets::icons::Icon;
 use crate::ui::widgets::menu;
-use crate::ui::{Action, Places, RecentScan, file_name, format};
+use crate::ui::{Action, Places, RecentScan, format};
 use eframe::egui::Ui;
 use std::path::Path;
 
@@ -48,7 +48,7 @@ pub fn show(
         menu::heading(ui, "Recent");
         for scan in recent {
             let size = format::bytes(scan.total_size);
-            let name = file_name(&scan.path);
+            let name = places.name_of(&scan.path);
             if menu::Item::new(Icon::Folder, &name)
                 .value(&size)
                 .current(current == Some(scan.path.as_path()))

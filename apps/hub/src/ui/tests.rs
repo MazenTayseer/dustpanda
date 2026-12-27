@@ -28,7 +28,11 @@ fn harness(theme_kind: Theme) -> Harness<'static, App> {
             };
             theme::apply(&cc.egui_ctx, id);
             // Tidybara Apps' screen has no places here, so it never reads this computer's apps.
-            App::default()
+            // Nor does it look for this computer's own Claude Code.
+            let nowhere = flows::helper::Finder::only(Vec::new());
+            let mut app = App::default();
+            app.helper = flows::Helper::default().with_finder(nowhere);
+            app
         })
 }
 
@@ -139,7 +143,7 @@ fn the_rail_switches_between_the_three_sections() {
         let mut harness = harness(theme_kind);
         harness.run_steps(3);
         assert_eq!(harness.state().section, Section::Disk);
-        harness.get_by_label_contains("Scan Home");
+        harness.get_by_label("Another folder…");
         screenshot(&mut harness, &format!("disk-{name}"));
 
         harness.get_by_label("Dev Cleanup").click();
@@ -495,5 +499,115 @@ fn the_ai_helper_is_about_the_section_shown_and_starts_over_on_another() {
     harness.run_steps(3);
     assert!(harness.query_by_label("An old video").is_none());
     assert!(!harness.state().helper.has_chat());
-    harness.get_by_label_contains("what's safe to clear");
+    harness.get_by_label_contains("what’s safe to clear");
+}
+
+#[test]
+fn the_sections_have_keys_and_command_f_goes_to_the_apps() {
+    use egui::Key;
+    let mut harness = harness(Theme::Dark);
+    let command = |harness: &mut Harness<'_, App>, key: Key| {
+        harness.key_press_modifiers(egui::Modifiers::COMMAND, key);
+        harness.run_steps(3);
+    };
+    command(&mut harness, Key::Num2);
+    assert_eq!(harness.state().section, Section::Dev);
+    command(&mut harness, Key::Num1);
+    assert_eq!(harness.state().section, Section::Disk);
+    command(&mut harness, Key::F);
+    assert_eq!(harness.state().section, Section::Apps);
+}
+
+#[test]
+fn the_hub_has_back_and_forward_too() {
+    let files = temp_dir();
+    write(
+        files.path(),
+        &[("Movies/trip.mov", 900_000), ("notes.txt", 9_000)],
+    );
+    let mut harness = disk_scanned(files.path());
+    // The scanned folder, then Movies in it, shown in the map.
+    for key in [egui::Key::ArrowDown, egui::Key::ArrowDown, egui::Key::Enter] {
+        harness.key_press(key);
+        harness.run_steps(3);
+    }
+    let can = |harness: &Harness<'_, App>, label: &str| {
+        !harness.get_by_label(label).accesskit_node().is_disabled()
+    };
+    assert!(can(&harness, "Back") && !can(&harness, "Forward"));
+    harness.get_by_label("Back").click();
+    harness.run_steps(3);
+    assert!(!can(&harness, "Back") && can(&harness, "Forward"));
+    screenshot(&mut harness, "back-and-forward");
+}
+
+/// The helper is about the section shown, so a question asked in Explore Disk waits until
+/// its results are: another section never gets it.
+#[test]
+fn a_question_from_the_welcome_screen_is_answered_in_its_own_section() {
+    let files = temp_dir();
+    write(files.path(), &[("Movies/trip.mov", 40_000)]);
+    let claude = temp_dir();
+    let answer = ai::testing::proposing(&[(&files.path().join("Movies/trip.mov"), "Old")]);
+    let script = ai::testing::answering_with(&[answer]);
+    ai::testing::fake_program(claude.path(), "claude", &script);
+    let mut harness = harness(Theme::Dark);
+    harness.state_mut().helper =
+        flows::Helper::default().with_finder(flows::helper::Finder::only(vec![
+            claude.path().to_path_buf(),
+        ]));
+    harness.run_steps(2);
+    let picked = files.path().to_path_buf();
+    harness.state_mut().disk.open_folder(picked);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while flows::helper::offer(&harness.ctx).installed != Some(true) {
+        harness.step();
+        assert!(Instant::now() < deadline, "never found Claude Code");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.get_by_label("What’s safe to clear?").click();
+    harness.run_steps(3);
+    screenshot(&mut harness, "disk-ask");
+    harness.get_by_label("Turn On and Ask").click();
+    harness.step();
+    // Off to another section while the scan runs.
+    harness.state_mut().section = Section::Dev;
+    wait(&mut harness, "the scan", |app| app.disk.has_results());
+    harness.run_steps(3);
+    assert!(!harness.state().helper.has_chat());
+
+    harness.get_by_label(Section::Disk.label()).click();
+    harness.run_steps(3);
+    wait(&mut harness, "the answer", |app| {
+        app.helper.has_chat() && !app.helper.is_waiting()
+    });
+    harness.run_steps(3);
+    harness.get_by_label("What’s safe to clear?");
+    harness.get_by_label("Old");
+
+    // One that was passed on just as the section changed waits for its own, too, even
+    // with another scan to answer about.
+    let (code, home) = (temp_dir(), temp_dir());
+    write(
+        code.path(),
+        &[("app/package.json", 100), ("app/node_modules/x.js", 9_000)],
+    );
+    let app = harness.state_mut();
+    app.dev
+        .look_for_tools_in(home.path().to_path_buf(), no_tools);
+    app.dev.start_scan(code.path().to_path_buf());
+    app.section = Section::Dev;
+    harness.step();
+    wait(&mut harness, "Dev’s scan", |app| app.dev.has_results());
+    harness.run_steps(3);
+    let disk = disksweep::ui::AI_HELPER.0;
+    flows::helper::ask(&harness.ctx, disk, "And the rest?".into());
+    harness.run_steps(3);
+    assert!(!harness.state().helper.has_chat());
+    harness.state_mut().section = Section::Disk;
+    wait(&mut harness, "the second answer", |app| {
+        app.helper.has_chat() && !app.helper.is_waiting()
+    });
+    harness.run_steps(2);
+    harness.get_by_label("And the rest?");
 }

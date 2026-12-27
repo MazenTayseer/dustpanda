@@ -2,22 +2,25 @@
 
 mod removing;
 
+use super::icons::Icons;
 use super::{header, list, opened, shelves};
 use crate::find::{self, Domain, Kind as PieceKind, Places};
 use crate::gather::Search;
 use crate::inventory::{Entry, Inventory, Tab};
 use crate::system;
 use eframe::egui::{self, Align, Layout, Margin, Ui};
-use flows::{Collector, Review};
+use flows::{Collector, Review, Watch};
 use kit::format;
 use kit::frame::{self, Surface, Tone};
+use kit::shortcuts::{Shortcut, pressed};
 use kit::theme::space;
-use kit::theme::{self, Palette, ThemeId};
+use kit::theme::{self, Palette, ThemeChoice};
 use kit::widgets::icons::Icon;
 use kit::widgets::{self, Kind, Nav};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use sweep::scan::NodeId;
 use sweep::system::platform;
 use sweep::system::removal::Removal;
@@ -57,7 +60,7 @@ pub enum Action {
     Remove(Vec<NodeId>, Removal),
     CancelRemoval,
     ShowSettings,
-    SetTheme(ThemeId),
+    SetTheme(ThemeChoice),
     ShowFullDiskAccess,
     OpenFullDiskAccessSettings,
     CloseDialog,
@@ -73,6 +76,7 @@ impl From<flows::Event> for Action {
             Event::Select(id) => Action::Select(Selected::App(id)),
             Event::RemoveFromCleanup(id) => Action::RemoveFromCleanup(id),
             Event::Remove(ids, how) => Action::Remove(ids, how),
+            Event::Free(id) => Action::Quit(id),
             Event::CancelRemoval => Action::CancelRemoval,
             Event::SetTheme(id) => Action::SetTheme(id),
             Event::ShowFullDiskAccess => Action::ShowFullDiskAccess,
@@ -114,6 +118,7 @@ pub struct Shown<'a> {
     pub suggested: &'a HashSet<NodeId>,
     pub left_out: &'a HashSet<NodeId>,
     pub running: &'a [PathBuf],
+    pub icons: &'a Icons,
     pub palette: &'static Palette,
     pub now: u64,
     pub home: Option<&'a Path>,
@@ -190,6 +195,11 @@ impl<'a> Shown<'a> {
             .iter()
             .map(|p| tree.node(p.id).size)
             .sum()
+    }
+
+    /// The app's own icon, once it is read (a removed app has none).
+    pub fn icon(&self, entry: &Entry) -> Option<&'a egui::TextureHandle> {
+        self.icons.of(&self.inventory.tree.path(entry.bundle()?))
     }
 
     /// Whether a program inside the app is running.
@@ -331,14 +341,23 @@ impl flows::Marks for Shown<'_> {
             .and_then(Entry::anchor)
     }
 
-    fn caution(&self, id: NodeId) -> Option<String> {
-        let entry = self.app(id)?;
-        if self.is_running(entry) {
-            return Some(format!(
+    /// An open app waits: its files are in use until it quits.
+    fn held(&self, id: NodeId) -> Option<flows::Hold> {
+        let entry = self.app(id).filter(|e| self.is_running(e))?;
+        Some(flows::Hold {
+            why: format!(
                 "{} is open. Quit it first; its files are in use.",
                 entry.name
-            ));
-        }
+            ),
+            free: entry
+                .bundle_id
+                .is_some()
+                .then(|| format!("Quit {}", entry.name)),
+        })
+    }
+
+    fn caution(&self, id: NodeId) -> Option<String> {
+        let entry = self.app(id)?;
         match self.needs_password(entry) {
             0 => None,
             1 => Some("One item is in /Library and asks for your password".into()),
@@ -399,9 +418,12 @@ pub struct Screen {
     /// A problem with an action.
     pub(super) error: Option<String>,
     toast: Option<flows::Toast>,
-    /// The programs running, and when that was last checked.
+    /// The programs running, as last read.
     pub(super) running: Vec<PathBuf>,
-    running_checked: Option<Instant>,
+    running_watch: Watch<Vec<PathBuf>>,
+    /// Why an app that was asked to quit didn't, once it has said so.
+    quit_failed: Arc<Mutex<Option<String>>>,
+    pub(super) icons: Icons,
     full_disk_access: Option<bool>,
     disk_name: String,
     /// An app to show once the search is done (given on the command line).
@@ -435,6 +457,7 @@ macro_rules! shown {
             suggested: &$screen.suggested,
             left_out: &$screen.left_out,
             running: &$screen.running,
+            icons: &$screen.icons,
             palette: $palette,
             now: $screen.now,
             home: $home,
@@ -479,8 +502,11 @@ impl Screen {
     /// Starts looking through the apps (again).
     pub(super) fn refresh(&mut self) {
         self.started = true;
+        if self.places.is_none() && !self.made_up {
+            self.places = Places::here();
+        }
+        // Without a home folder there is nowhere to look; `header::no_home` says so.
         let Some(places) = self.places.clone() else {
-            self.error = Some("Tidybara Apps couldn't find your home folder.".into());
             return;
         };
         self.full_disk_access = platform::full_disk_access();
@@ -494,7 +520,7 @@ impl Screen {
     /// Waits for the search to finish (tests).
     #[cfg(test)]
     pub(super) fn wait_for_search(&mut self) {
-        let started = Instant::now();
+        let started = std::time::Instant::now();
         while self.search.is_some() && started.elapsed() < Duration::from_secs(20) {
             self.take_search();
             std::thread::sleep(Duration::from_millis(5));
@@ -588,7 +614,7 @@ impl Screen {
                 if let Some(path) = self.path_of(id)
                     && let Err(err) = platform::reveal_in_file_manager(&path)
                 {
-                    self.error = Some(format!("Could not show {}: {err}", path.display()));
+                    self.error = Some(flows::cannot_show(&path, &err));
                 }
             }
             Action::CopyPath(id) => {
@@ -599,20 +625,23 @@ impl Screen {
             }
             Action::Quit(anchor) => {
                 let id = self.entry(anchor).and_then(|e| e.bundle_id.clone());
-                if let Some(id) = id
-                    && let Err(err) = system::quit(&id)
-                {
-                    self.error = Some(err);
+                if let Some(id) = id {
+                    // It may ask to save first, so nothing waits for it here.
+                    let (failed, ctx) = (self.quit_failed.clone(), ctx.clone());
+                    std::thread::spawn(move || {
+                        if let Err(err) = system::quit(&id) {
+                            *failed.lock().unwrap_or_else(|e| e.into_inner()) = Some(err);
+                            ctx.request_repaint();
+                        }
+                    });
                 }
-                // Look again soon: quitting takes a moment.
-                self.running_checked = None;
+                self.running_watch.read_again();
             }
             Action::AskToRemove(ids) => {
-                let from_collector = ids == self.collector.items();
                 self.review = self
                     .inventory
                     .as_ref()
-                    .map(|inv| Review::new(&inv.tree, &ids, from_collector, false));
+                    .map(|inv| Review::new(&inv.tree, &ids, false));
             }
             Action::RemoveFromCleanup(id) => self.collector.remove(&[id]),
             Action::AddToCleanup(ids) => {
@@ -701,7 +730,10 @@ impl Screen {
             return;
         };
         let Some(app) = find::read_app(&path) else {
-            self.error = Some(format!("{} is not an app.", path.display()));
+            self.error = Some(format!(
+                "“{}” isn’t an app. Choose one whose name ends in .app.",
+                path.display()
+            ));
             return;
         };
         let others: HashSet<String> = inventory
@@ -737,19 +769,6 @@ impl Screen {
             return;
         }
         self.collector.add(&inventory.tree, anchor);
-        let (name, size) = match inventory.find(anchor).map(|at| inventory.entry(at)) {
-            Some(entry) => {
-                let tree = &inventory.tree;
-                let size: u64 = entry
-                    .to_remove(&self.left_out)
-                    .iter()
-                    .map(|p| tree.node(p.id).size)
-                    .sum();
-                (entry.name.clone(), size)
-            }
-            None => return,
-        };
-        self.show_done(format!("Added {name} to Cleanup · {}", format::bytes(size)));
     }
 
     /// The message on screen now, if any.
@@ -770,19 +789,16 @@ fn toolbar(
     shown: Option<&Shown>,
     searching: bool,
     disk_name: &str,
-    nav: bool,
     helper: &mut dyn FnMut(&mut Ui),
     actions: &mut Vec<Action>,
 ) {
     ui.spacing_mut().item_spacing.x = 2.0;
     let opened = shown.and_then(|s| s.opened());
     let can_forward = shown.is_some_and(|s| s.view.forward.is_some());
-    if nav {
-        match widgets::nav_buttons(ui, opened.is_some(), can_forward) {
-            Some(Nav::Back) => actions.push(Action::Back),
-            Some(Nav::Forward) => actions.push(Action::Forward),
-            None => {}
-        }
+    match widgets::nav_buttons(ui, opened.is_some(), can_forward) {
+        Some(Nav::Back) => actions.push(Action::Back),
+        Some(Nav::Forward) => actions.push(Action::Forward),
+        None => {}
     }
     let tab = shown.map_or(Tab::Installed, |s| s.view.tab);
     let place = match tab {
@@ -868,15 +884,33 @@ impl flows::Screen for Screen {
         }
         self.was_focused = focused;
         // Which apps are open, every couple of seconds.
-        let due = self
-            .running_checked
-            .is_none_or(|t| t.elapsed() > Duration::from_secs(2));
-        if due && !self.made_up && self.inventory.is_some() {
-            self.running = system::running_programs();
-            self.running_checked = Some(Instant::now());
-        }
         if !self.made_up {
-            ctx.request_repaint_after(Duration::from_secs(2));
+            let every = Duration::from_secs(2);
+            if self.inventory.is_some()
+                && let Some(running) = self
+                    .running_watch
+                    .poll(ctx, every, system::running_programs)
+            {
+                self.running.clone_from(running);
+            }
+            ctx.request_repaint_after(every);
+        }
+        let quit_failed = self
+            .quit_failed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if quit_failed.is_some() {
+            self.error = quit_failed;
+        }
+        if let Some(inventory) = &self.inventory {
+            let bundles = inventory
+                .installed
+                .iter()
+                .filter_map(|app| app.bundle())
+                .map(|id| inventory.tree.path(id));
+            self.icons.load(ctx, bundles);
+            self.icons.poll(ctx);
         }
     }
 
@@ -893,8 +927,22 @@ impl flows::Screen for Screen {
         if let Some(path) = dropped {
             self.show_app(path);
         }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
+        if pressed(ctx, Shortcut::Settings) {
             self.dialog = Some(Dialog::Settings);
+        }
+        if self.search.is_none() {
+            if pressed(ctx, Shortcut::Open) {
+                self.queued.push(Action::ChooseApp);
+            }
+            if pressed(ctx, Shortcut::Rescan) {
+                self.queued.push(Action::Refresh);
+            }
+        }
+        if pressed(ctx, Shortcut::Back) {
+            self.queued.push(Action::Back);
+        }
+        if pressed(ctx, Shortcut::Forward) {
+            self.queued.push(Action::Forward);
         }
         let quiet = self.review.is_none() && self.dialog.is_none();
         if quiet
@@ -907,8 +955,7 @@ impl flows::Screen for Screen {
 
     /// The bar's contents, right of the window buttons: Installed and Already removed,
     /// the search, Choose App and Settings.
-    /// The top bar's contents; `surface` is the body's (a card has no back and forward).
-    fn toolbar(&mut self, ui: &mut Ui, surface: Surface, helper: &mut dyn FnMut(&mut Ui)) {
+    fn toolbar(&mut self, ui: &mut Ui, helper: &mut dyn FnMut(&mut Ui)) {
         let p = theme::palette(ui.ctx());
         let collected = self.collector.ids();
         let home = self.home();
@@ -919,7 +966,6 @@ impl flows::Screen for Screen {
             shown.as_ref(),
             flows::Screen::busy(self),
             &self.disk_name,
-            surface == Surface::Panels,
             helper,
             &mut actions,
         );
@@ -946,7 +992,14 @@ impl flows::Screen for Screen {
         if let Some(shown) = shown!(self, p, &collected, home.as_deref()) {
             flows::bar(
                 ui,
-                "Tick the apps you don't use, then move them to the Trash with everything they keep.",
+                match self.view.tab {
+                    Tab::Installed => {
+                        "Tick the apps you don’t use, then move them to the Trash with everything they keep."
+                    }
+                    Tab::Removed => {
+                        "Tick the removed apps whose files you no longer need, then move them to the Trash."
+                    }
+                },
                 "app",
                 &shown.inventory.tree,
                 &shown,
@@ -983,10 +1036,14 @@ impl flows::Screen for Screen {
                     });
                     list::list(ui, shown, &mut actions);
                 }
+                None if self.search.is_none() => {}
                 None => header::waiting_list(ui),
             },
         );
         frame::main_panel(ui, surface, |ui| match &shown {
+            None if self.search.is_none() => frame::pane(ui, surface, Margin::same(16), |ui| {
+                header::no_home(ui, &mut actions)
+            }),
             None => frame::pane(ui, surface, Margin::same(16), |ui| {
                 header::waiting(ui, self.search.as_ref().map(|s| s.started))
             }),
@@ -1035,15 +1092,12 @@ impl flows::Screen for Screen {
             match dialog {
                 Dialog::Settings => flows::dialogs::settings(
                     ctx,
-                    "Tidybara Apps",
                     "Colors and type for the whole app, including the map.",
-                    theme::active(ctx),
+                    theme::choice(ctx),
                     self.full_disk_access,
                     &mut events,
                 ),
-                Dialog::FullDiskAccess => {
-                    flows::dialogs::full_disk_access(ctx, "Tidybara Apps", &mut events)
-                }
+                Dialog::FullDiskAccess => flows::dialogs::full_disk_access(ctx, &mut events),
             }
             actions.extend(events.into_iter().map(Action::from));
         }

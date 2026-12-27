@@ -63,15 +63,7 @@ pub fn header(
     let total_rect = Rect::from_min_size(pos2(top.left(), top.top() + 2.0), total.size());
     let total_width = total.size().x;
     painter.galley(total_rect.min, total, p.text);
-    let whole_disk =
-        volume.filter(|v| is_root && std::path::Path::new(&v.mount_point) == summary.root_path);
-    let name = if let Some(disk) = whole_disk {
-        disk.name.clone()
-    } else if is_root {
-        crate::ui::file_name(&summary.root_path)
-    } else {
-        tree.name(view.zoom)
-    };
+    let name = scan.name(view.zoom);
     let where_ = widgets::text_line(
         painter,
         format!("in {name}"),
@@ -100,7 +92,7 @@ pub fn header(
         format!(
             "{} of {} · {}",
             format::percent(share).replace(".0%", "%"),
-            crate::ui::file_name(&summary.root_path),
+            scan.root_name,
             format::plural(folder.file_count, "file")
         )
     };
@@ -207,11 +199,7 @@ pub fn selection_bar(
         hidden_space(ui, tree.name(id), node.size, actions);
         return;
     }
-    let name = if id == Tree::ROOT {
-        crate::ui::file_name(&tree.root_path)
-    } else {
-        tree.name(id)
-    };
+    let name = scan.name(id);
 
     egui::Frame::new()
         .inner_margin(egui::Margin::symmetric(side as i8, 0))
@@ -263,15 +251,7 @@ pub fn selection_bar(
     ui.horizontal(|ui| {
         ui.add_space(side);
         ui.spacing_mut().item_spacing.x = 8.0;
-        let reveal = if ui.available_width() < 300.0 {
-            "Reveal"
-        } else {
-            crate::ui::REVEAL_LABEL
-        };
-        if widgets::button_sized(ui, reveal, Kind::Normal, true, 32.0)
-            .on_hover_text(crate::ui::REVEAL_LABEL)
-            .clicked()
-        {
+        if widgets::button_sized(ui, crate::ui::REVEAL_LABEL, Kind::Normal, true, 32.0).clicked() {
             actions.push(Action::Reveal(id));
         }
         if widgets::button_sized(ui, "Copy Path", Kind::Normal, true, 32.0).clicked() {

@@ -9,6 +9,7 @@
 //! - **Ready:** the chat.
 
 mod chat;
+mod offer;
 mod panel;
 mod refs;
 mod scan;
@@ -26,6 +27,9 @@ use egui::{Context, Ui};
 use kit::frame::Surface;
 use kit::widgets::icons::Icon;
 use kit::widgets::menu;
+use offer::Request;
+pub use offer::{Offer, ask, model_menu, offer, signed_out, switch, terms};
+pub use panel::SENDS;
 use scan::Fingerprint;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -104,6 +108,11 @@ pub struct Helper {
     /// What the person asked about from elsewhere (a right-click, Finder), to point the
     /// question at once the scan is at hand.
     asked: Vec<PathBuf>,
+    /// A question from outside the panel (`ask`), sent once Claude Code is ready and the
+    /// scan it is about is at hand.
+    question: Option<offer::Question>,
+    /// Whether `claude` is on this computer, looked at again now and then.
+    installed: crate::Watch<bool>,
     /// The suggested items the screen was last told to mark.
     marked: Vec<sweep::scan::NodeId>,
 }
@@ -126,6 +135,8 @@ impl Helper {
             workspace: None,
             written: None,
             asked: Vec::new(),
+            question: None,
+            installed: crate::Watch::default(),
             marked: Vec::new(),
         }
     }
@@ -197,7 +208,7 @@ impl Helper {
         self.stage = Stage::Checking(Check::start(self.finder.clone()));
     }
 
-    /// Types `text` and sends it, as the person would (tests).
+    /// Types `text` and sends it, as the person would.
     pub fn ask(&mut self, text: &str) {
         self.chat.input = text.to_owned();
         self.send();
@@ -224,6 +235,94 @@ impl Helper {
             .any(refs::Reference::is_measuring)
     }
 
+    /// Every frame, before the screen is drawn, with its panel shown or not: turns the
+    /// helper on or off when a screen said so (`switch`), and tells the screens what it can do (`offer`).
+    /// `looking` is whether the screen shown takes a question before its scan, so whether
+    /// `claude` is installed is only looked for then. That runs nothing of Claude Code's;
+    /// only once turned on is it asked whether it is signed in.
+    pub fn poll_offer(&mut self, ctx: &Context, looking: bool) {
+        match offer::take_switch(ctx) {
+            Some(true) if !self.settings.turned_on => self.turn_on(),
+            Some(false) => self.turn_off(),
+            _ => {}
+        }
+        match offer::take_request(ctx) {
+            Some(Request::CheckAgain) => self.check_again(),
+            // Told to Claude Code with the next question.
+            Some(Request::Use(model, effort)) => {
+                self.settings.model = model;
+                self.settings.effort = effort;
+            }
+            None => {}
+        }
+        if looking && self.settings.turned_on {
+            self.poll(ctx);
+        }
+        let signed_out = match &self.stage {
+            Stage::Found(status) => matches!(status, Status::SignedOut(_)),
+            // Looking again: as it was, until that is known.
+            Stage::Checking(_) => offer::offer(ctx).signed_out,
+            Stage::Unchecked => false,
+        };
+        let installed = looking.then(|| {
+            let finder = self.finder.clone();
+            let found = self
+                .installed
+                .poll(ctx, INSTALLED_EVERY, move || finder.find().is_some());
+            found.copied()
+        });
+        offer::set(
+            ctx,
+            Offer {
+                installed: installed.flatten(),
+                turned_on: self.settings.turned_on,
+                signed_out,
+                model: self.settings.model,
+                effort: self.settings.effort,
+            },
+        );
+    }
+
+    fn turn_off(&mut self) {
+        self.settings.turned_on = false;
+        self.settings.open = false;
+        self.stage = Stage::Unchecked;
+        // `panel` tells the screen that nothing is suggested any more.
+        self.chat.clear();
+        self.asked.clear();
+        self.question = None;
+    }
+
+    /// Takes a question asked outside the panel (`ask`) and opens the panel. Turned off
+    /// since (in Settings, while the scan ran), it stays off and the question goes.
+    fn take_question(&mut self, ctx: &Context) {
+        let question = offer::take_question(ctx);
+        if question.is_some() && self.settings.turned_on {
+            self.question = question;
+            self.settings.open = true;
+        }
+    }
+
+    /// Sends the question from outside the panel, once Claude Code can answer it.
+    fn send_question(&mut self) {
+        if self.claude().is_none() || self.chat.waiting {
+            return;
+        }
+        let app = self.app;
+        if let Some(question) = self.question.take_if(|question| question.app == app) {
+            self.ask(&question.text);
+        }
+    }
+
+    /// Tells the screen what to mark, when that has changed.
+    fn mark(&mut self, events: &mut Vec<Event>) {
+        let marked = self.suggested();
+        if marked != self.marked {
+            self.marked = marked.clone();
+            events.push(Event::Suggest(marked));
+        }
+    }
+
     /// Takes what the screens asked about (`ask_about`) since the last frame.
     fn take_asks(&mut self, ctx: &Context) {
         let asked: Vec<PathBuf> =
@@ -234,7 +333,7 @@ impl Helper {
     }
 
     /// Picks up a finished check and what Claude Code said. Called every frame while
-    /// the panel is open.
+    /// the panel is open, or a screen takes a question.
     fn poll(&mut self, ctx: &Context) {
         if self.settings.turned_on && matches!(self.stage, Stage::Unchecked) {
             self.check_again();
@@ -264,7 +363,9 @@ impl Helper {
     pub fn panel(&mut self, ui: &mut Ui, picks: Option<Picks<'_>>, surface: Surface) -> Vec<Event> {
         let mut events = Vec::new();
         self.take_asks(ui.ctx());
+        self.take_question(ui.ctx());
         if !self.settings.open {
+            self.mark(&mut events);
             return events;
         }
         self.poll(ui.ctx());
@@ -274,6 +375,7 @@ impl Helper {
             }
             self.search(ui.ctx(), picks);
             self.refresh(picks);
+            self.send_question();
         }
         if self.chat.poll_measuring() {
             ui.ctx().request_repaint();
@@ -316,11 +418,7 @@ impl Helper {
             self.search(ui.ctx(), picks);
             self.refresh(picks);
         }
-        let marked = self.suggested();
-        if marked != self.marked {
-            self.marked = marked.clone();
-            events.push(Event::Suggest(marked));
-        }
+        self.mark(&mut events);
         events
     }
 
@@ -470,7 +568,7 @@ impl Helper {
         // Claude Code always runs in the helper's own empty folder, never elsewhere.
         if !self.make_workspace() {
             self.chat
-                .notice("Claude Code didn't start: no folder for it to run in.");
+                .notice("Claude Code didn’t start: no folder for it to run in.");
             return;
         }
         let HelperSettings { model, effort, .. } = self.settings;
@@ -506,13 +604,14 @@ impl Helper {
             panel::Did::CheckAgain => self.check_again(),
             panel::Did::CopySignIn => ctx.copy_text(ai::detect::CLAUDE.to_string()),
             panel::Did::GetClaudeCode => {
-                ctx.open_url(egui::OpenUrl::new_tab("https://code.claude.com"));
+                ctx.open_url(egui::OpenUrl::new_tab(GET_CLAUDE_CODE));
             }
             panel::Did::Send => self.send(),
             // The suggestions go with the chat: the screen is told to unmark them below.
             panel::Did::NewChat => {
                 self.chat.clear();
                 self.asked.clear();
+                self.question = None;
             }
             panel::Did::Resize(width) => self.settings.width = width,
             // Told to Claude Code with the next question.
@@ -576,6 +675,11 @@ impl Helper {
 const PICKER_ROWS: usize = 8;
 /// How long typing in the picker pauses before the scan is searched.
 const SEARCH_PAUSE: Duration = Duration::from_millis(150);
+/// How often a first screen looks again for Claude Code, for a person who just installed it.
+const INSTALLED_EVERY: Duration = Duration::from_secs(60);
+
+/// Where Claude Code comes from.
+pub const GET_CLAUDE_CODE: &str = "https://code.claude.com";
 
 fn asks_id() -> egui::Id {
     egui::Id::unique("tidybara-ai-helper-asks")

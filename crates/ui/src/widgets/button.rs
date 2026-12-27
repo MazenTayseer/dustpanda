@@ -21,6 +21,8 @@ pub enum Kind {
     Danger,
     /// Outlined in red: the second, riskier choice next to a safe one.
     DangerOutline,
+    /// Flat and muted: a main action that has nothing to act on yet.
+    Idle,
 }
 
 /// A button with a text label.
@@ -35,6 +37,11 @@ pub fn button_sized(ui: &mut Ui, text: &str, kind: Kind, enabled: bool, height: 
 /// A button `width` wide, its label centered: the main action under a list.
 pub fn button_wide(ui: &mut Ui, text: &str, kind: Kind, enabled: bool, width: f32) -> Response {
     button_with(ui, text, kind, enabled, theme::CONTROL_HEIGHT, Some(width))
+}
+
+/// A button at least as wide as `size`, so several can stand in one column.
+pub fn button_min(ui: &mut Ui, text: &str, kind: Kind, enabled: bool, size: Vec2) -> Response {
+    button_with(ui, text, kind, enabled, size.y, Some(size.x))
 }
 
 fn button_with(
@@ -69,7 +76,9 @@ fn button_with(
             response.hovered() && enabled,
             response.is_pointer_button_down_on(),
         );
-        let fade = |c: Color32| if enabled { c } else { c.gamma_multiply(0.45) };
+        // An idle one is already as quiet as it should be.
+        let faded = !enabled && kind != Kind::Idle;
+        let fade = |c: Color32| if faded { c.gamma_multiply(0.45) } else { c };
         let radius = CornerRadius::from(p.r_control);
         ui.painter().rect(
             rect,
@@ -104,7 +113,12 @@ fn hover_edge(p: &Palette, edge: Color32, hovered: bool) -> Color32 {
 }
 
 /// (fill, border, text) for a button kind.
-fn colors(p: &Palette, kind: Kind, hovered: bool, pressed: bool) -> (Color32, Color32, Color32) {
+pub(super) fn colors(
+    p: &Palette,
+    kind: Kind,
+    hovered: bool,
+    pressed: bool,
+) -> (Color32, Color32, Color32) {
     // Solid buttons shift toward their own text color: navy lightens, yellow darkens.
     let solid = |fill: Color32, ink: Color32| {
         let fill = if pressed {
@@ -149,6 +163,7 @@ fn colors(p: &Palette, kind: Kind, hovered: bool, pressed: bool) -> (Color32, Co
             };
             (fill, p.danger_ink, p.danger_ink)
         }
+        Kind::Idle => (p.sunk, p.sunk, p.text_muted),
     }
 }
 
@@ -496,12 +511,23 @@ pub const MENU_BUTTON_INSET: f32 = 8.0;
 /// `detail` after it ("Medium"), and an arrow down. `label` is its accessible name and
 /// tooltip ("Model: Opus 5.5, effort: Medium"). Pass its response to `menu::dropdown`.
 pub fn menu_button(ui: &mut Ui, chosen: &str, detail: &str, label: &str) -> Response {
+    menu_button_up_to(ui, chosen, detail, label, MENU_BUTTON_TEXT)
+}
+
+/// A `menu_button` with room for longer words: each part is cut at `longest`.
+pub fn menu_button_up_to(
+    ui: &mut Ui,
+    chosen: &str,
+    detail: &str,
+    label: &str,
+    longest: f32,
+) -> Response {
     let p = theme::palette_in(ui);
     const GAP: f32 = 5.0;
     const ARROW: f32 = 10.0;
     let text = |text: &str, ink| {
         let font = theme::text::label();
-        super::text_line(ui.painter(), text, font, ink, MENU_BUTTON_TEXT)
+        super::text_line(ui.painter(), text, font, ink, longest)
     };
     let (chosen, detail) = (text(chosen, p.text), text(detail, p.text_muted));
     let width = chosen.size().x + GAP + detail.size().x + GAP + ARROW + 2.0 * MENU_BUTTON_INSET;

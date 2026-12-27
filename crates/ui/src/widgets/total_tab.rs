@@ -65,11 +65,13 @@ pub fn total_tab(ui: &mut Ui, at: Pos2, bytes: u64, label: &str, on: bool) -> Re
         egui::StrokeKind::Inside,
     );
     let left = rect.left() + 17.0;
-    let size_height = size.size().y;
-    painter.galley(pos2(left, rect.top() + 6.0), size, ink);
-    let words_top = rect.top() + 6.0 + size_height - 2.0;
-    let words_width = words.size().x;
-    let words_height = words.size().y;
+    let (words_width, words_height) = (words.size().x, words.size().y);
+    // The two lines as one block in the middle. The words move up into the space the
+    // figure keeps for letters that hang below the line, which digits never do.
+    let size_height = size.size().y - 5.0;
+    let size_top = rect.center().y - (size_height + words_height) / 2.0;
+    painter.galley(pos2(left, size_top), size, ink);
+    let words_top = size_top + size_height;
     painter.galley(pos2(left, words_top), words, ink);
     if !on {
         let chevron = Rect::from_center_size(

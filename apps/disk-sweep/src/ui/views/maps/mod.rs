@@ -52,6 +52,21 @@ pub(super) fn key(ui: &Ui, view: &View, version: u64, rect: Rect) -> Key {
     (view.zoom, version, area, theme::active(ui.ctx()))
 }
 
+/// Names a map for screen readers: what it shows, and the largest items in it.
+pub(super) fn name(response: &Response, kind: &str, scan: Scan, view: &View) {
+    let tree = scan.tree;
+    let folder = tree.node(view.zoom);
+    let largest = kit::a11y::largest(
+        folder
+            .children
+            .iter()
+            .map(|&id| (tree.name(id), tree.node(id).size)),
+        folder.children.len(),
+    );
+    let (name, size) = (scan.name(view.zoom), format::bytes(folder.size));
+    kit::a11y::name_chart(response, format!("{kind} of {name}, {size}: {largest}"));
+}
+
 /// The tile or arc under the pointer.
 pub(super) struct Hit {
     id: NodeId,

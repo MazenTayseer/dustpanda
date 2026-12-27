@@ -118,7 +118,8 @@ pub fn sunburst(
     } else {
         (full, None)
     };
-    let response = ui.interact(rect, ui.scope_id().with("sunburst"), Sense::click());
+    let response = ui.interact(rect, ui.scope_id().with("sunburst"), Sense::CLICK);
+    super::name(&response, "Sunburst", scan, view);
     let center = rect.center();
     let radius = (rect.width().min(rect.height()) / 2.0 - 6.0).max(0.0);
     let k = key(ui, view, version, full);
@@ -180,10 +181,15 @@ pub fn sunburst(
                 } else {
                     Sense::hover()
                 };
-                (
-                    r,
-                    ui.interact(r, ui.scope_id().with(("sunburst-row", i)), sense),
-                )
+                let hit = ui.interact(r, ui.scope_id().with(("sunburst-row", i)), sense);
+                if let Some(id) = row.id {
+                    let name = format!("{}, {}", tree.name(id), format::bytes(tree.node(id).size));
+                    hit.widget_info(|| {
+                        let selected = view.selected == Some(id);
+                        egui::WidgetInfo::selected(egui::Role::ListItem, true, selected, &name)
+                    });
+                }
+                (r, hit)
             })
             .collect(),
         _ => Vec::new(),
@@ -316,7 +322,7 @@ pub fn sunburst(
         }
     }
 
-    let folder_name = crate::ui::file_name(&tree.path(view.zoom));
+    let folder_name = scan.name(view.zoom);
     let shown = tree.node(view.zoom).size;
     let big = theme::heavy((g.hole * 0.3).clamp(16.0, 28.0));
     match focus {

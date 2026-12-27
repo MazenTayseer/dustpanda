@@ -50,6 +50,17 @@ pub fn viewport(title: &str, size: [f32; 2], min_size: [f32; 2]) -> egui::Viewpo
     }
 }
 
+/// Says which app this is, by the name macOS lists it under. Once, at startup.
+pub fn set_app_name(ctx: &egui::Context, name: &'static str) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::unique("app-name"), name));
+}
+
+/// The running app's name: "Tidybara Disk", or "Tidybara" when its screen is in the hub.
+pub fn app_name(ctx: &egui::Context) -> &'static str {
+    ctx.data(|data| data.get_temp(egui::Id::unique("app-name")))
+        .unwrap_or("Tidybara")
+}
+
 /// Whether the window is in full screen (macOS then hides the window buttons).
 pub fn is_fullscreen(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))
@@ -213,7 +224,7 @@ pub fn pane(ui: &mut Ui, surface: Surface, margin: Margin, add: impl FnOnce(&mut
 /// So a drag only moves the window when the press began on an empty part of the bar.
 fn window_drag_area(ui: &mut Ui) {
     let id = ui.scope_id().with("drag");
-    let response = ui.interact(ui.max_rect(), id, Sense::click_and_drag());
+    let response = ui.interact(ui.max_rect(), id, Sense::CLICK | Sense::DRAG);
     let ctx = ui.ctx().clone();
     if ctx.input(|i| i.pointer.any_pressed()) {
         let hovered = ctx.interaction_snapshot(|s| s.hovered.clone());
@@ -279,7 +290,8 @@ pub fn banner_content(ui: &mut Ui, tone: Tone, text: &str, buttons: &[&str]) -> 
                 }
             }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.add(egui::Label::new(egui::RichText::new(text).color(ink)).wrap());
+                let words = ui.add(egui::Label::new(egui::RichText::new(text).color(ink)).wrap());
+                crate::a11y::announce(&words);
             });
         });
     });
@@ -335,10 +347,21 @@ pub fn details_strip(ui: &mut Ui, id: &str, add: impl FnOnce(&mut Ui)) {
         .show(ui, add);
 }
 
-/// The main area, right of the side panel: the header and the map, or the welcome screen.
+/// The main area, right of the side panel: the header and the map.
 pub fn main_panel(ui: &mut Ui, surface: Surface, add: impl FnOnce(&mut Ui)) {
     egui::CentralPanel::default()
         .frame(Frame::new().inner_margin(surface.main_margin()))
+        .show(ui, add);
+}
+
+/// A screen with no side panel: the welcome screen, or a new scan's progress.
+pub fn whole_panel(ui: &mut Ui, surface: Surface, add: impl FnOnce(&mut Ui)) {
+    let margin = Margin {
+        left: PANEL_GAP,
+        ..surface.main_margin()
+    };
+    egui::CentralPanel::default()
+        .frame(Frame::new().inner_margin(margin))
         .show(ui, add);
 }
 
@@ -358,7 +381,7 @@ pub fn main_header(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
 pub fn resize_edge(ui: &mut Ui, id: &str, x: f32, y: egui::Rangef) -> Option<f32> {
     let strip = egui::Rect::from_x_y_ranges(x - 5.0..=x + 3.0, y);
     let response = ui
-        .interact(strip, ui.scope_id().with(id), egui::Sense::drag())
+        .interact(strip, ui.scope_id().with(id), egui::Sense::DRAG)
         .on_hover_and_drag_cursor(egui::CursorIcon::ResizeHorizontal);
     let pointer = response.interact_pointer_pos()?.x;
     // Where on the strip it was grabbed, so the edge doesn't jump to the pointer.

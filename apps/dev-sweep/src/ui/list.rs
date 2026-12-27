@@ -8,7 +8,7 @@ use crate::rules::Section;
 use eframe::egui::{self, Align, Align2, Layout, Rect, Sense, Ui, pos2, vec2};
 use kit::theme::space;
 use kit::widgets::icons::{self, Icon};
-use kit::widgets::{self, Kind, Tick, menu};
+use kit::widgets::{self, Kind, ListKey, Tick, menu};
 use kit::{format, theme};
 use sweep::scan::NodeId;
 
@@ -38,22 +38,88 @@ enum Row {
 pub fn list(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
     toolbar(ui, scan, actions);
     let rows = rows(scan);
-    egui::ScrollArea::vertical().auto_shrink(false).show_rows(
-        ui,
-        ROW_HEIGHT,
-        rows.len(),
-        |ui, range| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-            for row in &rows[range] {
-                match *row {
-                    Row::Root => root_row(ui, scan, actions),
-                    Row::Section(section) => section_row(ui, scan, section, actions),
-                    Row::Project(rank) => project_row(ui, scan, rank, actions),
-                    Row::Folder(index) => folder_row(ui, scan, index, actions),
+    let selected = rows.iter().position(|row| match *row {
+        Row::Root => scan.view.selected.is_none(),
+        Row::Section(_) => false,
+        Row::Project(rank) => {
+            scan.view.selected == Some(Selected::Project(scan.side().groups[rank].id))
+        }
+        Row::Folder(index) => {
+            scan.view.selected == Some(Selected::Folder(scan.side().findings[index].id))
+        }
+    });
+    let list = widgets::List {
+        id: "projects",
+        row_height: ROW_HEIGHT,
+        count: rows.len(),
+        selected,
+        reveal: false,
+    };
+    let selectable = |i: usize| !matches!(rows[i], Row::Section(_));
+    let key = list.show(ui, selectable, |ui, index| match rows[index] {
+        Row::Root => root_row(ui, scan, actions),
+        Row::Section(section) => section_row(ui, scan, section, actions),
+        Row::Project(rank) => project_row(ui, scan, rank, actions),
+        Row::Folder(index) => folder_row(ui, scan, index, actions),
+    });
+    if let Some(key) = key {
+        on_key(key, scan, &rows, selected, actions);
+    }
+}
+
+/// Does what a key asked of the list.
+fn on_key(
+    key: ListKey,
+    scan: &Scan,
+    rows: &[Row],
+    selected: Option<usize>,
+    actions: &mut Vec<Action>,
+) {
+    let side = scan.side();
+    let select = |index: usize| match rows.get(index)? {
+        Row::Root => Some(Action::SelectRoot),
+        Row::Section(_) => None,
+        Row::Project(rank) => Some(Action::Select(Selected::Project(side.groups[*rank].id))),
+        Row::Folder(i) => Some(Action::Select(Selected::Folder(side.findings[*i].id))),
+    };
+    if let ListKey::Select(index) = key {
+        actions.extend(select(index));
+        return;
+    }
+    let Some(index) = selected else { return };
+    match rows[index] {
+        Row::Project(rank) => {
+            let id = side.groups[rank].id;
+            let open = scan.view.expanded.contains(&id);
+            match key {
+                ListKey::Open if open => actions.extend(select(index + 1)),
+                ListKey::Close if !open => actions.push(Action::SelectRoot),
+                ListKey::Open | ListKey::Close => actions.push(Action::ToggleExpand(id)),
+                ListKey::Show => actions.push(Action::Open(Some(id))),
+                // Nothing to tick in a tool that only keeps what is yours.
+                ListKey::Tick if !side.ids_of(rank).is_empty() => {
+                    actions.push(Action::ToggleCleanup(Selected::Project(id)));
                 }
+                ListKey::Tick | ListKey::Select(_) => {}
             }
-        },
-    );
+        }
+        Row::Folder(i) => {
+            let finding = &side.findings[i];
+            match key {
+                ListKey::Close => {
+                    let owner = rows[..index]
+                        .iter()
+                        .rposition(|row| matches!(row, Row::Project(_)));
+                    actions.extend(owner.and_then(select));
+                }
+                ListKey::Tick if !finding.kept => {
+                    actions.push(Action::ToggleCleanup(Selected::Folder(finding.id)));
+                }
+                _ => {}
+            }
+        }
+        Row::Root | Row::Section(_) => {}
+    }
 }
 
 /// The scanned folder, then the projects in the chosen order, each followed by its
@@ -203,7 +269,7 @@ pub fn short_age(seconds: u64) -> String {
 fn root_row(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
     let p = scan.palette;
     let name = match scan.view.tab {
-        Tab::Projects => super::file_name(&scan.tree.root_path),
+        Tab::Projects => scan.root_name.to_string(),
         Tab::Caches => "Tool caches".to_string(),
     };
     let selected = scan.view.selected.is_none();
@@ -285,8 +351,8 @@ fn section_row(ui: &mut Ui, scan: &Scan, section: Section, actions: &mut Vec<Act
     );
     let name = widgets::text_line(
         painter,
-        label.to_uppercase(),
-        theme::bold(11.0),
+        label,
+        theme::text::caption_strong(),
         ink,
         size.left() - 10.0 - (x + 18.0),
     );
@@ -320,28 +386,7 @@ fn project_row(ui: &mut Ui, scan: &Scan, rank: usize, actions: &mut Vec<Action>)
     let y = rect.center().y;
     let x = rect.left() + space::INSET + INDENT;
 
-    let chevron = Rect::from_center_size(pos2(x + 6.0, y), vec2(18.0, 18.0));
-    let chevron_hit = ui
-        .interact(
-            chevron,
-            ui.scope_id().with(("open", project.id)),
-            Sense::click(),
-        )
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    icons::paint(
-        painter,
-        chevron.shrink(3.0),
-        if open {
-            Icon::ChevronOpen
-        } else {
-            Icon::Chevron
-        },
-        if chevron_hit.hovered() {
-            p.text
-        } else {
-            p.text_muted
-        },
-    );
+    let toggled = widgets::disclosure(ui, pos2(x + 6.0, y), project.id, open, &name);
     if all_kept {
         lock(painter, pos2(x + 26.0, y), p);
     } else if widgets::tick_box(
@@ -390,7 +435,7 @@ fn project_row(ui: &mut Ui, scan: &Scan, rank: usize, actions: &mut Vec<Action>)
     painter.galley(pos2(text_left, y - name.size().y / 2.0), name, p.text);
 
     flows::helper::ask_menu(&response, || scan.tree.path(project.id));
-    if chevron_hit.clicked() {
+    if toggled {
         actions.push(Action::ToggleExpand(project.id));
     } else if widgets::command_clicked(&response) && !all_kept {
         actions.push(Action::ToggleCleanup(Selected::Project(project.id)));

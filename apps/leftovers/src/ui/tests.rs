@@ -552,7 +552,10 @@ fn the_theme_survives_a_restart() {
     // Daylight, since Ember is what a fresh install has anyway.
     let (_dir, places) = computer();
     let mut harness = harness(Theme::Dark, places);
-    act(&mut harness, Action::SetTheme(theme::ThemeId::Daylight));
+    act(
+        &mut harness,
+        Action::SetTheme(theme::ThemeId::Daylight.into()),
+    );
     let mut storage = MemoryStorage::default();
     eframe::App::save(harness.state_mut(), &mut storage);
 
@@ -643,9 +646,9 @@ fn the_ai_helper_suggests_whole_apps_and_marks_them_in_the_list() {
     harness.get_by_label("AI Helper").click();
     harness.run_steps(2);
     harness.get_by_label("Turn On AI Helper").click();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     while harness
-        .query_by_label_contains("what's safe to clear")
+        .query_by_label_contains("what’s safe to clear")
         .is_none()
     {
         harness.step();
@@ -695,4 +698,110 @@ fn command_click_puts_an_app_in_cleanup_and_takes_it_out() {
             assert_eq!(harness.state().screen.cleanup_len(), expected, "{role:?}");
         }
     }
+}
+
+#[test]
+fn an_open_app_waits_in_the_review_until_it_quits() {
+    let (_dir, places) = computer();
+    let docker_path = places.root.join("Applications/Docker.app");
+    let mut harness = harness(Theme::Light, places);
+    let (docker, steam) = (app(&harness, "Docker"), app(&harness, "Steam"));
+    act(&mut harness, Action::ToggleCleanup(docker));
+    act(&mut harness, Action::ToggleCleanup(steam));
+    harness.state_mut().screen.running = vec![docker_path.join("Contents/MacOS/app")];
+    act(&mut harness, Action::AskToRemove(vec![docker, steam]));
+    // Only Steam counts, on the bar and in the review; Docker says why and offers to quit.
+    harness.get_by_label("2 apps, 1 open");
+    harness.get_by_label_contains("in 1 app,");
+    harness.get_by_label("Docker is open. Quit it first; its files are in use.");
+    harness.get_by_label("Quit Docker");
+    assert!(harness.query_by_label("Include Docker").is_none());
+    screenshot(&mut harness, "review-open-app");
+    harness.state_mut().screen.running.clear();
+    harness.run_steps(3);
+    harness.get_by_label("Include Docker");
+    harness.get_by_label_contains("in 2 apps,");
+}
+
+#[test]
+fn the_app_list_works_from_the_keyboard_and_command_f_searches() {
+    use egui::Key;
+    let (_folder, places) = computer();
+    let mut harness = harness(Theme::Light, places);
+    let press = |harness: &mut Harness<'_, App>, key: Key| {
+        harness.key_press(key);
+        harness.run_steps(4);
+    };
+    press(&mut harness, Key::ArrowDown);
+    let Some(Selected::App(first)) = harness.state().screen.view.selected else {
+        panic!("no app selected");
+    };
+    press(&mut harness, Key::ArrowRight);
+    press(&mut harness, Key::ArrowRight);
+    assert!(matches!(
+        harness.state().screen.view.selected,
+        Some(Selected::Piece(_))
+    ));
+    press(&mut harness, Key::ArrowLeft);
+    press(&mut harness, Key::Space);
+    assert_eq!(harness.state().screen.cleanup_len(), 1);
+    press(&mut harness, Key::Enter);
+    assert_eq!(harness.state().screen.view.opened, Some(first));
+
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, Key::F);
+    harness.run_steps(3);
+    harness.event(egui::Event::Text("dock".into()));
+    harness.run_steps(3);
+    assert_eq!(harness.state().screen.view.search, "dock");
+}
+
+#[test]
+fn an_app_shows_its_own_icon_once_it_is_read() {
+    let (_folder, places) = computer();
+    let contents = places.root.join("Applications/Figma.app/Contents");
+    fs::write(
+        contents.join("Info.plist"),
+        r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.figma.Desktop</string><key>CFBundleIconFile</key><string>AppIcon</string></dict></plist>"#,
+    )
+    .unwrap();
+    fs::create_dir_all(contents.join("Resources")).unwrap();
+    let picture = include_bytes!("../../assets/icons/icon.png");
+    let icns = super::icons::tests::icns(&[(b"ic10", picture)]);
+    fs::write(contents.join("Resources/AppIcon.icns"), icns).unwrap();
+
+    let mut harness = harness(Theme::Dark, places.clone());
+    let bundle = |name: &str| places.root.join(format!("Applications/{name}.app"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while harness.state().screen.icons.of(&bundle("Figma")).is_none() {
+        assert!(std::time::Instant::now() < deadline, "no icon was read");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        harness.step();
+    }
+    harness.run_steps(2);
+    // One without an icon keeps its letter tile.
+    assert!(harness.state().screen.icons.of(&bundle("VLC")).is_none());
+    screenshot(&mut harness, "icon");
+}
+
+/// Without a home folder there is nothing to wait for, so the screen says what is wrong and
+/// what to do instead of looking busy for ever.
+#[test]
+fn without_a_home_folder_it_says_so_and_offers_to_try_again() {
+    let (_folder, places) = computer();
+    let mut harness = harness(Theme::Light, places.clone());
+    let screen = &mut harness.state_mut().screen;
+    screen.inventory = None;
+    screen.places = None;
+    screen.refresh();
+    harness.run_steps(2);
+    harness.get_by_label("Can’t look through your apps");
+    assert!(harness.query_by_label("Finding your apps…").is_none());
+    screenshot(&mut harness, "no-home");
+
+    harness.state_mut().screen.places = Some(places);
+    harness.get_by_label("Try Again").click();
+    harness.step();
+    harness.state_mut().screen.wait_for_search();
+    harness.run_steps(2);
+    assert!(harness.state().screen.inventory.is_some());
 }

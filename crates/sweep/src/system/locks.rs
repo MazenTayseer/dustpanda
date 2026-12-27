@@ -38,8 +38,8 @@ const PRIVATE: &[(&str, &str)] = &[
     ("Library/HomeKit", "Your home"),
     ("Library/Suggestions", "Your suggestions"),
     ("Library/Metadata/CoreSpotlight", "Your searches"),
-    ("Library/Containers", "Another app's data"),
-    ("Library/Group Containers", "Another app's data"),
+    ("Library/Containers", "Another app’s data"),
+    ("Library/Group Containers", "Another app’s data"),
     (
         "Library/Application Support/com.apple.TCC",
         "Privacy settings",

@@ -35,7 +35,7 @@ struct Item {
 pub fn map(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
     let p = scan.palette;
     let side = scan.side();
-    let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::click());
+    let (area, response) = ui.allocate_exact_size(ui.available_size(), Sense::CLICK);
     let pointer = response.hover_pos();
     let painter = ui.painter_at(area);
 
@@ -120,6 +120,15 @@ pub fn map(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
             items
         }
     };
+
+    let largest = items.iter().map(|i| (i.name.clone(), i.size));
+    let what = match (scan.opened_group(), scan.view.tab) {
+        (Some(rank), _) => format!("Map of {}", scan.group_name(rank)),
+        (None, Tab::Projects) => "Map of build folders by project".to_string(),
+        (None, Tab::Caches) => "Map of tool caches by tool".to_string(),
+    };
+    let largest = kit::a11y::largest(largest, items.len());
+    kit::a11y::name_chart(&response, format!("{what}: {largest}"));
 
     // On the Tool caches side, each section is a band of its own, as tall as its share,
     // with its name and total over it.
@@ -314,15 +323,15 @@ fn band_label(
     let name = painter.text(
         pos2(rect.left() + 2.0, y),
         Align2::LEFT_CENTER,
-        section.label().to_uppercase(),
-        theme::bold(11.0),
+        section.label(),
+        theme::text::caption_strong(),
         p.text_muted,
     );
     let size = painter.text(
         pos2(name.right() + 8.0, y),
         Align2::LEFT_CENTER,
         format::bytes(size),
-        theme::semibold(11.0),
+        theme::text::caption_strong(),
         p.text_muted,
     );
     if kept > 0 {
@@ -330,7 +339,7 @@ fn band_label(
             pos2(size.right() + 8.0, y),
             Align2::LEFT_CENTER,
             format!("+ {} kept", format::bytes(kept)),
-            theme::regular(11.0),
+            theme::text::caption(),
             p.text_muted,
         );
     }

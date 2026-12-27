@@ -5,23 +5,23 @@ use crate::Event;
 use egui::{
     self, Color32, Frame, Margin, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
-use kit::theme::{self, Palette, ThemeId};
+use kit::theme::{self, Palette, ThemeChoice, ThemeId};
 use kit::widgets::icons::Icon;
 use kit::widgets::{self, Kind};
 
 const WIDTH: f32 = 480.0;
 
-/// The Settings dialog for app `app` (its name). `appearance` says what the theme colors
+/// The Settings dialog. `appearance` says what the theme colors
 /// ("Colors for the whole app, including the treemap…").
 pub fn settings(
     ctx: &egui::Context,
-    app: &str,
     appearance: &str,
-    current: ThemeId,
+    current: ThemeChoice,
     full_disk_access: Option<bool>,
     events: &mut Vec<Event>,
 ) {
     let p = theme::palette(ctx);
+    let app = kit::frame::app_name(ctx);
     let frame = Frame::new()
         .fill(p.bg)
         .corner_radius(p.r_dialog)
@@ -67,30 +67,44 @@ pub fn settings(
                     );
                     ui.add_space(14.0);
                     let gap = 16.0;
-                    let columns = ThemeId::ALL.len() as f32;
+                    let columns = ThemeChoice::ALL.len() as f32;
                     let card_width = (ui.available_width() - gap * (columns - 1.0)) / columns;
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = gap;
-                        for id in ThemeId::ALL {
-                            if card(ui, id, id == current, card_width).clicked() && id != current {
-                                events.push(Event::SetTheme(id));
+                        for choice in ThemeChoice::ALL {
+                            if card(ui, choice, choice == current, card_width).clicked() && choice != current {
+                                events.push(Event::SetTheme(choice));
                             }
                         }
                     });
+                    if crate::helper::offer(ui.ctx()).turned_on {
+                        ui.add_space(24.0);
+                        ui.label(RichText::new("AI helper").font(theme::text::small_strong()));
+                        ui.label(
+                            RichText::new("On. It answers questions about a scan with Claude Code on this Mac.")
+                                .color(p.text_muted),
+                        );
+                        ui.add_space(10.0);
+                        if widgets::button_sized(ui, "Turn Off AI Helper", Kind::Normal, true, 32.0)
+                            .clicked()
+                        {
+                            crate::helper::switch(ui.ctx(), false);
+                        }
+                    }
                     if kit::frame::MAC {
                         ui.add_space(24.0);
                         ui.label(RichText::new("Protected folders").font(theme::text::small_strong()));
                         if full_disk_access == Some(true) {
                             ui.label(
                                 RichText::new(
-                                    format!("{app} has Full Disk Access. The few folders it still can't read are locked by macOS for every app."),
+                                    format!("{app} has Full Disk Access. The few folders it still can’t read are locked by macOS for every app."),
                                 )
                                 .color(p.text_muted),
                             );
                         } else {
                             ui.label(
                                 RichText::new(
-                                    format!("macOS keeps some folders (Mail, Messages, other apps' data) out of scans until {app} has Full Disk Access."),
+                                    format!("macOS keeps some folders (Mail, Messages, other apps’ data) out of scans until {app} has Full Disk Access."),
                                 )
                                 .color(p.text_muted),
                             );
@@ -109,18 +123,30 @@ pub fn settings(
     }
 }
 
-/// One theme: a miniature of the app in its colors, and its name.
-fn card(ui: &mut Ui, id: ThemeId, selected: bool, width: f32) -> egui::Response {
+/// One choice: a miniature of the app in its colors (both themes, side by side, for
+/// whichever matches the system), and its name.
+fn card(ui: &mut Ui, choice: ThemeChoice, selected: bool, width: f32) -> egui::Response {
     let chrome = theme::palette(ui.ctx());
     let preview_height = 120.0;
     let (rect, response) =
         ui.allocate_exact_size(vec2(width, preview_height + 30.0), Sense::click());
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, id.name())
+        egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, choice.name())
     });
     let preview = Rect::from_min_size(rect.min, vec2(width, preview_height));
     let painter = ui.painter();
-    miniature(painter, preview, id.palette());
+    match choice.theme() {
+        Some(id) => miniature(painter, preview, id.palette()),
+        None => {
+            let half = Rect::from_min_max(preview.min, pos2(preview.center().x, preview.bottom()));
+            miniature(painter, preview, ThemeId::Ember.palette());
+            miniature(
+                &painter.with_clip_rect(half),
+                preview,
+                ThemeId::Daylight.palette(),
+            );
+        }
+    }
     let ring = if selected {
         Stroke::new(2.0, chrome.accent)
     } else if response.hovered() {
@@ -128,15 +154,15 @@ fn card(ui: &mut Ui, id: ThemeId, selected: bool, width: f32) -> egui::Response 
     } else {
         Stroke::new(1.0, chrome.border)
     };
-    painter.rect_stroke(preview, id.palette().r_panel, ring, StrokeKind::Outside);
+    painter.rect_stroke(preview, chrome.r_panel, ring, StrokeKind::Outside);
     painter.text(
         pos2(rect.left() + 2.0, preview.bottom() + 17.0),
         egui::Align2::LEFT_CENTER,
-        id.name(),
+        choice.name(),
         theme::text::strong(),
         chrome.text,
     );
-    response.clone().on_hover_text(id.blurb());
+    response.clone().on_hover_text(choice.blurb());
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 

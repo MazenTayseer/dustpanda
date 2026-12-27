@@ -112,7 +112,7 @@ pub fn toast(ctx: &egui::Context, id: egui::Id, message: &str, kind: ToastKind) 
                             ui.add(egui::Spinner::new().size(SPINNER).color(ink));
                         }
                         // One line: the message sets the toast's width.
-                        ui.add(
+                        let words = ui.add(
                             Label::new(
                                 RichText::new(message)
                                     .font(theme::text::small_strong())
@@ -120,6 +120,7 @@ pub fn toast(ctx: &egui::Context, id: egui::Id, message: &str, kind: ToastKind) 
                             )
                             .extend(),
                         );
+                        crate::a11y::announce(&words);
                     });
                 });
         });

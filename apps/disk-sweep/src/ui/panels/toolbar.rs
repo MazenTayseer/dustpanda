@@ -5,12 +5,12 @@ use crate::ui::panels::places_menu;
 use crate::ui::views::{MapView, View};
 use crate::ui::widgets::icons::Icon;
 use crate::ui::widgets::{self, Nav};
-use crate::ui::{Action, Places, RecentScan, file_name};
+use crate::ui::{Action, Places, RecentScan};
 use eframe::egui::{Align, Layout, RectAlign, Ui};
 use kit::theme::space;
 use sweep::scan::{Session, Tree};
 
-/// Back and forward, at the start of a standalone window's bar.
+/// Back and forward, at the start of the bar.
 pub fn nav(ui: &mut Ui, view: &View, actions: &mut Vec<Action>) {
     ui.spacing_mut().item_spacing.x = 2.0;
     match widgets::nav_buttons(ui, view.can_go_back(), view.can_go_forward()) {
@@ -20,7 +20,7 @@ pub fn nav(ui: &mut Ui, view: &View, actions: &mut Vec<Action>) {
     }
 }
 
-/// The bar above the results, after `nav` in a standalone window (nothing before a scan).
+/// The bar above the results, after `nav` (nothing before a scan).
 pub fn show(
     ui: &mut Ui,
     session: &Session,
@@ -47,7 +47,7 @@ pub fn show(
     let above = parts.len();
     parts.extend(chain.iter().map(|&id| {
         let name = if id == Tree::ROOT {
-            file_name(&tree.root_path)
+            places.name_of(&tree.root_path)
         } else {
             tree.name(id)
         };
@@ -90,16 +90,6 @@ pub fn settings_button(ui: &mut Ui, actions: &mut Vec<Action>) {
     if widgets::settings_button(ui).clicked() {
         actions.push(Action::ShowSettings);
     }
-}
-
-/// The path while a scan runs: the folder being scanned and the folders above it.
-/// The scanned path while a new scan runs, where it will be once there are results (past
-/// back and forward when `nav`).
-pub fn path(ui: &mut Ui, places: &Places, path: &std::path::Path, nav: bool) {
-    if nav {
-        ui.add_space(70.0);
-    }
-    widgets::breadcrumbs(ui, &widgets::path_parts(path, &disk_name(places)));
 }
 
 /// The startup disk's name (Macintosh HD), for "/" in paths.

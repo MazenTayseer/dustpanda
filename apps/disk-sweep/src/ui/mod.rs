@@ -3,7 +3,7 @@
 //! - `screen`   Tidybara Disk's screen: its state, its layout, and what each action does
 //!   (shared with the Tidybara hub)
 //! - `app`      the standalone window around the screen: top bar, cleanup bar, saving
-//! - `screens`  welcome, scanning, and the results around the list and map
+//! - `screens`  welcome (also while scanning), and the results around the list and map
 //! - `views`    what is shown (zoom, selection) and its views: folder list, map, sunburst
 //! - `panels`   toolbar (and its menu of places), banners
 //! - `cleanup`  the right-click menu (the collector, Trash bin bar and review come from `flows`)
@@ -49,6 +49,7 @@ pub fn run() -> eframe::Result {
         options,
         Box::new(|cc| {
             theme::install(&cc.egui_ctx);
+            kit::frame::set_app_name(&cc.egui_ctx, "Tidybara Disk");
             Ok(Box::new(App::new(cc)))
         }),
     )

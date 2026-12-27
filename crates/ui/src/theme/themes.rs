@@ -19,6 +19,56 @@ pub enum ThemeId {
     Ember,
 }
 
+/// What Settings offers: a theme, or whichever matches the system. Saved under the theme's
+/// own names, so settings from before "Match system" still read.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum ThemeChoice {
+    System,
+    #[serde(alias = "Light")]
+    Daylight,
+    #[default]
+    #[serde(alias = "Dark")]
+    Ember,
+}
+
+impl ThemeChoice {
+    pub const ALL: [ThemeChoice; 3] = [
+        ThemeChoice::Daylight,
+        ThemeChoice::Ember,
+        ThemeChoice::System,
+    ];
+
+    /// The theme chosen; None for whichever matches the system.
+    pub fn theme(self) -> Option<ThemeId> {
+        match self {
+            ThemeChoice::System => None,
+            ThemeChoice::Daylight => Some(ThemeId::Daylight),
+            ThemeChoice::Ember => Some(ThemeId::Ember),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        self.theme().map_or("Match System", ThemeId::name)
+    }
+
+    /// A few words on it, for the Settings picker.
+    pub fn blurb(self) -> &'static str {
+        self.theme().map_or(
+            "Daylight while your Mac is light, Ember while it is dark.",
+            ThemeId::blurb,
+        )
+    }
+}
+
+impl From<ThemeId> for ThemeChoice {
+    fn from(id: ThemeId) -> Self {
+        match id {
+            ThemeId::Daylight => ThemeChoice::Daylight,
+            ThemeId::Ember => ThemeChoice::Ember,
+        }
+    }
+}
+
 impl ThemeId {
     pub const ALL: [ThemeId; 2] = [ThemeId::Daylight, ThemeId::Ember];
 
@@ -77,6 +127,7 @@ pub const DAYLIGHT: Palette = Palette {
     text_faint: hex(0x566c84),
     accent: hex(NAVY),
     accent_text: hex(0xffffff),
+    focus_edge: hex(0xffffff),
     accent_fill: hex(NAVY),
     accent_fill_text: hex(0xffffff),
     success: hex(0x1a7349),
@@ -100,11 +151,11 @@ pub const DAYLIGHT: Palette = Palette {
     folder_ring: [hex(0xe9f1f5), hex(0xdce8ee), hex(0xcfdfe8)],
     size: [
         hex(0xc4e2ec),
-        hex(0x8fcad2),
-        hex(0xf6e48e),
-        hex(0xf8b950),
-        hex(0xec7d38),
-        hex(0xc93f24),
+        hex(0xefc93c),
+        hex(0xf4a52d),
+        hex(0xec7c31),
+        hex(0xc74a23),
+        hex(0x9f2c1a),
     ],
     age: [
         hex(0xec7d38),
@@ -141,6 +192,7 @@ pub const EMBER: Palette = Palette {
     text_faint: hex(0xa594ad),
     accent: hex(0xfbd65a),
     accent_text: hex(EMBER_INK),
+    focus_edge: hex(0x100b17),
     accent_fill: hex(0xfbd65a),
     accent_fill_text: hex(EMBER_INK),
     success: hex(0x5fcb96),
@@ -303,6 +355,35 @@ mod tests {
             }
             for other in [p.accent_fill, p.danger, p.caution] {
                 assert_ne!(p.success, other, "{}", id.name());
+            }
+        }
+    }
+
+    /// The focus ring is two lines, and one of them stands out from anything it can sit on:
+    /// panels, the ground, the bar, buttons and every map tile.
+    #[test]
+    fn the_focus_ring_shows_on_everything() {
+        for id in ThemeId::ALL {
+            let p = id.palette();
+            let grounds = [p.bg, p.ground, p.sunk, p.shell, p.selection];
+            let fills = [p.accent_fill, p.danger, p.success];
+            for behind in grounds.into_iter().chain(fills).chain(p.size).chain(p.age) {
+                let best = contrast(p.accent, behind).max(contrast(p.focus_edge, behind));
+                assert!(best >= 3.0, "{}: on {behind:?}", id.name());
+            }
+            assert!(contrast(p.accent, p.focus_edge) >= 3.0, "{}", id.name());
+        }
+    }
+
+    /// Bigger is always further from the panel in lightness too, so the size colors keep
+    /// their order in gray and for people who don't tell the hues apart.
+    #[test]
+    fn the_size_ramp_reads_in_order_without_its_hues() {
+        for id in ThemeId::ALL {
+            let p = id.palette();
+            let steps = p.size.map(|c| contrast(c, p.map_bg()));
+            for pair in steps.windows(2) {
+                assert!(pair[1] >= pair[0] * 1.15, "{}: {steps:?}", id.name());
             }
         }
     }

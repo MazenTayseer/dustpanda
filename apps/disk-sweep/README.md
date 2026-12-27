@@ -1,7 +1,9 @@
 # Tidybara Disk
 
 A fast disk usage analyzer: scan a folder or a whole disk and see what takes up
-space, as a folder tree next to a map or a sunburst colored by size. Gather what
+space, as a folder tree next to a map or a sunburst colored by size. On the first
+page you pick a place, then press Scan, or ask the AI helper about it: the scan
+runs first and the answer comes with the results. Gather what
 you no longer need in the Cleanup bar and move it to the Trash in one go.
 Inspired by QDirStat, WinDirStat, DaisyDisk and SquirrelDisk; all code here is
 written from scratch.
@@ -74,10 +76,10 @@ nothing is removed: Tidybara Disk asks first whether to delete it permanently in
 
 ## Themes and colors
 
-Tidybara Disk starts in Daylight (light). Settings (the gear at the top right, or
-⌘,) switches to Ember (dark). The map and the sunburst color files by size, in
-six steps named in the legend above the map: warmer means bigger in Daylight,
-hotter in Ember. The look, fonts (Hanken Grotesk for Daylight and Onest for
+Tidybara Disk starts in Ember (dark). Settings (the gear at the top right, or
+⌘,) switches to Daylight (light), or follows your Mac with Match System. The map
+and the sunburst color files by size, in six steps named in the legend above the
+map: warmer means bigger in Daylight, hotter in Ember. The look, fonts (Hanken Grotesk for Daylight and Onest for
 Ember, both under the SIL Open Font License) and controls come from the shared
 Tidybara UI kit in `crates/ui`.
 
@@ -88,15 +90,18 @@ Tidybara UI kit in `crates/ui`.
 | ⌘⌫ | Review the selected item for removal |
 | ⌥⌘⌫ | Delete the selected item permanently (asks first) |
 | ⌘, | Open Settings |
+| ⌘O | Choose a folder to scan |
+| ⌘R | Scan again |
+| ⌘[ and ⌘] | Back and Forward |
+| Space | Put the selected item in Cleanup, or take it out |
 | Esc | Show the folder above in the map |
 | ↑ ↓ ← → Return | Move through the folder list, open and close folders, show a folder in the map |
 
 ## Full Disk Access (macOS)
 
 macOS hides some folders (Mail, Messages, Safari, other apps' data) unless an
-app has Full Disk Access. Step-by-step help is one click away: the link under
-"Choose a Folder…" on the first screen, "How to Allow Access" in Settings, or the
-banner Tidybara Disk shows when a scan hits these folders. With `cargo run` the app runs from Terminal, so the
+app has Full Disk Access. For step-by-step help, press "How to Allow Access" in
+Settings, or use the banner Tidybara Disk shows when a scan hits these folders. With `cargo run` the app runs from Terminal, so the
 permission must be given to **Terminal** (or iTerm / VS Code, whichever you
 use); the installed app needs its own permission for **Tidybara Disk**.
 
@@ -113,7 +118,7 @@ src/
   main.rs              starts the app
   ui/                  the egui interface
     app.rs             app state, screen layout, and what each action does
-    screens/           welcome, scanning, results (summary header, selection bar)
+    screens/           welcome (also while scanning), results (summary header, selection bar)
     views/             what is shown (zoom, history, selection, size colors); folder list; maps/ (map, sunburst)
     panels/            toolbar (with its Scan menu), banners
     cleanup/           the right-click menu
@@ -160,7 +165,6 @@ Totals matched `du -sk` exactly in every case.
   the sorted order would make paging through 100,000+ items faster.
 - **APFS clones and compression:** cloned files share disk space, but (like
   `du`) each copy is counted in full.
-- **Live results while scanning**: show the biggest folders before the scan ends.
 - **Filters and search**: find files by name, type or age; exclude folders.
 - **Animation** when zooming into a folder.
 - **Code signing and notarization**, so the app can be shared without warnings.

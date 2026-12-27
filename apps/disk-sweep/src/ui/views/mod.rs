@@ -37,7 +37,6 @@ pub struct View {
     outline_changes: u64,
     /// Set when the selection changed outside the list, so the list scrolls to it.
     scroll_to_selection: bool,
-    list_has_focus: bool,
 }
 
 impl Default for View {
@@ -54,7 +53,6 @@ impl Default for View {
             rows_key: None,
             outline_changes: 0,
             scroll_to_selection: false,
-            list_has_focus: false,
         }
     }
 }

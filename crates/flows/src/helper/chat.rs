@@ -108,7 +108,7 @@ impl Chat {
                 }
                 Err(err) => {
                     self.entries
-                        .push(Entry::Notice(format!("Claude Code didn't start: {err}")));
+                        .push(Entry::Notice(format!("Claude Code didn’t start: {err}")));
                     return;
                 }
             }
@@ -208,7 +208,7 @@ impl Chat {
                 Message::Model(id) => self.answering = Some((self.told, id)),
                 Message::ModelRefused(why) => {
                     self.entries.push(Entry::Notice(format!(
-                        "Claude Code can't use {}: {why}",
+                        "Claude Code can’t use {}: {why}",
                         self.told.name()
                     )));
                     self.refused = Some((self.told, self.told_before));
@@ -216,7 +216,7 @@ impl Chat {
                 }
                 Message::EffortRefused(why) => {
                     self.entries.push(Entry::Notice(format!(
-                        "Claude Code can't use {} effort: {why}",
+                        "Claude Code can’t use {} effort: {why}",
                         self.told_effort.name().to_lowercase()
                     )));
                     self.refused_effort = Some((self.told_effort, self.told_effort_before));

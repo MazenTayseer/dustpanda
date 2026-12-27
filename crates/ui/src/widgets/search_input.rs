@@ -34,34 +34,14 @@ pub fn search_input(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> R
         pos2(rect.right() - 4.0 - CLEAR / 2.0, rect.center().y),
         Vec2::splat(CLEAR),
     );
-    // Exactly one line of text tall and centered, so the space above and below is even
-    // whatever the font.
-    let font = theme::text::body();
-    let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
-    let edit = Rect::from_min_max(
-        pos2(
-            rect.left() + INSET + ICON + 8.0,
-            rect.center().y - line / 2.0,
-        ),
-        pos2(clear.left() - 4.0, rect.center().y + line / 2.0),
+    let mut response = line_edit(
+        ui,
+        egui::Rangef::new(rect.left() + INSET + ICON + 8.0, clear.left() - 4.0),
+        rect.center().y,
+        text,
+        hint,
+        theme::text::body(),
     );
-    // A text field is at least `interact_size` tall, which would hang out of this one.
-    let control = std::mem::replace(&mut ui.spacing_mut().interact_size.y, line);
-    let mut response = ui.put(
-        edit,
-        egui::TextEdit::singleline(text)
-            .hint_text(egui::RichText::new(hint).color(p.text_muted))
-            .font(font)
-            .text_color(p.text)
-            .frame(egui::Frame::NONE)
-            .margin(egui::Margin::ZERO)
-            .desired_width(edit.width()),
-    );
-    ui.spacing_mut().interact_size.y = control;
-    response.widget_info(|| WidgetInfo {
-        label: Some(hint.to_owned()),
-        ..WidgetInfo::text_edit(true, "", &*text, hint)
-    });
     if field.clicked() {
         response.request_focus();
     }
@@ -81,5 +61,44 @@ pub fn search_input(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> R
             StrokeKind::Inside,
         );
     }
+    response
+}
+
+/// The text of a field: one line from `x.min` to `x.max`, centered on `y`. `hint` shows
+/// while it is empty and is its accessible name.
+pub(super) fn line_edit(
+    ui: &mut Ui,
+    x: egui::Rangef,
+    y: f32,
+    text: &mut String,
+    hint: &str,
+    font: egui::FontId,
+) -> Response {
+    let p = theme::palette_in(ui);
+    // Exactly one line of text tall and centered, so the space above and below is even
+    // whatever the font.
+    let line = ui.fonts_mut(|fonts| fonts.row_height(&font));
+    let edit = Rect::from_x_y_ranges(x, y - line / 2.0..=y + line / 2.0);
+    // A text field is at least `interact_size` tall, which would hang out of this one.
+    let control = std::mem::replace(&mut ui.spacing_mut().interact_size.y, line);
+    let response = ui.put(
+        edit,
+        egui::TextEdit::singleline(text)
+            .hint_text(
+                egui::RichText::new(hint)
+                    .font(font.clone())
+                    .color(p.text_muted),
+            )
+            .font(font)
+            .text_color(p.text)
+            .frame(egui::Frame::NONE)
+            .margin(egui::Margin::ZERO)
+            .desired_width(edit.width()),
+    );
+    ui.spacing_mut().interact_size.y = control;
+    response.widget_info(|| WidgetInfo {
+        label: Some(hint.to_owned()),
+        ..WidgetInfo::text_edit(true, "", &*text, hint)
+    });
     response
 }

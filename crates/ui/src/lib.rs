@@ -6,11 +6,18 @@
 //! - `theme`          colors (Light and Dark), fonts and sizes; `theme::install` once at startup
 //! - `widgets`        buttons (Back/Forward and Settings too), segmented controls, bin plates,
 //!   the capacity gauge, meters, empty states, links and the line icons
+//! - `a11y`           what a screen reader hears for charts and messages
+//! - `shortcuts`      the keys every app shares, and the macOS menus that list them
+//! - `motion`         whether to move things (macOS's Reduce Motion)
 //! - `format`         sizes, counts, percents and times as people read them
 //! - `window_buttons` macOS: centers the window buttons in the app's top bar
 
+pub mod a11y;
+mod focus;
 pub mod format;
 pub mod frame;
+pub mod motion;
+pub mod shortcuts;
 pub mod theme;
 pub mod widgets;
 pub mod window_buttons;

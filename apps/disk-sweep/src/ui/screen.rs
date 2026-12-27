@@ -2,8 +2,9 @@
 
 use crate::ui::dialogs;
 use crate::ui::panels::{banners, toolbar};
-use crate::ui::screens::{results, welcome};
-use crate::ui::theme::ThemeId;
+use crate::ui::screens::results;
+use crate::ui::screens::welcome::{self, Page, Start};
+use crate::ui::theme::ThemeChoice;
 use crate::ui::views::colors::Coloring;
 use crate::ui::views::folder_list;
 use crate::ui::views::maps::{self, MapCache};
@@ -22,6 +23,7 @@ use sweep::system::removal::{self, Removal};
 use sweep::system::volumes::{self, Volume};
 
 use kit::frame::{self, Surface};
+use kit::shortcuts::{Shortcut, pressed};
 
 pub use kit::frame::REVEAL_LABEL;
 
@@ -54,6 +56,14 @@ impl Places {
         self.loaded = true;
     }
 
+    /// What a scanned place is called: a disk by its own name, a folder by the folder's.
+    pub fn name_of(&self, path: &Path) -> String {
+        self.volumes
+            .iter()
+            .find(|v| Path::new(&v.mount_point) == path)
+            .map_or_else(|| file_name(path), |v| v.name.clone())
+    }
+
     /// The disk that holds `path`: the one with the longest mount point that contains it.
     pub fn volume_of(&self, path: &Path) -> Option<&Volume> {
         self.volumes
@@ -67,6 +77,8 @@ impl Places {
 #[derive(Clone, Copy)]
 pub struct Scan<'a> {
     pub tree: &'a Tree,
+    /// The scanned folder's name, or the disk's (see `Places::name_of`).
+    pub root_name: &'a str,
     /// Goes up whenever the data changes, so kept layouts know to refresh.
     pub version: u64,
     /// Items in the cleanup collector, marked in the list and the maps.
@@ -79,14 +91,32 @@ pub struct Scan<'a> {
     pub coloring: &'a Coloring<'a>,
 }
 
+impl Scan<'_> {
+    /// An item's name, the scanned folder's included.
+    pub fn name(&self, id: NodeId) -> String {
+        match id {
+            Tree::ROOT => self.root_name.to_string(),
+            id => self.tree.name(id),
+        }
+    }
+}
+
 /// Something the user asked for, collected while drawing and carried out afterwards.
 #[derive(Clone)]
 pub enum Action {
     Scan(PathBuf),
+    /// Turn the AI helper on, scan this place, then ask the question.
+    ScanAndAsk(PathBuf, String),
     ChooseFolder,
+    /// Choose this place on the welcome screen.
+    PickPlace(PathBuf),
+    /// Turn the AI helper on, and ask the question once the running scan is done.
+    AskAfterScan(String),
+    /// Don't ask the question that waits for the scan.
+    RemoveQuestion,
     CancelScan,
     ClearRecent,
-    SetTheme(ThemeId),
+    SetTheme(ThemeChoice),
     ShowSettings,
     SetMap(MapView),
     Select(NodeId),
@@ -129,6 +159,8 @@ impl From<flows::Event> for Action {
             Event::Select(id) => Action::Select(id),
             Event::RemoveFromCleanup(id) => Action::RemoveFromCleanup(id),
             Event::Remove(ids, how) => Action::Remove(ids, how),
+            // No file is ever held back, so nothing asks to be freed.
+            Event::Free(id) => Action::Select(id),
             Event::CancelRemoval => Action::CancelRemoval,
             Event::SetTheme(id) => Action::SetTheme(id),
             Event::ShowFullDiskAccess => Action::ShowFullDiskAccess,
@@ -160,8 +192,6 @@ pub struct Screen {
     pub(super) maps: MapCache,
     pub(super) collector: Collector,
     pub(super) review: Option<Review>,
-    /// The folders on the welcome screen's left, opened as the person browses.
-    pub(super) browser: welcome::Browser,
     /// Whether the selected item may be removed, worked out once per selection.
     protection: Option<(NodeId, u64, protection::Protection)>,
     pub(super) dialog: Option<Dialog>,
@@ -176,6 +206,10 @@ pub struct Screen {
     pub(super) suggested: HashSet<NodeId>,
     /// To notice when the window comes back into focus (e.g. after plugging in a disk).
     pub(super) was_focused: bool,
+    /// The welcome screen's place and question.
+    pub(super) start: Start,
+    /// The question the AI helper gets once the running scan is done and shown.
+    pub(super) waiting_question: Option<String>,
     /// What the person did while this frame was drawn. The window must call
     /// `apply_queued` after drawing, every frame.
     queued: Vec<Action>,
@@ -257,12 +291,19 @@ impl Screen {
                 self.dialog = None;
                 self.start_scan(path);
             }
+            Action::ScanAndAsk(path, question) => match self.session.start_scan(path) {
+                Ok(()) => self.ask_after_scan(ctx, question),
+                Err(message) => self.show_note(message),
+            },
+            Action::PickPlace(path) => self.start.picked = Some(path),
+            Action::AskAfterScan(question) => self.ask_after_scan(ctx, question),
+            Action::RemoveQuestion => self.waiting_question = None,
             Action::ChooseFolder => {
                 if let Some(path) = rfd::FileDialog::new()
                     .set_title("Choose a folder to scan")
                     .pick_folder()
                 {
-                    self.start_scan(path);
+                    self.open_folder(path);
                 }
             }
             Action::CancelScan => self.session.cancel(),
@@ -297,7 +338,7 @@ impl Screen {
                 if let Some(tree) = tree
                     && let Err(err) = platform::reveal_in_file_manager(&tree.path(id))
                 {
-                    self.error = Some(format!("Could not show {}: {err}", tree.path(id).display()));
+                    self.error = Some(flows::cannot_show(&tree.path(id), &err));
                 }
             }
             Action::CopyPath(id) => {
@@ -315,7 +356,7 @@ impl Screen {
                 } else if let Protection::Blocked(why) =
                     removal::protection_of(tree, id, &protection::Context::here())
                 {
-                    self.show_note(format!("{} can't go to Cleanup. {why}", tree.name(id)));
+                    self.show_note(format!("{} can’t go to Cleanup. {why}", tree.name(id)));
                 } else if let Some(message) = self.collector.add(tree, id) {
                     self.show_note(message);
                 }
@@ -331,7 +372,7 @@ impl Screen {
                     self.suggested.remove(&id);
                     if let Protection::Blocked(why) = removal::protection_of(tree, id, &context) {
                         refused
-                            .get_or_insert(format!("{} can't go to Cleanup. {why}", tree.name(id)));
+                            .get_or_insert(format!("{} can’t go to Cleanup. {why}", tree.name(id)));
                     } else if !self.collector.items().contains(&id)
                         && let Some(message) = self.collector.add(tree, id)
                     {
@@ -386,12 +427,10 @@ impl Screen {
     }
 
     fn ask_to_remove(&mut self, ids: &[NodeId], delete: bool) {
-        // Items can be taken out of the collector from the review only when they came from it.
-        let from_collector = ids == self.collector.items();
         self.review = self
             .session
             .tree()
-            .map(|tree| Review::new(tree, ids, from_collector, delete));
+            .map(|tree| Review::new(tree, ids, delete));
     }
 
     /// Starts removing `ids` on another thread; `finish_removal` takes what was done.
@@ -435,6 +474,28 @@ impl Screen {
         if let Err(message) = self.session.start_scan(path) {
             self.show_note(message);
         }
+    }
+
+    /// The question waits for the scan that runs, which the button said turns the helper on.
+    fn ask_after_scan(&mut self, ctx: &egui::Context, question: String) {
+        flows::helper::switch(ctx, true);
+        self.waiting_question = Some(question);
+        self.start.question.clear();
+    }
+
+    /// A folder that was chosen or dropped: picked on the welcome screen, whose button
+    /// scans it (with the question, if there is one), and scanned at once anywhere else.
+    pub fn open_folder(&mut self, path: PathBuf) {
+        if self.on_welcome() && path.is_dir() {
+            self.start.picked = Some(path);
+        } else {
+            self.start_scan(path);
+        }
+    }
+
+    /// Whether the welcome screen shows: nothing is scanned and no scan runs.
+    fn on_welcome(&self) -> bool {
+        self.session.tree().is_none() && !self.session.is_scanning()
     }
 
     fn is_hidden_space(&self, id: NodeId) -> bool {
@@ -496,18 +557,39 @@ impl flows::Screen for Screen {
 
     /// The keyboard and dropped files: only the screen shown takes them.
     fn handle_input(&mut self, ctx: &egui::Context) {
-        // Dropping a folder onto the window scans it.
+        // Dropping a folder onto the window picks or scans it.
         let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
         if let Some(path) = dropped {
-            self.start_scan(path);
+            self.open_folder(path);
         }
 
-        // ⌘, opens the settings, as in every Mac app.
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma)) {
+        if pressed(ctx, Shortcut::Settings) {
             self.dialog = Some(Dialog::Settings);
         }
+        if !self.session.is_scanning() {
+            if pressed(ctx, Shortcut::Open) {
+                self.queued.push(Action::ChooseFolder);
+            }
+            let zoom = self.view.zoom;
+            let here = self.session.tree().map(|tree| tree.node(zoom));
+            if here.is_some_and(|folder| !folder.flags.other_volume)
+                && pressed(ctx, Shortcut::Rescan)
+            {
+                self.queued.push(Action::Rescan(zoom));
+            }
+        }
+        if pressed(ctx, Shortcut::Back) {
+            self.queued.push(Action::Back);
+        }
+        if pressed(ctx, Shortcut::Forward) {
+            self.queued.push(Action::Forward);
+        }
 
-        // ⌘⌫ (Ctrl+Backspace elsewhere) reviews the selection; ⌥⌘⌫ asks to delete it permanently.
+        // ⌘⌫ (Ctrl+Backspace elsewhere) reviews the selection; ⌥⌘⌫ asks to delete it
+        // permanently. In a text field they erase text, and a dialog comes first.
+        if ctx.text_edit_focused() || self.review.is_some() || self.dialog.is_some() {
+            return;
+        }
         let delete_key = ctx.input_mut(|i| {
             i.consume_key(
                 egui::Modifiers::COMMAND | egui::Modifiers::ALT,
@@ -525,22 +607,17 @@ impl flows::Screen for Screen {
             self.review = self
                 .session
                 .tree()
-                .map(|tree| Review::new(tree, &[id], false, delete_key));
+                .map(|tree| Review::new(tree, &[id], delete_key));
         }
     }
 
     /// The bar's contents, right of the window buttons: back and forward, where you
-    /// are, and the scan menu (just the path and Settings while a new scan runs).
-    /// The top bar's contents; `surface` is the body's (a card has no back and forward).
-    fn toolbar(&mut self, ui: &mut Ui, surface: Surface, helper: &mut dyn FnMut(&mut Ui)) {
-        let nav = surface == Surface::Panels;
-        let new_scan = self.session.status().filter(|s| s.is_new_scan);
+    /// are, and the scan menu (just Settings before there are results).
+    fn toolbar(&mut self, ui: &mut Ui, helper: &mut dyn FnMut(&mut Ui)) {
         let mut actions = Vec::new();
-        match (self.session.tree(), &new_scan) {
-            (Some(_), None) => {
-                if nav {
-                    toolbar::nav(ui, &self.view, &mut actions);
-                }
+        match self.has_results() {
+            true => {
+                toolbar::nav(ui, &self.view, &mut actions);
                 toolbar::show(
                     ui,
                     &self.session,
@@ -551,10 +628,7 @@ impl flows::Screen for Screen {
                     &mut actions,
                 );
             }
-            _ => {
-                if let Some(status) = &new_scan {
-                    toolbar::path(ui, &self.places, &status.path, nav);
-                }
+            false => {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(space::INSET - space::ICON_BUTTON_SLACK);
                     toolbar::settings_button(ui, &mut actions);
@@ -568,6 +642,10 @@ impl flows::Screen for Screen {
     fn has_results(&self) -> bool {
         let new_scan = self.session.status().is_some_and(|s| s.is_new_scan);
         self.session.tree().is_some() && !new_scan
+    }
+
+    fn takes_questions(&self) -> bool {
+        !self.has_results()
     }
 
     fn busy(&self) -> bool {
@@ -596,13 +674,13 @@ impl flows::Screen for Screen {
         self.queued.extend(events.into_iter().map(Action::from));
     }
 
-    /// The screen's content: the folder panel on the left and the map, the welcome
-    /// screen, or the scan's progress. `surface` says whether its parts are rounded
-    /// panels (the standalone window) or panes in one card (the hub).
+    /// The screen's content: the folder panel on the left and the map, or on their own
+    /// the welcome screen, which also shows a new scan's progress. `surface` says whether its parts are
+    /// rounded panels (the standalone window) or panes in one card (the hub).
     fn body(&mut self, ui: &mut Ui, surface: Surface) {
         let p = theme::palette(ui.ctx());
         let new_scan = self.session.status().filter(|s| s.is_new_scan);
-        let scanning = self.session.is_scanning();
+        let is_scanning = self.session.is_scanning();
         let protection = self.protection_of_selected();
         let mut actions = Vec::new();
         if surface == Surface::Card {
@@ -612,74 +690,87 @@ impl flows::Screen for Screen {
             (Some(tree), Some(summary)) if new_scan.is_none() => Some((tree, summary)),
             _ => None,
         };
-        // The folder panel on the left: the scan's folders, or places to scan.
-        frame::side_panel(ui, surface, "disk-folders", 280.0, 480.0, |ui| {
-            if let Some((tree, _)) = results {
-                let collected = self.collector.ids();
-                let coloring = self.view.coloring(tree, p);
-                let scan = Scan {
-                    tree,
-                    version: self.session.version(),
-                    collected: &collected,
-                    suggested: &self.suggested,
-                    scanning,
-                    coloring: &coloring,
+        // Nothing found yet, so nothing to list on the left.
+        let Some((tree, summary)) = results else {
+            frame::whole_panel(ui, surface, |ui| {
+                // The scan was cancelled or failed, so its question is still open.
+                if new_scan.is_none()
+                    && let Some(question) = self.waiting_question.take()
+                {
+                    self.start.question = question;
+                }
+                let page = Page {
+                    places: &self.places,
+                    recent: &self.recent,
+                    now: now_secs(),
+                    offer: flows::helper::offer(ui.ctx()),
+                    surface,
+                    scan: new_scan.as_ref(),
+                    waiting: self.waiting_question.as_deref(),
                 };
-                frame::details_strip(ui, "disk-selection", |ui| {
-                    results::selection_bar(ui, scan, &self.view, protection.as_ref(), &mut actions)
-                });
-                folder_list::list(ui, scan, &mut self.view, &mut actions);
-            } else {
-                welcome::folders(ui, &mut self.browser, &self.places, &mut actions);
-            }
+                welcome::show(ui, &page, &mut self.start, &mut actions);
+            });
+            self.queued.extend(actions);
+            return;
+        };
+        // Asked only once its results are on screen: in the hub the helper is about the
+        // section shown, which may have changed while the scan ran.
+        if let Some(question) = self.waiting_question.take() {
+            flows::helper::ask(ui.ctx(), crate::ui::AI_HELPER.0, question);
+        }
+        let root_name = self.places.name_of(&tree.root_path);
+        // The folder panel on the left: the scan's folders.
+        frame::side_panel(ui, surface, "disk-folders", 280.0, 480.0, |ui| {
+            let collected = self.collector.ids();
+            let coloring = self.view.coloring(tree, p);
+            let scan = Scan {
+                tree,
+                root_name: &root_name,
+                version: self.session.version(),
+                collected: &collected,
+                suggested: &self.suggested,
+                scanning: is_scanning,
+                coloring: &coloring,
+            };
+            frame::details_strip(ui, "disk-selection", |ui| {
+                results::selection_bar(ui, scan, &self.view, protection.as_ref(), &mut actions)
+            });
+            folder_list::list(ui, scan, &mut self.view, &mut actions);
         });
         frame::main_panel(ui, surface, |ui| {
-            if let Some(status) = &new_scan {
-                frame::pane(ui, surface, Margin::same(0), |ui| {
-                    if flows::scanning(ui, status) {
-                        actions.push(Action::CancelScan);
-                    }
+            let version = self.session.version();
+            let collected = self.collector.ids();
+            let coloring = self.view.coloring(tree, p);
+            let scan = Scan {
+                tree,
+                root_name: &root_name,
+                version,
+                collected: &collected,
+                suggested: &self.suggested,
+                scanning: is_scanning,
+                coloring: &coloring,
+            };
+            frame::main_header(ui, |ui| {
+                results::header(
+                    ui,
+                    scan,
+                    summary,
+                    &self.view,
+                    self.session.last_duration(),
+                    self.places.volume_of(&summary.root_path),
+                    &mut actions,
+                );
+            });
+            let mut map = |ui: &mut Ui, actions: &mut Vec<Action>| match self.view.map {
+                MapView::Treemap => maps::treemap(ui, scan, &self.view, &mut self.maps, actions),
+                MapView::Sunburst => maps::sunburst(ui, scan, &self.view, &mut self.maps, actions),
+            };
+            if p.map_on_panel {
+                frame::pane(ui, surface, Margin::same(space::CHART_INSET as i8), |ui| {
+                    map(ui, &mut actions)
                 });
-            } else if let Some((tree, summary)) = results {
-                let version = self.session.version();
-                let collected = self.collector.ids();
-                let coloring = self.view.coloring(tree, p);
-                let scan = Scan {
-                    tree,
-                    version,
-                    collected: &collected,
-                    suggested: &self.suggested,
-                    scanning,
-                    coloring: &coloring,
-                };
-                frame::main_header(ui, |ui| {
-                    results::header(
-                        ui,
-                        scan,
-                        summary,
-                        &self.view,
-                        self.session.last_duration(),
-                        self.places.volume_of(&summary.root_path),
-                        &mut actions,
-                    );
-                });
-                let mut map = |ui: &mut Ui, actions: &mut Vec<Action>| match self.view.map {
-                    MapView::Treemap => {
-                        maps::treemap(ui, scan, &self.view, &mut self.maps, actions)
-                    }
-                    MapView::Sunburst => {
-                        maps::sunburst(ui, scan, &self.view, &mut self.maps, actions)
-                    }
-                };
-                if p.map_on_panel {
-                    frame::pane(ui, surface, Margin::same(space::CHART_INSET as i8), |ui| {
-                        map(ui, &mut actions)
-                    });
-                } else {
-                    map(ui, &mut actions);
-                }
             } else {
-                welcome::show(ui, &self.places, &self.recent, now_secs(), &mut actions);
+                map(ui, &mut actions);
             }
         });
         self.queued.extend(actions);
@@ -707,9 +798,8 @@ impl flows::Screen for Screen {
             match dialog {
                 Dialog::Settings => flows::dialogs::settings(
                     ctx,
-                    "Tidybara Disk",
                     "Colors and type for the whole app, including the map and the sunburst.",
-                    theme::active(ctx),
+                    theme::choice(ctx),
                     self.places.full_disk_access,
                     &mut events,
                 ),
@@ -734,9 +824,7 @@ impl flows::Screen for Screen {
                         );
                     }
                 }
-                Dialog::FullDiskAccess => {
-                    flows::dialogs::full_disk_access(ctx, "Tidybara Disk", &mut events)
-                }
+                Dialog::FullDiskAccess => flows::dialogs::full_disk_access(ctx, &mut events),
             }
             actions.extend(events.into_iter().map(Action::from));
         }

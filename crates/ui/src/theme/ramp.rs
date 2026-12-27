@@ -33,12 +33,12 @@ impl Ramp {
 }
 
 /// The size steps for a scan of `total` bytes: 2, 5, 10, 20 and 30 of a round unit, where
-/// the unit is a power of ten no bigger than a hundredth of the scan (and at most 1 GB, so
-/// a whole disk reads "Under 2 GB" to "Over 30 GB").
+/// the unit is a power of ten no bigger than a hundredth of the scan: a 306 GB disk reads
+/// "Under 2 GB" to "Over 30 GB", a 4 TB one "Under 20 GB" to "Over 300 GB".
 pub fn size_steps(total: u64) -> Ramp {
-    let mut unit: u64 = 1_000_000_000;
-    while unit > 1_000 && unit * 100 > total {
-        unit /= 10;
+    let mut unit: u64 = 1_000;
+    while unit * 1_000 <= total {
+        unit *= 10;
     }
     let bounds = [2, 5, 10, 20, 30].map(|n| n * unit);
     let nbsp = '\u{a0}';
@@ -64,8 +64,8 @@ pub fn size_steps(total: u64) -> Ramp {
 /// A round number of bytes as a whole number and its unit: 20000 -> (20, "KB").
 fn round(bytes: u64) -> (u64, &'static str) {
     let mut unit = 1;
-    for name in ["B", "KB", "MB", "GB"] {
-        if bytes < unit * 1000 || name == "GB" {
+    for name in ["B", "KB", "MB", "GB", "TB"] {
+        if bytes < unit * 1000 || name == "TB" {
             return (bytes / unit, name);
         }
         unit *= 1000;
@@ -107,6 +107,18 @@ mod tests {
         assert_eq!(ramp.step(1_000_000_000), 0);
         assert_eq!(ramp.step(2_000_000_000), 1);
         assert_eq!(ramp.step(31_200_000_000), 5);
+    }
+
+    #[test]
+    fn a_large_disk_uses_the_whole_ramp_too() {
+        let ramp = size_steps(4_000_000_000_000);
+        assert_eq!(ramp.labels()[0], "Under\u{a0}20\u{a0}GB");
+        assert_eq!(ramp.labels()[5], "Over\u{a0}300\u{a0}GB");
+        // A 60 GB folder is one of many here, not one of the largest.
+        assert_eq!(ramp.step(60_000_000_000), 2);
+        let ramp = size_steps(40_000_000_000_000);
+        assert_eq!(ramp.labels()[3], "1 to 2");
+        assert_eq!(ramp.labels()[2], "500\u{a0}GB to 1\u{a0}TB");
     }
 
     #[test]

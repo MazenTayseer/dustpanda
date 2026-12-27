@@ -8,10 +8,12 @@
 //! - `shelves`  the map of every app: a shelf per age, each app a block sized by its space
 //! - `opened`   one app taken apart: its ring, the list of what goes with it, and the
 //!   "still open" banner
+//! - `icons`    the apps' own icons, read beside the window
 //! - `header`   the figure over the map and the age legend; the waiting and empty states
 
 mod app;
 mod header;
+mod icons;
 mod list;
 mod opened;
 mod screen;
@@ -55,6 +57,7 @@ pub fn run() -> eframe::Result {
         options,
         Box::new(|cc| {
             theme::install(&cc.egui_ctx);
+            kit::frame::set_app_name(&cc.egui_ctx, "Tidybara Apps");
             Ok(Box::new(App::new(cc, chosen)))
         }),
     )
@@ -73,9 +76,23 @@ const TILE_COLORS: [Color32; 8] = [
     Color32::from_rgb(0x3f, 0x6f, 0x86),
 ];
 
-/// An app's tile: a rounded square in its color with its first letter. A removed app's
-/// tile is only an outline, since the app itself is gone.
-pub fn paint_tile(painter: &egui::Painter, rect: Rect, name: &str, removed: bool) {
+/// An app's tile: its own icon, or until that is read (or when it has none) a rounded
+/// square in its color with its first letter. A removed app's tile is only an outline,
+/// since the app itself is gone.
+pub fn paint_tile(
+    painter: &egui::Painter,
+    rect: Rect,
+    name: &str,
+    removed: bool,
+    icon: Option<&egui::TextureHandle>,
+) {
+    if let Some(icon) = icon {
+        // Mac icons keep a clear edge of about a tenth, which the letter tiles don't have.
+        let rect = rect.expand(rect.width() * 0.1);
+        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+        painter.image(icon.id(), rect, whole, Color32::WHITE);
+        return;
+    }
     let hash = name
         .bytes()
         .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b)));

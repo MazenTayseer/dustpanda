@@ -25,14 +25,19 @@ pub trait Screen {
     fn poll(&mut self, ctx: &Context);
     /// The keyboard and dropped files.
     fn handle_input(&mut self, ctx: &Context);
-    /// The top bar's contents, right of the window buttons. On a card (the hub) there is
-    /// no back and forward: the window's own things sit at the bar's left. `helper` draws
-    /// the AI helper's button: call it just left of Settings, so Settings stays last.
-    fn toolbar(&mut self, ui: &mut Ui, surface: Surface, helper: &mut dyn FnMut(&mut Ui));
+    /// The top bar's contents, right of the window buttons, from back and forward to
+    /// Settings. `helper` draws the AI helper's button: call it just left of Settings, so
+    /// Settings stays last.
+    fn toolbar(&mut self, ui: &mut Ui, helper: &mut dyn FnMut(&mut Ui));
     /// Whether there is anything to pick from, so a cleanup bar is worth showing.
     fn has_results(&self) -> bool;
     /// Whether a scan or a removal is under way, when the picks can't be removed yet.
     fn busy(&self) -> bool;
+    /// Whether it takes a question for the AI helper now, before there are results
+    /// (Tidybara Disk's welcome screen): Claude Code is only looked for then.
+    fn takes_questions(&self) -> bool {
+        false
+    }
     /// The screen's own cleanup bar (the standalone window's).
     fn cleanup_bar(&mut self, ui: &mut Ui);
     /// The content, as rounded panels or as panes in one card (with the screen's notices,
@@ -63,6 +68,7 @@ pub fn standalone<S: Screen>(
     let ctx = ui.ctx().clone();
     screen.poll(&ctx);
     screen.handle_input(&ctx);
+    helper.poll_offer(&ctx, screen.takes_questions());
     let results = screen.has_results();
     // Under everything: it shows around a banner, which is narrower than the window.
     ui.painter()
@@ -70,9 +76,9 @@ pub fn standalone<S: Screen>(
     frame::top_bar(ui, buttons, |ui, inset| {
         ui.add_space(inset);
         if results {
-            screen.toolbar(ui, Surface::Panels, &mut |ui| helper.button(ui));
+            screen.toolbar(ui, &mut |ui| helper.button(ui));
         } else {
-            screen.toolbar(ui, Surface::Panels, &mut |_| {});
+            screen.toolbar(ui, &mut |_| {});
         }
     });
     under_top_bar(screen, ui);

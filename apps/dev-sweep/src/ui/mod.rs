@@ -3,7 +3,7 @@
 //! - `screen`       Tidybara Dev's screen: its state, its layout and what each action does
 //!   (shared with the Tidybara hub)
 //! - `app`          the standalone window around the screen: top bar, cleanup bar, saving
-//! - `welcome`      the first screen: the folder panel, places to look in, recent scans
+//! - `welcome`      the first screen: places to look in, any other folder, recent scans
 //! - `results`      the header over the map, the details strip, "nothing to clear"
 //! - `list`         the folder panel of a scan: projects and their build folders
 //! - `map`          the map: projects, or the build folders of the open one
@@ -54,6 +54,7 @@ pub fn run() -> eframe::Result {
         options,
         Box::new(|cc| {
             theme::install(&cc.egui_ctx);
+            kit::frame::set_app_name(&cc.egui_ctx, "Tidybara Dev");
             Ok(Box::new(App::new(cc, folder)))
         }),
     )

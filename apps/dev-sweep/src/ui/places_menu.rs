@@ -44,7 +44,7 @@ pub fn show(
     for scan in recent {
         let junk = format::bytes(scan.junk);
         let current = current == Some(scan.path.as_path());
-        if menu::Item::new(Icon::Folder, &super::file_name(&scan.path))
+        if menu::Item::new(Icon::Folder, &places.name_of(&scan.path))
             .value(&junk)
             .current(current)
             .show(ui)

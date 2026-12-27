@@ -3,7 +3,8 @@
 
 use super::screen::{Screen, ScreenSettings};
 use eframe::egui::Ui;
-use kit::theme::{self, ThemeId};
+use kit::shortcuts::{self, Shortcut};
+use kit::theme::{self, ThemeChoice};
 use kit::window_buttons::WindowButtons;
 use std::path::PathBuf;
 
@@ -15,14 +16,14 @@ pub struct App {
     /// macOS: the window buttons, moved down into the top bar.
     window_buttons: Option<WindowButtons>,
     /// The theme in use, for saving (`save` gets no context to read it from).
-    theme: ThemeId,
+    theme: ThemeChoice,
 }
 
 /// What is kept between runs.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct Settings {
-    theme_id: ThemeId,
+    theme_id: ThemeChoice,
     helper: flows::HelperSettings,
 }
 
@@ -35,6 +36,17 @@ impl App {
             .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
             .unwrap_or_default();
         theme::apply(&cc.egui_ctx, settings.theme_id);
+        shortcuts::install_menus(
+            &cc.egui_ctx,
+            &[
+                (Shortcut::Settings, "Settings…"),
+                (Shortcut::Open, "Choose App…"),
+                (Shortcut::Rescan, "Look Again"),
+                (Shortcut::Find, "Find App"),
+                (Shortcut::Back, "Back"),
+                (Shortcut::Forward, "Forward"),
+            ],
+        );
         let mut screen = Screen::new(ScreenSettings {});
         if let Some(app) = chosen {
             screen.open(app);
@@ -67,6 +79,6 @@ impl eframe::App for App {
             |_, _| {},
         );
         // After the actions, so a theme just picked is the one saved.
-        self.theme = theme::active(ui.ctx());
+        self.theme = theme::choice(ui.ctx());
     }
 }

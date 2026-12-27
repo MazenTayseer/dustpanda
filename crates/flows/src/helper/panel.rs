@@ -83,9 +83,9 @@ pub(crate) enum Did {
 
 /// The line an empty chat shows.
 pub(crate) const EMPTY_CHAT: &str =
-    "Ask what takes the space, what something is, or what's safe to clear.";
+    "Ask what takes the space, what something is, or what’s safe to clear.";
 /// What the panel says it sends, under the question.
-pub(crate) const SENDS: &str = "Only sends names, sizes and dates.";
+pub const SENDS: &str = "Only sends names, sizes and dates.";
 
 /// "AI Helper" with the sparkle, filled while the panel is open.
 pub(crate) fn toggle_button(ui: &mut Ui, open: bool) -> egui::Response {
@@ -187,15 +187,35 @@ fn model_menu(ui: &mut Ui, settings: HelperSettings, chat: &Chat, did: &mut Vec<
     let family = name.split(' ').next().unwrap_or(&name);
     let label = format!("Model: {name}, effort: {}", effort.name());
     let button = widgets::menu_button(ui, family, effort.name(), &label);
-    menu::dropdown(&button, egui::RectAlign::TOP_END, 232.0, |ui| {
+    let align = egui::RectAlign::TOP_END;
+    if let Some((use_model, use_effort)) = model_choices(&button, align, model, effort) {
+        if use_model != model {
+            did.push(Did::UseModel(use_model));
+        }
+        if use_effort != effort {
+            did.push(Did::UseEffort(use_effort));
+        }
+    }
+}
+
+/// The menu of `button`: the models, and the efforts beside them. Returns what is chosen
+/// from now on, when that changed.
+pub(super) fn model_choices(
+    button: &egui::Response,
+    align: egui::RectAlign,
+    model: Model,
+    effort: Effort,
+) -> Option<(Model, Effort)> {
+    let mut chosen = (model, effort);
+    menu::dropdown(button, align, 232.0, |ui| {
         menu::heading(ui, "Model");
         for choice in Model::ALL {
             let mut item = menu::Item::choice(choice == model, choice.name());
             if choice == Model::Default {
                 item = item.detail("Whatever Claude Code picks");
             }
-            if item.show(ui).clicked() && choice != model {
-                did.push(Did::UseModel(choice));
+            if item.show(ui).clicked() {
+                chosen.0 = choice;
             }
         }
         menu::separator(ui);
@@ -207,13 +227,14 @@ fn model_menu(ui: &mut Ui, settings: HelperSettings, chat: &Chat, did: &mut Vec<
             |ui| {
                 for choice in Effort::ALL {
                     let item = menu::Item::choice(choice == effort, choice.name());
-                    if item.show(ui).clicked() && choice != effort {
-                        did.push(Did::UseEffort(choice));
+                    if item.show(ui).clicked() {
+                        chosen.1 = choice;
                     }
                 }
             },
         );
     });
+    (chosen != (model, effort)).then_some(chosen)
 }
 
 /// The first screen, before it is turned on: what it does, what it sends, and the switch.
@@ -240,15 +261,7 @@ fn off(ui: &mut Ui, p: &Palette, did: &mut Vec<Did>) {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 0.0;
-                let facts = [
-                    ("What it sends", "Names, sizes and dates from this scan."),
-                    (
-                        "What it never does",
-                        "Open your files, or delete anything itself.",
-                    ),
-                    ("Runs on", "Claude Code on this Mac, with your own sign-in."),
-                ];
-                for (i, (title, text)) in facts.iter().enumerate() {
+                for (i, (title, text)) in super::offer::FACTS.iter().enumerate() {
                     if i > 0 {
                         let y = ui.cursor().top();
                         ui.painter()
@@ -345,7 +358,7 @@ fn signed_out(ui: &mut Ui, p: &Palette, did: &mut Vec<Did>) {
         ui,
         p,
         Icon::Lock,
-        "Claude Code isn't signed in",
+        "Claude Code isn’t signed in",
         "Run this in Terminal to sign in, then check again.",
         |ui| {
             let width = ui.available_width();
@@ -361,12 +374,12 @@ fn signed_out(ui: &mut Ui, p: &Palette, did: &mut Vec<Did>) {
 }
 
 fn failed(ui: &mut Ui, p: &Palette, why: &str, did: &mut Vec<Did>) {
-    let line = format!("It didn't say whether it's signed in ({why}).");
+    let line = format!("It didn’t say whether it’s signed in ({why}).");
     notice(
         ui,
         p,
         Icon::Sparkle,
-        "Claude Code didn't answer",
+        "Claude Code didn’t answer",
         &line,
         |ui| {
             if widgets::button(ui, "Check Again", Kind::Primary, true).clicked() {
@@ -731,8 +744,8 @@ fn question_chip(ui: &mut Ui, reference: &Reference) -> bool {
             )
         }
         Measure::Failed(why) => (
-            widgets::ChipDetail::Text("Can't read"),
-            format!("Tidybara couldn't read it: {why}"),
+            widgets::ChipDetail::Text("Can’t read"),
+            format!("Tidybara couldn’t read it: {why}"),
         ),
     };
     widgets::chip(

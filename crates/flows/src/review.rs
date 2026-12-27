@@ -1,6 +1,8 @@
 //! The review before anything is removed: the items, with warnings for delicate ones and
 //! protected ones refused, then a choice between the Trash and deleting permanently.
-//! Deleting permanently always asks once more, and so does an item that couldn't go to the Trash.
+//! Deleting permanently always asks once more, and so do an item that couldn't go to the
+//! Trash and one its tool clears for good (`Marks::for_good`). An item in use is held back
+//! until it is free (`Marks::held`).
 //!
 //! A review usually holds one app's items. The hub's holds several apps' at once (its
 //! shared Cleanup basket): each app is a `Part`, and what the person does is reported
@@ -9,7 +11,7 @@
 use crate::{Event, Marks, Picks};
 use egui::{self, Frame, Margin, RichText, Stroke, Vec2};
 use kit::widgets::icons::{self, Icon};
-use kit::widgets::{self, Kind};
+use kit::widgets::{self, Kind, Tick};
 use kit::{format, theme};
 use std::collections::HashSet;
 use sweep::scan::{NodeId, NodeKind, Tree};
@@ -32,10 +34,8 @@ type Item = (usize, NodeId);
 pub struct Review {
     rows: Vec<(Item, Protection)>,
     unchecked: HashSet<Item>,
-    /// True when the items come from the collector (they can be taken out of it here).
-    from_collector: bool,
-    /// Set while asking "Delete permanently?": the items about to be deleted.
-    confirm_delete: Option<Vec<Item>>,
+    /// Set while asking once more: what is about to happen, and to which items.
+    confirm: Option<(Confirm, Vec<Item>)>,
     /// True when the user asked to delete straight away (the list is skipped).
     delete_only: bool,
     /// Set when these items couldn't go to the Trash: why, to show while offering to
@@ -43,10 +43,20 @@ pub struct Review {
     trash_failed: Option<String>,
 }
 
+/// What the second question is about.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Confirm {
+    /// "Delete permanently?": everything chosen.
+    Delete,
+    /// "Clear for good?": some of what is chosen has no way back, though the rest goes to
+    /// the Trash.
+    Clear,
+}
+
 impl Review {
     /// `delete` opens straight at the "Delete permanently?" question.
-    pub fn new(tree: &Tree, ids: &[NodeId], from_collector: bool, delete: bool) -> Self {
-        Review::of_rows(rows(0, tree, ids, &Context::here()), from_collector, delete)
+    pub fn new(tree: &Tree, ids: &[NodeId], delete: bool) -> Self {
+        Review::of_rows(rows(0, tree, ids, &Context::here()), delete)
     }
 
     /// Reviews everything picked in several apps (the hub's basket): one part per entry of
@@ -58,28 +68,30 @@ impl Review {
             .enumerate()
             .flat_map(|(part, p)| rows(part, p.tree, p.collector.items(), &context))
             .collect();
-        Review::of_rows(rows, true, false)
+        Review::of_rows(rows, false)
     }
 
-    fn of_rows(rows: Vec<(Item, Protection)>, from_collector: bool, delete: bool) -> Self {
+    fn of_rows(rows: Vec<(Item, Protection)>, delete: bool) -> Self {
         let mut review = Review {
             rows,
             unchecked: HashSet::new(),
-            from_collector,
-            confirm_delete: None,
+            confirm: None,
             delete_only: false,
             trash_failed: None,
         };
-        if delete && !review.chosen().is_empty() {
-            review.confirm_delete = Some(review.chosen());
-            review.delete_only = true;
+        if delete {
+            let chosen = review.chosen(|_| false);
+            if !chosen.is_empty() {
+                review.confirm = Some((Confirm::Delete, chosen));
+                review.delete_only = true;
+            }
         }
         review
     }
 
     /// Asks whether to delete permanently the items that couldn't go to the Trash.
     pub fn after_trash_failed(tree: &Tree, ids: &[NodeId], reason: String) -> Self {
-        let mut review = Review::new(tree, ids, false, true);
+        let mut review = Review::new(tree, ids, true);
         review.trash_failed = Some(reason);
         review
     }
@@ -92,11 +104,14 @@ impl Review {
         self.rows.len() == before
     }
 
-    fn chosen(&self) -> Vec<Item> {
+    /// What is ticked and may go now: not what is protected, nor what `held` holds back.
+    fn chosen(&self, held: impl Fn(&Item) -> bool) -> Vec<Item> {
         self.rows
             .iter()
             .filter(|(item, protection)| {
-                !matches!(protection, Protection::Blocked(_)) && !self.unchecked.contains(item)
+                !matches!(protection, Protection::Blocked(_))
+                    && !self.unchecked.contains(item)
+                    && !held(item)
             })
             .map(|(item, _)| *item)
             .collect()
@@ -136,7 +151,7 @@ pub(crate) fn remove_labels(parts: &[(&dyn Marks, Vec<NodeId>)]) -> Option<(Stri
         _ => parts
             .iter()
             .any(|(marks, ids)| !ids.is_empty() && marks.remove_labels(ids).is_some())
-            .then(|| ("Review & Clear…".into(), "Clear & Move to Trash".into())),
+            .then(|| ("Review & Clear…".into(), "Clear & Move to Trash…".into())),
     }
 }
 
@@ -174,16 +189,24 @@ pub fn review_parts(
     review: &mut Review,
     events: &mut Vec<(usize, Event)>,
 ) {
-    if let Some(items) = review.confirm_delete.clone() {
-        if let Some(confirmed) =
-            confirm_delete(ctx, id, parts, &items, review.trash_failed.as_deref())
-        {
+    if let Some((what, items)) = review.confirm.clone() {
+        let answer = match what {
+            Confirm::Delete => {
+                confirm_delete(ctx, id, parts, &items, review.trash_failed.as_deref())
+            }
+            Confirm::Clear => confirm_clear(ctx, id, parts, &items),
+        };
+        if let Some(confirmed) = answer {
             if confirmed {
-                remove(parts, &items, Removal::Delete, events);
+                let how = match what {
+                    Confirm::Delete => Removal::Delete,
+                    Confirm::Clear => Removal::Trash,
+                };
+                remove(parts, &items, how, events);
             } else if review.delete_only {
                 events.push((0, Event::CancelRemoval));
             } else {
-                review.confirm_delete = None;
+                review.confirm = None;
             }
         }
         return;
@@ -221,7 +244,6 @@ pub fn review_parts(
         });
 
         egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-            let mut remove = None;
             let mut last_part = None;
             for (item, protection) in &review.rows {
                 let (part, id) = *item;
@@ -237,19 +259,38 @@ pub fn review_parts(
                 Frame::new().inner_margin(Margin::symmetric(24, 10)).show(ui, |ui| {
                     ui.horizontal(|ui| {
                         let blocked = matches!(protection, Protection::Blocked(_));
-                        let mut checked = !blocked && !review.unchecked.contains(item);
+                        let held = marks.held(id).filter(|_| !blocked);
+                        let stays = blocked || held.is_some();
                         let name = crate::name_of(marks, tree, id);
-                        if ui.add_enabled(!blocked, egui::Checkbox::without_text(&mut checked)).on_hover_text(format!("Include {name}")).changed() {
-                            if checked {
-                                review.unchecked.remove(item);
-                            } else {
-                                review.unchecked.insert(*item);
+                        let (space, _) = ui.allocate_exact_size(Vec2::splat(20.0), egui::Sense::hover());
+                        if stays {
+                            // It can't go now, so a lock stands where the tick would.
+                            icons::paint(ui.painter(), space.shrink(2.0), Icon::Lock, p.text_muted);
+                        } else {
+                            let included = !review.unchecked.contains(item);
+                            let tick = if included { Tick::On } else { Tick::Off };
+                            let words = widgets::TickWords {
+                                label: &format!("Include {name}"),
+                                tick: "Include it",
+                                untick: "Leave it out",
+                            };
+                            if widgets::tick_box(ui, space.center(), ("include", part, id), tick, &words) {
+                                if included {
+                                    review.unchecked.insert(*item);
+                                } else {
+                                    review.unchecked.remove(item);
+                                }
                             }
                         }
+                        let free = held.as_ref().and_then(|hold| hold.free.as_deref());
+                        // Room for the size on the right, and for the button when there is one.
+                        let free_width = free.map_or(0.0, |label| {
+                            ui.painter().layout_no_wrap(label.into(), theme::text::label(), p.text).size().x + 44.0
+                        });
                         let node = tree.node(id);
-                        let ink = if blocked { p.text_faint } else { p.text };
+                        let ink = if stays { p.text_faint } else { p.text };
                         ui.vertical(|ui| {
-                            ui.set_width(ui.available_width() - 120.0);
+                            ui.set_width(ui.available_width() - 120.0 - free_width);
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.horizontal(|ui| {
                                 // The item's color, as in the list, the map and the cleanup bar.
@@ -272,31 +313,31 @@ pub fn review_parts(
                             let note = match protection {
                                 Protection::Blocked(why) => format!("Protected: {why}"),
                                 Protection::Caution(why) => format!("Careful: {why}"),
-                                Protection::Allowed => match marks.caution(id) {
-                                    Some(caution) => caution,
-                                    None => return,
-                                },
+                                Protection::Allowed => {
+                                    let hold = held.as_ref().map(|hold| hold.why.clone());
+                                    match hold.or_else(|| marks.for_good(id)).or_else(|| marks.caution(id)) {
+                                        Some(caution) => caution,
+                                        None => return,
+                                    }
+                                }
                             };
                             ui.label(RichText::new(note).font(theme::text::caption()).color(p.caution));
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let label = format!("Remove {name} from Cleanup");
-                            if review.from_collector && widgets::icon_button(ui, Icon::Close, &label, false, true).clicked() {
-                                remove = Some(*item);
+                            if let Some(free) = free
+                                && widgets::button_sized(ui, free, Kind::Normal, true, 30.0).clicked()
+                            {
+                                events.push((part, Event::Free(id)));
                             }
                             ui.label(RichText::new(format::bytes(crate::size_of(marks, tree, id))).font(theme::text::code()).color(ink));
                         });
                     });
                 });
             }
-            if let Some((part, id)) = remove {
-                review.rows.retain(|(other, _)| *other != (part, id));
-                events.push((part, Event::RemoveFromCleanup(id)));
-            }
         });
 
-        let chosen = review.chosen();
-        let freed: u64 = chosen.iter().map(|&(part, id)| crate::size_of(parts[part].marks, parts[part].tree, id)).sum();
+        let chosen = review.chosen(|&(part, id)| parts[part].marks.held(id).is_some());
+        let freed = freed(parts, &chosen);
         let count = match parts {
             [part] => part.marks.review_count(&ids_of(&chosen, 0)),
             _ => None,
@@ -313,13 +354,20 @@ pub fn review_parts(
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     let enabled = !chosen.is_empty();
+                    let for_good = |&(part, id): &Item| parts[part].marks.for_good(id).is_some();
                     let per_part: Vec<(&dyn Marks, Vec<NodeId>)> = parts.iter().enumerate().map(|(i, part)| (part.marks, ids_of(&chosen, i))).collect();
                     let label = remove_labels(&per_part).map(|(_, button)| button);
                     if widgets::button_sized(ui, label.as_deref().unwrap_or("Move to Trash"), Kind::Primary, enabled, 34.0).clicked() {
-                        remove(parts, &chosen, Removal::Trash, events);
+                        if chosen.iter().any(for_good) {
+                            review.confirm = Some((Confirm::Clear, chosen.clone()));
+                        } else {
+                            remove(parts, &chosen, Removal::Trash, events);
+                        }
                     }
-                    if widgets::button_sized(ui, "Delete Permanently…", Kind::DangerOutline, enabled, 34.0).clicked() {
-                        review.confirm_delete = Some(chosen.clone());
+                    // Nothing to choose between when none of it can go to the Trash.
+                    let all_for_good = enabled && chosen.iter().all(for_good);
+                    if !all_for_good && widgets::button_sized(ui, "Delete Permanently…", Kind::DangerOutline, enabled, 34.0).clicked() {
+                        review.confirm = Some((Confirm::Delete, chosen.clone()));
                     }
                     if widgets::button_sized(ui, "Cancel", Kind::Normal, true, 34.0).clicked() {
                         events.push((0, Event::CancelRemoval));
@@ -349,17 +397,140 @@ fn confirm_delete(
     ctx: &egui::Context,
     id: egui::Id,
     parts: &[Part<'_>],
-    ids: &[Item],
+    items: &[Item],
     trash_failed: Option<&str>,
 ) -> Option<bool> {
-    let name_of = |&(part, id): &Item| crate::name_of(parts[part].marks, parts[part].tree, id);
-    let size_of = |&(part, id): &Item| crate::size_of(parts[part].marks, parts[part].tree, id);
-    let place_of = |&(part, id): &Item| {
-        let Part { tree, marks, .. } = parts[part];
-        marks
-            .place(id)
-            .unwrap_or_else(|| tree.path(id).display().to_string())
+    let one = items.len() == 1;
+    let what = named(parts, items);
+    let freed = format::bytes(freed(parts, items));
+    let title = match trash_failed {
+        Some(_) => format!("{what} can’t go to the Trash"),
+        None => format!("Delete {what} permanently?"),
     };
+    let (it, it_is, they) = if one {
+        ("it", "it’s", "it")
+    } else {
+        ("them", "they’re", "they")
+    };
+    let body = match trash_failed {
+        Some(_) => format!(
+            "The drive {it_is} on may not have a Trash. Nothing was removed yet. You can delete {it} permanently instead, but then {they} can’t be recovered. {freed} will be freed right away."
+        ),
+        None => format!(
+            "{} won’t go to the Trash and can’t be recovered. {freed} will be freed right away.",
+            if one { "It" } else { "They" }
+        ),
+    };
+    confirm(
+        ctx,
+        id.with("confirm-delete"),
+        &title,
+        &body,
+        trash_failed,
+        &places(parts, items),
+        "Delete Permanently",
+    )
+}
+
+/// "Clear for good?" for the chosen items that have no way back, naming only those. Returns
+/// as `confirm_delete` does.
+fn confirm_clear(
+    ctx: &egui::Context,
+    id: egui::Id,
+    parts: &[Part<'_>],
+    items: &[Item],
+) -> Option<bool> {
+    let lost: Vec<Item> = items
+        .iter()
+        .copied()
+        .filter(|&(part, id)| parts[part].marks.for_good(id).is_some())
+        .collect();
+    let rest = items.len() - lost.len();
+    let (they, are) = if lost.len() == 1 {
+        ("It skips", "it")
+    } else {
+        ("They skip", "they")
+    };
+    let mut body = format!(
+        "{they} the Trash, so {are} can’t be recovered. {} will be freed right away.",
+        format::bytes(freed(parts, &lost))
+    );
+    if rest > 0 {
+        body.push_str(&format!(
+            " The other {} to the Trash.",
+            if rest == 1 {
+                "item goes".to_string()
+            } else {
+                format!("{} items go", format::count(rest as u64))
+            }
+        ));
+    }
+    confirm(
+        ctx,
+        id.with("confirm-clear"),
+        &format!("Clear {} for good?", named(parts, &lost)),
+        &body,
+        None,
+        &cleared_by(parts, &lost),
+        "Clear for Good",
+    )
+}
+
+/// "“target”", or "3 items".
+fn named(parts: &[Part<'_>], items: &[Item]) -> String {
+    match items {
+        [(part, id)] => {
+            let Part { tree, marks, .. } = parts[*part];
+            format!("“{}”", crate::name_of(marks, tree, *id))
+        }
+        _ => format::plural(items.len() as u64, "item"),
+    }
+}
+
+/// The space `items` take together.
+fn freed(parts: &[Part<'_>], items: &[Item]) -> u64 {
+    items
+        .iter()
+        .map(|&(part, id)| crate::size_of(parts[part].marks, parts[part].tree, id))
+        .sum()
+}
+
+/// Where each of `items` is.
+fn places(parts: &[Part<'_>], items: &[Item]) -> Vec<String> {
+    items
+        .iter()
+        .map(|&(part, id)| {
+            let Part { tree, marks, .. } = parts[part];
+            marks
+                .place(id)
+                .unwrap_or_else(|| tree.path(id).display().to_string())
+        })
+        .collect()
+}
+
+/// Each of `items` by name, with what clears it ("Unused images · docker image prune -a").
+fn cleared_by(parts: &[Part<'_>], items: &[Item]) -> Vec<String> {
+    items
+        .iter()
+        .zip(places(parts, items))
+        .map(|(&(part, id), place)| {
+            let Part { tree, marks, .. } = parts[part];
+            format!("{} · {place}", crate::name_of(marks, tree, id))
+        })
+        .collect()
+}
+
+/// The question before something that can't be undone: what will happen (and `reason`, why
+/// it is asked), the first few `places` it happens to, and `action` in red beside Cancel.
+fn confirm(
+    ctx: &egui::Context,
+    id: egui::Id,
+    title: &str,
+    body: &str,
+    reason: Option<&str>,
+    places: &[String],
+    action: &str,
+) -> Option<bool> {
     let p = theme::palette(ctx);
     let mut answer = None;
     let frame = Frame::new()
@@ -367,55 +538,54 @@ fn confirm_delete(
         .corner_radius(p.r_dialog)
         .inner_margin(24)
         .shadow(ctx.global_style().visuals.window_shadow);
-    let modal = egui::Modal::new(id.with("confirm-delete")).frame(frame).backdrop_color(theme::backdrop(p)).show(ctx, |ui| {
-        ui.set_width(440.0);
-        ui.spacing_mut().item_spacing.y = 12.0;
-        let (badge, _) = ui.allocate_exact_size(Vec2::splat(40.0), egui::Sense::hover());
-        ui.painter().rect_filled(badge, 10, p.danger.gamma_multiply(0.16));
-        icons::paint(ui.painter(), badge.shrink(10.0), Icon::Trash, p.danger);
-        let title = match (ids, trash_failed) {
-            ([item], Some(_)) => format!("“{}” can't go to the Trash", name_of(item)),
-            (_, Some(_)) => format!("{} can't go to the Trash", format::plural(ids.len() as u64, "item")),
-            ([item], None) => format!("Delete “{}” permanently?", name_of(item)),
-            _ => format!("Delete {} permanently?", format::plural(ids.len() as u64, "item")),
-        };
-        ui.label(RichText::new(title).font(theme::text::title()));
-        let freed: u64 = ids.iter().map(size_of).sum();
-        let body = match trash_failed {
-            Some(_) => {
-                let (it, it_is) = if ids.len() == 1 { ("it", "it's") } else { ("them", "they're") };
-                let they = if ids.len() == 1 { "it" } else { "they" };
-                format!("The drive {it_is} on may not have a Trash. Nothing was removed yet. You can delete {it} permanently instead, but then {they} can't be recovered. {} will be freed right away.", format::bytes(freed))
+    let modal = egui::Modal::new(id)
+        .frame(frame)
+        .backdrop_color(theme::backdrop(p))
+        .show(ctx, |ui| {
+            ui.set_width(440.0);
+            ui.spacing_mut().item_spacing.y = 12.0;
+            let (badge, _) = ui.allocate_exact_size(Vec2::splat(40.0), egui::Sense::hover());
+            ui.painter()
+                .rect_filled(badge, 10, p.danger.gamma_multiply(0.16));
+            icons::paint(ui.painter(), badge.shrink(10.0), Icon::Trash, p.danger);
+            ui.label(RichText::new(title).font(theme::text::title()));
+            ui.label(RichText::new(body).color(p.text_muted));
+            if let Some(reason) = reason {
+                let reason = RichText::new(reason)
+                    .font(theme::text::caption())
+                    .color(p.text_faint);
+                ui.add(egui::Label::new(reason).wrap());
             }
-            None => format!("They won't go to the Trash and can't be recovered. {} will be freed right away.", format::bytes(freed)),
-        };
-        ui.label(RichText::new(body).color(p.text_muted));
-        if let Some(reason) = trash_failed {
-            ui.add(egui::Label::new(RichText::new(reason).font(theme::text::caption()).color(p.text_faint)).wrap());
-        }
-        Frame::new().fill(p.sunk).corner_radius(p.r_panel).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = 4.0;
-            for item in ids.iter().take(6) {
-                let place = place_of(item);
-                ui.add(egui::Label::new(RichText::new(place).font(theme::text::code()).color(p.text_muted)).truncate());
-            }
-            if ids.len() > 6 {
-                ui.label(RichText::new(format!("and {} more", format::count(ids.len() as u64 - 6))).color(p.text_muted));
-            }
+            Frame::new()
+                .fill(p.sunk)
+                .corner_radius(p.r_panel)
+                .inner_margin(Margin::symmetric(12, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for place in places.iter().take(6) {
+                        let place = RichText::new(place)
+                            .font(theme::text::code())
+                            .color(p.text_muted);
+                        ui.add(egui::Label::new(place).truncate());
+                    }
+                    if places.len() > 6 {
+                        let more = format::count(places.len() as u64 - 6);
+                        ui.label(RichText::new(format!("and {more} more")).color(p.text_muted));
+                    }
+                });
+            ui.add_space(4.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                if widgets::button_sized(ui, action, Kind::Danger, true, 34.0).clicked() {
+                    answer = Some(true);
+                }
+                if widgets::button_sized(ui, "Cancel", Kind::Normal, true, 34.0).clicked() {
+                    answer = Some(false);
+                }
+            });
         });
-        ui.add_space(4.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            if widgets::button_sized(ui, "Delete Permanently", Kind::Danger, true, 34.0).clicked() {
-                answer = Some(true);
-            }
-            if widgets::button_sized(ui, "Cancel", Kind::Normal, true, 34.0).clicked() {
-                answer = Some(false);
-            }
-        });
-    });
-    // Escape or a click outside is "Cancel", never "Delete".
+    // Escape or a click outside is "Cancel", never the red button.
     if modal.should_close() && answer.is_none() {
         answer = Some(false);
     }

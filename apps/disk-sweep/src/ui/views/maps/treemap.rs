@@ -25,7 +25,8 @@ pub fn treemap(
         ..
     } = scan;
     let p = theme::palette(ui.ctx());
-    let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::CLICK);
+    super::name(&response, "Map", scan, view);
     let k = key(ui, view, version, rect);
     if cache.treemap.as_ref().is_none_or(|layout| layout.key != k) {
         let tiles = treemap::layout(tree, view.zoom, rect.width() as f64, rect.height() as f64);

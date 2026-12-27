@@ -14,9 +14,9 @@ pub mod text;
 
 pub use fonts::{Font, bold, condensed, heavy, medium, mono, regular, semibold};
 pub use ramp::{AGE_STEPS, Ramp, age_step, size_steps};
-pub use themes::ThemeId;
+pub use themes::{ThemeChoice, ThemeId};
 
-use egui::{self, Color32, Theme};
+use egui::{self, Color32, Theme, ThemePreference};
 
 /// The height of buttons and other controls.
 pub const CONTROL_HEIGHT: f32 = 36.0;
@@ -49,6 +49,8 @@ pub struct Palette {
     /// The accent as text, lines and outlines.
     pub accent: Color32,
     pub accent_text: Color32,
+    /// The line around the focus ring (`accent`), which keeps it visible on any color.
+    pub focus_edge: Color32,
     /// The main action's fill (navy in Daylight, yellow in Ember) and its text.
     pub accent_fill: Color32,
     pub accent_fill_text: Color32,
@@ -163,7 +165,7 @@ fn active_key() -> egui::Id {
     egui::Id::unique("cleaning-kits-theme")
 }
 
-/// The theme the user chose.
+/// The theme showing now.
 pub fn active(ctx: &egui::Context) -> ThemeId {
     ctx.data(|d| d.get_temp(active_key())).unwrap_or_default()
 }
@@ -217,13 +219,80 @@ pub fn palette_in(ui: &egui::Ui) -> &'static Palette {
     }
 }
 
-/// Installs the fonts and the default theme (Daylight).
-pub fn install(ctx: &egui::Context) {
-    apply(ctx, ThemeId::default());
+fn choice_key() -> egui::Id {
+    egui::Id::unique("cleaning-kits-theme-choice")
 }
 
-/// Switches the whole app, egui's own widgets and the font included, to a theme.
-pub fn apply(ctx: &egui::Context, id: ThemeId) {
+/// What was chosen in Settings: a theme, or whichever matches the system.
+pub fn choice(ctx: &egui::Context) -> ThemeChoice {
+    ctx.data(|d| d.get_temp(choice_key())).unwrap_or_default()
+}
+
+/// Installs the fonts and the default theme, and what runs around every frame: following
+/// the system's appearance and Reduce Motion, the menu bar's shortcuts, the focus ring.
+/// Once per window.
+pub fn install(ctx: &egui::Context) {
+    apply(ctx, ThemeChoice::default());
+    ctx.on_begin_pass(
+        "tidybara",
+        std::sync::Arc::new(|ui| {
+            let ctx = ui.ctx();
+            follow_system(ctx);
+            crate::motion::follow_system(ctx);
+            crate::shortcuts::begin_pass(ctx);
+        }),
+    );
+    ctx.on_end_pass(
+        "tidybara focus ring",
+        std::sync::Arc::new(crate::focus::draw_ring),
+    );
+}
+
+/// Switches the whole app to a theme, or to whichever matches the system from now on.
+pub fn apply(ctx: &egui::Context, choice: impl Into<ThemeChoice>) {
+    let choice = choice.into();
+    ctx.data_mut(|d| d.insert_temp(choice_key(), choice));
+    for id in ThemeId::ALL {
+        let p = id.palette();
+        style(ctx, egui_theme(p), p);
+    }
+    match choice.theme() {
+        Some(id) => {
+            ctx.set_theme(egui_theme(id.palette()));
+            show(ctx, id);
+        }
+        None => {
+            ctx.set_theme(ThemePreference::System);
+            show(ctx, matching(ctx.system_theme()));
+        }
+    }
+}
+
+fn egui_theme(p: &Palette) -> Theme {
+    if p.dark { Theme::Dark } else { Theme::Light }
+}
+
+/// The theme for the system's appearance; the default one where it says nothing.
+fn matching(system: Option<Theme>) -> ThemeId {
+    match system {
+        Some(Theme::Light) => ThemeId::Daylight,
+        Some(Theme::Dark) => ThemeId::Ember,
+        None => ThemeId::default(),
+    }
+}
+
+/// While "Match system" is chosen, switches when the system does (macOS at dusk).
+fn follow_system(ctx: &egui::Context) {
+    if choice(ctx) == ThemeChoice::System {
+        let id = matching(ctx.system_theme());
+        if id != active(ctx) {
+            show(ctx, id);
+        }
+    }
+}
+
+/// Puts a theme's font and colors in use.
+fn show(ctx: &egui::Context, id: ThemeId) {
     let fonts_key = egui::Id::unique("cleaning-kits-font");
     let p = id.palette();
     if ctx.data(|d| d.get_temp::<Font>(fonts_key)) != Some(p.font) {
@@ -231,9 +300,6 @@ pub fn apply(ctx: &egui::Context, id: ThemeId) {
         ctx.data_mut(|d| d.insert_temp(fonts_key, p.font));
     }
     ctx.data_mut(|d| d.insert_temp(active_key(), id));
-    let theme = if p.dark { Theme::Dark } else { Theme::Light };
-    style(ctx, theme, p);
-    ctx.set_theme(theme);
 }
 
 fn style(ctx: &egui::Context, theme: Theme, p: &Palette) {

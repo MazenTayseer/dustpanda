@@ -90,7 +90,7 @@ pub fn plan(tree: &Tree, id: NodeId, context: &Context) -> Result<PathBuf, Strin
         return Err("That item is no longer part of the scan.".into());
     }
     if id == Tree::ROOT {
-        return Err("The scanned folder itself can't be removed from here.".into());
+        return Err("The scanned folder itself can’t be removed from here.".into());
     }
     if tree.node(id).flags.hidden_space {
         return Err(NOT_A_FOLDER.into());
@@ -99,10 +99,10 @@ pub fn plan(tree: &Tree, id: NodeId, context: &Context) -> Result<PathBuf, Strin
     // Something a probe reported (see `Session::start_scan_with_probe`) has no place on
     // disk; a relative path would point into whatever the current folder is.
     if !path.is_absolute() {
-        return Err("That item is not a file, so it can't be removed from here.".into());
+        return Err("That item is not a file, so it can’t be removed from here.".into());
     }
     if let Protection::Blocked(reason) = protection::check_with(&path, context) {
-        return Err(format!("{} can't be removed. {reason}", path.display()));
+        return Err(format!("{} can’t be removed. {reason}", path.display()));
     }
     // It may have been moved or deleted since the scan.
     fs::symlink_metadata(&path).map_err(|_| format!("{} no longer exists.", path.display()))?;
@@ -374,7 +374,7 @@ mod tests {
             for how in [Removal::Delete, Removal::Trash] {
                 let error = remove_node(&mut tree, id, how).unwrap_err();
                 assert!(
-                    error.message.contains("can't be removed") && !error.trash_failed,
+                    error.message.contains("can’t be removed") && !error.trash_failed,
                     "{root}: {}",
                     error.message
                 );

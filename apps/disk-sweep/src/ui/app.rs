@@ -3,10 +3,11 @@
 
 use crate::ui::RecentScan;
 use crate::ui::screen::{Screen, ScreenSettings};
-use crate::ui::theme::{self, ThemeId};
+use crate::ui::theme::{self, ThemeChoice};
 use crate::ui::views::MapView;
 use crate::ui::window_buttons::WindowButtons;
 use eframe::egui::Ui;
+use kit::shortcuts::{self, Shortcut};
 
 #[derive(Default)]
 pub(super) struct App {
@@ -16,14 +17,14 @@ pub(super) struct App {
     /// macOS: the window buttons, moved down into the top bar.
     window_buttons: Option<WindowButtons>,
     /// The theme in use, for saving (`save` gets no context to read it from).
-    theme: ThemeId,
+    theme: ThemeChoice,
 }
 
 /// What is remembered between launches.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct Settings {
-    theme_id: ThemeId,
+    theme_id: ThemeChoice,
     /// Saved under a new name since the Sunburst became the default, so every
     /// install opens on the Sunburst once and then remembers the user's choice.
     #[serde(rename = "map_view")]
@@ -39,6 +40,16 @@ impl App {
             .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
             .unwrap_or_default();
         theme::apply(&cc.egui_ctx, settings.theme_id);
+        shortcuts::install_menus(
+            &cc.egui_ctx,
+            &[
+                (Shortcut::Settings, "Settings…"),
+                (Shortcut::Open, "Scan Folder…"),
+                (Shortcut::Rescan, "Scan Again"),
+                (Shortcut::Back, "Back"),
+                (Shortcut::Forward, "Forward"),
+            ],
+        );
         App {
             helper: flows::Helper::new(settings.helper)
                 .for_app(super::AI_HELPER.0, super::AI_HELPER.1),
@@ -73,6 +84,6 @@ impl eframe::App for App {
             |screen, ui| screen.banners(ui),
         );
         // After the actions, so a theme just picked is the one saved.
-        self.theme = theme::active(ui.ctx());
+        self.theme = theme::choice(ui.ctx());
     }
 }

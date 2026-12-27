@@ -20,9 +20,12 @@ pub fn shelves(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
     let p = shown.palette;
     let area = ui.max_rect();
     ui.allocate_rect(area, Sense::hover());
-    let mut by_age: [Vec<&Entry>; 6] = Default::default();
+    let bands = bands(area.width());
+    let mut by_age: Vec<Vec<&Entry>> = vec![Vec::new(); bands.len()];
     for entry in shown.apps() {
-        by_age[shown.age_step(entry)].push(entry);
+        let step = shown.age_step(entry);
+        let band = bands.iter().position(|(last, _)| step <= *last);
+        by_age[band.unwrap_or(bands.len() - 1)].push(entry);
     }
     for shelf in &mut by_age {
         shelf.sort_by_key(|e| std::cmp::Reverse(shown.size(e)));
@@ -33,7 +36,7 @@ pub fn shelves(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
         .collect();
     let blocks_height = area.height() - LABEL_HEIGHT - 4.0 - GAP;
     let stacks = stack(&sizes, blocks_height, MIN_BLOCK, GAP);
-    let band_width = area.width() / 6.0;
+    let band_width = area.width() / bands.len() as f32;
 
     for (step, (shelf, stack)) in by_age.iter().zip(&stacks).enumerate() {
         let left = area.left() + step as f32 * band_width;
@@ -64,8 +67,8 @@ pub fn shelves(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
         );
         let label = widgets::text_line(
             painter,
-            AGE_STEPS[step],
-            theme::bold(13.0),
+            bands[step].1,
+            theme::text::small_strong(),
             p.text,
             total.left() - column.left() - 8.0,
         );
@@ -97,9 +100,24 @@ pub fn shelves(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
             bottom = rect.top() - GAP;
             match shelf.get(i).filter(|_| i < stack.shown) {
                 Some(entry) => block(ui, shown, entry, rect, actions),
-                None => more(ui, shown, &shelf[stack.shown..], rect, p.age[step]),
+                None => more(ui, shown, &shelf[stack.shown..], rect, p.age[bands[step].0]),
             }
         }
+    }
+}
+
+/// The narrowest a shelf gets before neighbors share one: room for its age, its total and
+/// the start of an app's name.
+const MIN_BAND: f32 = 88.0;
+
+/// The shelves that fit in `width`, newest first: the last age step on each, and its name.
+fn bands(width: f32) -> Vec<(usize, &'static str)> {
+    if width >= 6.0 * MIN_BAND {
+        (0..6).map(|step| (step, AGE_STEPS[step])).collect()
+    } else if width >= 3.0 * MIN_BAND {
+        vec![(1, "This month"), (3, "6 months"), (5, "A year+")]
+    } else {
+        vec![(3, "6 months"), (5, "A year+")]
     }
 }
 
@@ -319,6 +337,16 @@ mod tests {
 
     fn total(stack: &Stack, gap: f32) -> f32 {
         stack.heights.iter().sum::<f32>() + gap * (stack.heights.len().saturating_sub(1)) as f32
+    }
+
+    #[test]
+    fn a_narrow_map_has_fewer_shelves_with_room_for_every_age() {
+        for (width, count) in [(700.0, 6), (400.0, 3), (200.0, 2)] {
+            let bands = bands(width);
+            assert_eq!(bands.len(), count);
+            assert_eq!(bands.last().unwrap().0, AGE_STEPS.len() - 1);
+            assert!(width / count as f32 >= MIN_BAND);
+        }
     }
 
     #[test]

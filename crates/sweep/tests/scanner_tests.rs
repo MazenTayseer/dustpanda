@@ -349,3 +349,22 @@ fn trashing_moves_the_file_and_updates_totals() {
     let gone = remove_path(&folder, Removal::Trash).unwrap_err();
     assert!(gone.trash_failed && gone.message.contains("to the Trash: "));
 }
+
+/// A scan that can't start says what is wrong and what to do about it.
+#[test]
+fn a_scan_that_cannot_start_says_how_to_go_on() {
+    let missing = ScanError::CannotRead(
+        "/Volumes/Backup".into(),
+        std::io::Error::from(std::io::ErrorKind::NotFound),
+    )
+    .to_string();
+    assert!(
+        missing.contains("/Volumes/Backup is no longer there"),
+        "{missing}"
+    );
+    assert!(missing.contains("choose another folder"), "{missing}");
+    // The system's own wording ("os error 2") stays out of it.
+    assert!(!missing.contains("os error"), "{missing}");
+    let file = ScanError::NotAFolder("/tmp/notes.txt".into()).to_string();
+    assert!(file.contains("Choose the folder it is in"), "{file}");
+}
