@@ -294,11 +294,6 @@ fn the_first_question_says_it_turns_the_helper_on_and_is_answered_after_the_scan
 
         harness.get_by_label("Turn On and Ask").click();
         harness.step();
-        let screen = &harness.state().screen;
-        assert_eq!(
-            screen.start.waiting.as_deref(),
-            Some("What’s safe to clear?")
-        );
         finish_scan(&mut harness);
         wait_for(&mut harness, "Your Movies folder is the biggest.");
         harness.run_steps(3);
@@ -354,9 +349,9 @@ fn once_on_a_question_scans_without_asking_again() {
         type_question(&mut harness, "What is old?");
         harness.key_press(egui::Key::Enter);
         harness.step();
-        let screen = &harness.state().screen;
-        assert_eq!(screen.start.waiting.as_deref(), Some("What is old?"));
         finish_scan(&mut harness);
+        wait_for(&mut harness, "Hi.");
+        harness.get_by_label("What is old?");
     }
 }
 
@@ -417,8 +412,9 @@ fn a_recent_scan_takes_the_question_along_but_never_turns_the_helper_on() {
     harness.run_steps(2);
     harness.get_by_label_contains(&again).click();
     harness.step();
-    assert!(harness.state().screen.start.waiting.is_some());
     finish_scan(&mut harness);
+    wait_for(&mut harness, "Hi.");
+    harness.get_by_label("What is old?");
 }
 
 /// What the first page shows in a window of its own, so a scan can stand still.

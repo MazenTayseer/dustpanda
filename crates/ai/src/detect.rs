@@ -298,7 +298,10 @@ mod tests {
         let path = fake_program(dir.path(), CLAUDE, "exec sleep 60");
         let started = Instant::now();
         let status = signed_in_within(&path, Duration::from_millis(300));
-        assert!(matches!(status, Status::Failed(_, why) if why.contains("too long")));
+        assert!(
+            matches!(&status, Status::Failed(_, why) if why.contains("too long")),
+            "{status:?}"
+        );
         assert!(started.elapsed() < Duration::from_secs(10));
     }
 

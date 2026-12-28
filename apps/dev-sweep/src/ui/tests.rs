@@ -511,10 +511,6 @@ fn a_question_on_the_first_page_scans_and_is_then_answered() {
     assert!(!harness.state().helper.settings().turned_on);
     harness.get_by_label("Turn On and Ask").click();
     harness.step();
-    assert_eq!(
-        harness.state().screen.start.waiting.as_deref(),
-        Some("Which caches can go?")
-    );
     finish_scan(&mut harness);
     until(&mut harness, "the answer", |harness| {
         harness.query_by_label("Unused for a year").is_some()

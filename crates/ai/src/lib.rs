@@ -23,16 +23,21 @@ pub mod snapshot;
 #[doc(hidden)]
 pub mod testing {
     use std::path::{Path, PathBuf};
+    use std::process::Command;
 
     /// Writes an executable shell script `name` in `dir` running `body`.
+    ///
+    /// Another program writes it: Linux won't start a file that is open for writing, and
+    /// a program that another test starts meanwhile would hold a file opened here open.
     pub fn fake_program(dir: &Path, name: &str, body: &str) -> PathBuf {
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        let written = Command::new("/bin/sh")
+            .args(["-c", r#"printf '%s' "$1" > "$2" && chmod 755 "$2""#, "sh"])
+            .arg(format!("#!/bin/sh\n{body}\n"))
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(written.success(), "could not write {}", path.display());
         path
     }
 
