@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::AtomicBool;
-use sweep::scan::scanner::{Progress, ScanError, ScanOptions, scan};
+use sweep::scan::scanner::{Progress, ScanError, ScanOptions, ScannedEntry, scan};
 use sweep::scan::tree::{NodeId, NodeKind, Tree};
 
 fn scan_tree(path: &Path) -> Tree {
@@ -367,4 +367,238 @@ fn a_scan_that_cannot_start_says_how_to_go_on() {
     assert!(!missing.contains("os error"), "{missing}");
     let file = ScanError::NotAFolder("/tmp/notes.txt".into()).to_string();
     assert!(file.contains("Choose the folder it is in"), "{file}");
+}
+
+fn scan_both_ways(path: &Path) -> [ScannedEntry; 2] {
+    scan_both_ways_counting(path).map(|(entry, _)| entry)
+}
+
+/// Scans the fast way, then one file at a time. Gives the number of errors too.
+fn scan_both_ways_counting(path: &Path) -> [(ScannedEntry, u64); 2] {
+    [false, true].map(|one_by_one| {
+        let options = ScanOptions {
+            one_by_one,
+            ..ScanOptions::default()
+        };
+        let (progress, cancel) = (Progress::default(), AtomicBool::new(false));
+        let found = scan(path, &options, &progress, &cancel).expect("scan failed");
+        (found, progress.errors.into_inner())
+    })
+}
+
+/// Everything known about each entry, one line each, in the same order for equal folders.
+fn describe(entry: &ScannedEntry, inside: &str, lines: &mut Vec<String>) {
+    let path = format!("{inside}/{}", entry.name.to_string_lossy());
+    lines.push(format!(
+        "{path} {:?} {} bytes, {} files, changed {}, {:?}",
+        entry.kind, entry.size, entry.file_count, entry.modified, entry.flags
+    ));
+    for child in &entry.children {
+        describe(child, &path, lines);
+    }
+    if inside.is_empty() {
+        lines.sort();
+    }
+}
+
+fn assert_same(ways: &[ScannedEntry; 2]) -> usize {
+    let [fast, slow] = ways.each_ref().map(|entry| {
+        let mut lines = Vec::new();
+        describe(entry, "", &mut lines);
+        lines
+    });
+    assert_eq!(fast, slow);
+    fast.len()
+}
+
+/// Reading many files at once (macOS) finds the same as asking about each.
+#[cfg(unix)]
+#[test]
+fn both_ways_of_listing_find_the_same() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("a/b c/ünï “cödé” 🐹")).unwrap();
+    fs::create_dir(root.join("empty")).unwrap();
+    write_file(&root.join("a/b c/ünï “cödé” 🐹/日本.txt"), 70_000);
+    write_file(&root.join("nothing"), 0);
+    write_file(&root.join("a/new\nline"), 5_000);
+    write_file(&root.join("a/linked"), 200_000);
+    // In the same folder, so that whichever comes first, only one of the two counts.
+    fs::hard_link(root.join("a/linked"), root.join("a/linked again")).unwrap();
+    std::os::unix::fs::symlink("/usr", root.join("to a folder")).unwrap();
+    std::os::unix::fs::symlink("nowhere", root.join("to nothing")).unwrap();
+    let sparse = fs::File::create(root.join("sparse")).unwrap();
+    sparse.set_len(50_000_000).unwrap();
+    let old = fs::File::create(root.join("old")).unwrap();
+    let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(86_400);
+    old.set_modified(long_ago).unwrap();
+    let _socket = std::os::unix::net::UnixListener::bind(root.join("socket")).unwrap();
+
+    let ways = scan_both_ways(root);
+    let expected = 1 + 4 + 10; // the folder itself, the folders and the rest
+    assert_eq!(assert_same(&ways), expected);
+    assert_eq!(ways[0].file_count, 10);
+}
+
+/// Folders that are closed in different ways are reported the same both ways.
+#[cfg(unix)]
+#[test]
+fn both_ways_of_listing_report_closed_folders_the_same() {
+    use std::os::unix::fs::PermissionsExt;
+    if is_root() {
+        return; // the superuser can read everything, so there is nothing to test
+    }
+    let dir = tempfile::tempdir().unwrap();
+    // Closed; names can be read but nothing about them; the other way around.
+    let closed = [
+        ("closed", 0o000),
+        ("names only", 0o444),
+        ("no names", 0o111),
+    ];
+    let set = |name: &str, mode| {
+        fs::set_permissions(dir.path().join(name), fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for (name, mode) in closed {
+        fs::create_dir(dir.path().join(name)).unwrap();
+        write_file(&dir.path().join(name).join("one"), 1_000);
+        write_file(&dir.path().join(name).join("two"), 1_000);
+        set(name, mode);
+    }
+    let ways = scan_both_ways_counting(dir.path());
+    // Open them again first, so the folder can be cleaned up even if an assert fails.
+    for (name, _) in closed {
+        set(name, 0o755);
+    }
+    let [(fast, fast_errors), (slow, slow_errors)] = ways;
+    assert_same(&[fast, slow]);
+    // One for each folder that didn't open, and one for each of the two names.
+    assert_eq!((fast_errors, slow_errors), (4, 4));
+}
+
+/// What one scan says about an entry. Folder totals are left out: they change with
+/// anything inside.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Copy, Debug)]
+struct Facts {
+    kind: NodeKind,
+    size: u64,
+    modified: u64,
+    /// Unreadable, on another volume.
+    closed: (bool, bool),
+    hard_link_duplicate: bool,
+}
+
+#[cfg(target_os = "macos")]
+impl Facts {
+    /// Of a hard-linked file any one link can carry the size: whichever is found first.
+    fn same(&self, other: &Facts) -> bool {
+        let one_is_duplicate = self.hard_link_duplicate || other.hard_link_duplicate;
+        self.kind == other.kind
+            && self.modified == other.modified
+            && self.closed == other.closed
+            && (one_is_duplicate || self.size == other.size)
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn collect_facts(
+    entry: &ScannedEntry,
+    path: &Path,
+    all: &mut std::collections::HashMap<std::path::PathBuf, Facts>,
+) {
+    let facts = Facts {
+        kind: entry.kind,
+        size: if entry.kind == NodeKind::Dir {
+            0
+        } else {
+            entry.size
+        },
+        modified: entry.modified,
+        closed: (entry.flags.unreadable, entry.flags.other_volume),
+        hard_link_duplicate: entry.flags.hard_link_duplicate,
+    };
+    assert!(
+        all.insert(path.to_path_buf(), facts).is_none(),
+        "found twice: {}",
+        path.display()
+    );
+    for child in &entry.children {
+        collect_facts(child, &path.join(&child.name), all);
+    }
+}
+
+/// Where macOS keeps the files it downloads for itself.
+#[cfg(target_os = "macos")]
+const ASSETS: &str = "/System/Library/AssetsV2";
+
+/// Scans the whole startup disk both ways. Reads the real machine and takes minutes, so it
+/// is skipped by default. Run it from a terminal with Full Disk Access (macOS may ask
+/// about private folders otherwise), and only this one, as others use the real Trash:
+///
+///     cargo test --release -p cleaning-kits-sweep --test scanner_tests -- --ignored --nocapture whole_disk
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore]
+fn whole_disk_is_the_same_both_ways() {
+    // Files change meanwhile. So scan fast, slow and fast again: what the fast scans agree
+    // on, but the slow one does not, is a real difference.
+    let [before, slow, after] = [false, true, false].map(|one_by_one| {
+        let options = ScanOptions {
+            one_by_one,
+            ..ScanOptions::default()
+        };
+        let (progress, cancel) = (Progress::default(), AtomicBool::new(false));
+        let found = scan(Path::new("/"), &options, &progress, &cancel).expect("scan failed");
+        let mut all = std::collections::HashMap::new();
+        collect_facts(&found, Path::new("/"), &mut all);
+        println!(
+            "one by one: {one_by_one}, {} entries, {} bytes, {} errors",
+            all.len(),
+            found.size,
+            progress.errors.into_inner()
+        );
+        all
+    });
+
+    let mut differences = Vec::new();
+    for (path, facts) in &before {
+        let Some(again) = after.get(path) else {
+            continue;
+        };
+        let slow = slow.get(path);
+        // macOS lays small disk images over some folders of its own, and reading many
+        // entries at once gives the date of the folder underneath. See `system::bulk`.
+        let only_date = slow.is_some_and(|slow| {
+            let modified = facts.modified;
+            Facts { modified, ..*slow }.same(facts)
+        });
+        if only_date && facts.kind == NodeKind::Dir && path.starts_with(ASSETS) {
+            continue;
+        }
+        if facts.same(again) && slow.is_none_or(|slow| !slow.same(facts)) {
+            differences.push(format!(
+                "{}: {facts:?}, one by one: {slow:?}",
+                path.display()
+            ));
+        }
+    }
+    for path in slow.keys() {
+        // Something that came and went during the slow scan is not there any more.
+        let missed = !before.contains_key(path) && !after.contains_key(path);
+        if missed && path.symlink_metadata().is_ok() {
+            differences.push(format!("{}: only found one by one", path.display()));
+        }
+    }
+    assert!(differences.is_empty(), "{}", differences.join("\n"));
+
+    let inside = |top: &str| {
+        let is_inside = |path: &&std::path::PathBuf| path.parent() == Some(Path::new(top));
+        before.keys().filter(is_inside).count()
+    };
+    assert!(inside("/Users") > 0 && inside("/Applications") > 0);
+    // The same files again, and what is not a disk at all.
+    for closed in ["/System/Volumes/Data", "/dev"] {
+        assert!(before[Path::new(closed)].closed.1, "{closed} was entered");
+        assert_eq!(inside(closed), 0, "{closed} was entered");
+    }
 }

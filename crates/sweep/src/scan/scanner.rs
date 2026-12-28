@@ -5,15 +5,17 @@
 //! - A file with several hard links is counted once (the first place we see it).
 //! - Symbolic links are listed but never followed.
 //! - Other volumes are not entered unless `ScanOptions::cross_volumes` is set.
-//! - Folders we cannot read are kept, marked `unreadable` and counted.
+//! - Folders we cannot read are kept, marked `unreadable` and counted. The few macOS
+//!   won't even describe are only counted.
 
 use crate::scan::tree::{Flags, NodeKind};
+use crate::system::listing::{self, Listed, Method};
 use crate::system::locks::Locks;
 use crate::system::platform;
 use rayon::prelude::*;
 use std::collections::HashSet;
 use std::ffi::OsString;
-use std::fs::{self, Metadata};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -23,6 +25,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 pub struct ScanOptions {
     /// Also scan other disks that are mounted inside the folder.
     pub cross_volumes: bool,
+    /// Ask about each file on its own, also where macOS can tell about many at once.
+    /// Slower with the same result, so only of use to compare the two.
+    pub one_by_one: bool,
 }
 
 /// One scanned file or folder, before it is stored in the final `Tree`.
@@ -164,9 +169,10 @@ pub fn scan(
     fs::read_dir(root).map_err(cannot_read)?;
 
     let info = platform::entry_info(&meta);
+    let device = info.device;
     let rules = platform::volume_rules(root);
     let mut allowed_devices = rules.extra_devices;
-    allowed_devices.push(info.device);
+    allowed_devices.push(device);
 
     let scanner = Scanner {
         options,
@@ -196,12 +202,20 @@ pub fn scan(
         .stack_size(16 * 1024 * 1024)
         .build()
         .map_err(ScanError::Threads)?;
-    let result = pool.install(|| scanner.scan_dir(root, root_entry));
+    let result = pool.install(|| scanner.scan_dir(root, root_entry, scanner.volume(root, device)));
 
     if cancel.load(Ordering::Relaxed) {
         return Err(ScanError::Cancelled);
     }
     Ok(result)
+}
+
+/// The volume a folder is on.
+#[derive(Clone, Copy)]
+struct Volume {
+    device: u64,
+    /// How to list the folders on it.
+    method: Method,
 }
 
 struct Scanner<'a> {
@@ -217,15 +231,25 @@ struct Scanner<'a> {
 }
 
 impl Scanner<'_> {
+    /// The volume the folder at `path` is on, whose number is `device`.
+    fn volume(&self, path: &Path, device: u64) -> Volume {
+        let method = if self.options.one_by_one {
+            Method::Portable
+        } else {
+            Method::for_volume_of(path)
+        };
+        Volume { device, method }
+    }
+
     /// Reads one folder, then scans its subfolders in parallel.
-    fn scan_dir(&self, path: &Path, mut dir: ScannedEntry) -> ScannedEntry {
+    fn scan_dir(&self, path: &Path, mut dir: ScannedEntry, volume: Volume) -> ScannedEntry {
         if self.cancel.load(Ordering::Relaxed) {
             return dir;
         }
         self.progress.dirs.fetch_add(1, Ordering::Relaxed);
 
-        let entries = match fs::read_dir(path) {
-            Ok(entries) => entries,
+        let listing = match listing::list(path, volume.method, self.cancel) {
+            Ok(listing) => listing,
             Err(err) => {
                 dir.flags.unreadable = true;
                 dir.flags.lock = self.locks.why(path, &err);
@@ -233,27 +257,27 @@ impl Scanner<'_> {
                 return dir;
             }
         };
+        self.progress
+            .errors
+            .fetch_add(listing.errors, Ordering::Relaxed);
 
         let mut subdirs = Vec::new();
-        for entry in entries {
-            // A folder can hold a huge number of items; stop reading it when cancelled.
+        for entry in listing.entries {
+            // A folder can hold a huge number of items; stop measuring it when cancelled.
             if self.cancel.load(Ordering::Relaxed) {
                 return dir;
             }
-            // An entry can vanish or fail between listing and reading; skip it.
-            let Ok(entry) = entry else {
-                self.progress.errors.fetch_add(1, Ordering::Relaxed);
-                continue;
-            };
-            // `DirEntry::metadata` does not follow symlinks, which is what we want.
-            let Ok(meta) = entry.metadata() else {
-                self.progress.errors.fetch_add(1, Ordering::Relaxed);
-                continue;
-            };
-            let child_path = entry.path();
-            let child = self.measure(entry.file_name(), &child_path, &meta);
+            let device = entry.info.device;
+            let child = self.measure(entry, path);
             if child.kind == NodeKind::Dir && !child.flags.other_volume {
-                subdirs.push((child_path, child));
+                let child_path = path.join(&child.name);
+                // Another volume can have another file system.
+                let volume = if device == volume.device {
+                    volume
+                } else {
+                    self.volume(&child_path, device)
+                };
+                subdirs.push((child_path, child, volume));
             } else {
                 dir.children.push(child);
             }
@@ -262,7 +286,11 @@ impl Scanner<'_> {
         // Scan subfolders on whichever threads are free (rayon shares the work).
         let scanned: Vec<ScannedEntry> = subdirs
             .into_par_iter()
-            .map(|(child_path, child)| self.scan_dir(&child_path, child))
+            .filter_map(|(child_path, child, volume)| {
+                let child = self.scan_dir(&child_path, child, volume);
+                let left_out = child.flags.unreadable && is_off_limits(&child_path);
+                (!left_out).then_some(child)
+            })
             .collect();
         dir.children.extend(scanned);
 
@@ -271,20 +299,9 @@ impl Scanner<'_> {
         dir
     }
 
-    /// Measures one entry (without looking inside folders yet).
-    fn measure(&self, name: OsString, path: &Path, meta: &Metadata) -> ScannedEntry {
-        let info = platform::entry_info(meta);
-        let file_type = meta.file_type();
-        let kind = if file_type.is_symlink() {
-            NodeKind::Symlink
-        } else if file_type.is_dir() {
-            NodeKind::Dir
-        } else if file_type.is_file() {
-            NodeKind::File
-        } else {
-            NodeKind::Other
-        };
-
+    /// Measures one entry of the folder at `parent` (without looking inside folders yet).
+    fn measure(&self, entry: Listed, parent: &Path) -> ScannedEntry {
+        let Listed { name, kind, info } = entry;
         let mut entry = ScannedEntry {
             name,
             kind,
@@ -296,7 +313,10 @@ impl Scanner<'_> {
         };
 
         if kind == NodeKind::Dir {
-            let skipped = self.skip_paths.iter().any(|skip| skip == path);
+            let skipped = self
+                .skip_paths
+                .iter()
+                .any(|skip| skip.file_name() == Some(&entry.name) && skip.parent() == Some(parent));
             let other_volume = !self.allowed_devices.contains(&info.device);
             if skipped || (other_volume && !self.options.cross_volumes) {
                 // Its space belongs to another volume, so it adds nothing here.
@@ -317,5 +337,64 @@ impl Scanner<'_> {
     /// Remembers a hard-linked file. Returns false if we had already seen it.
     fn first_time_seen(&self, device: u64, inode: u64) -> bool {
         self.seen_hard_links.lock().unwrap().insert((device, inode))
+    }
+}
+
+/// Whether macOS refuses to tell anything at all about the item at `path`, as for some
+/// folders of its own services. They count as an error and are left out: asking about
+/// each file never finds them, but asking about many at once does.
+fn is_off_limits(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_err_and(|err| platform::is_privacy_block(&err))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+    use crate::system::bulk;
+
+    /// When reading a folder fails halfway it is read again, and nothing counts twice.
+    #[test]
+    fn starting_a_folder_over_counts_nothing_twice() {
+        const ROOM: usize = 300;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for n in 0..200 {
+            fs::write(root.join(format!("{n}")), [1; 100]).unwrap();
+        }
+        fs::hard_link(root.join("0"), root.join("link")).unwrap();
+        let cancel = AtomicBool::new(false);
+        let in_bulk = || bulk::list_with(root, &cancel, &mut [0; ROOM]);
+        // There is room for the short names, but not for a long one.
+        assert_eq!(in_bulk().unwrap().entries.len(), 201);
+        fs::write(root.join("x".repeat(250)), [1; 100]).unwrap();
+        assert!(in_bulk().is_err());
+
+        let scan_with = |method| {
+            let progress = Progress::default();
+            let scanner = Scanner {
+                options: &ScanOptions::default(),
+                progress: &progress,
+                cancel: &cancel,
+                locks: Locks::here(),
+                allowed_devices: vec![platform::entry_info(&fs::metadata(root).unwrap()).device],
+                skip_paths: Vec::new(),
+                seen_hard_links: Mutex::new(HashSet::new()),
+            };
+            let device = scanner.allowed_devices[0];
+            let top = ScannedEntry::dir("top", Vec::new());
+            let found = scanner.scan_dir(root, top, Volume { device, method });
+            let duplicates = found
+                .children
+                .iter()
+                .filter(|c| c.flags.hard_link_duplicate);
+            let counted = [&progress.files, &progress.bytes, &progress.errors]
+                .map(|count| count.load(Ordering::Relaxed));
+            (found.size, found.file_count, duplicates.count(), counted)
+        };
+        let found = scan_with(Method::BulkWithRoomFor(ROOM));
+        assert_eq!(found, scan_with(Method::Portable));
+        let (size, files, duplicates, counted) = found;
+        assert_eq!((files, duplicates), (202, 1));
+        assert_eq!(counted, [202, size, 0]);
     }
 }
