@@ -12,7 +12,7 @@ use kit::window_buttons::WindowButtons;
 use std::time::Duration;
 
 /// A section of the hub: one app's screen.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
     #[default]
     Disk = 0,
@@ -86,12 +86,12 @@ pub struct App {
     helper_section: Option<Section>,
 }
 
-/// What is kept between runs: the theme, the section, and each screen's own settings.
+/// What is kept between runs: the theme and each screen's own settings. Not the section:
+/// the hub always opens on Explore Disk.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct Settings {
     theme_id: ThemeChoice,
-    section: Section,
     disk: disksweep::ui::ScreenSettings,
     dev: devsweep::ui::ScreenSettings,
     apps: leftovers::ui::ScreenSettings,
@@ -99,7 +99,7 @@ struct Settings {
 }
 
 impl App {
-    /// The hub as it was left.
+    /// The hub with what was kept, on Explore Disk.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let settings: Settings = cc
             .storage
@@ -124,7 +124,6 @@ impl App {
             disk: disksweep::ui::Screen::new(settings.disk),
             dev: devsweep::ui::Screen::new(settings.dev),
             apps: leftovers::ui::Screen::new(settings.apps),
-            section: settings.section,
             window_buttons: WindowButtons::new(cc),
             theme: settings.theme_id,
             helper: flows::Helper::new(settings.helper),
@@ -331,7 +330,6 @@ impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         let settings = Settings {
             theme_id: self.theme,
-            section: self.section,
             disk: self.disk.settings(),
             dev: self.dev.settings(),
             apps: self.apps.settings(),

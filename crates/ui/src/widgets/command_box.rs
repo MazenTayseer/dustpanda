@@ -12,7 +12,8 @@ pub fn command_box(ui: &mut Ui, command: &str, width: f32, copy: bool) -> bool {
     let height = if copy { 38.0 } else { 28.0 };
     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     // The ground first, so the Copy button draws over it.
-    ui.painter().rect_filled(rect, p.r_control, p.sunk);
+    ui.painter()
+        .rect_filled(rect, theme::radius::CONTROL, p.sunk);
     let mut copied = false;
     let mut right = rect.right() - 10.0;
     if copy {

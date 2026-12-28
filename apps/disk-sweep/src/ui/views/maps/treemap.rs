@@ -59,9 +59,9 @@ pub fn treemap(
         let r = at(t).shrink(1.0);
         match t.kind {
             TileKind::Group => paint_group(&painter, r, p),
-            _ if is_hidden(t) => widgets::paint_hatch(&painter, r, p.r_tile, p),
+            _ if is_hidden(t) => widgets::paint_hatch(&painter, r, theme::radius::TILE, p),
             _ => {
-                painter.rect_filled(r, p.r_tile, color);
+                painter.rect_filled(r, theme::radius::TILE, color);
             }
         }
     }
@@ -99,7 +99,7 @@ pub fn treemap(
         let r = frame_rect(t, at(t));
         painter.rect_stroke(
             r.shrink(1.0),
-            p.r_tile,
+            theme::radius::TILE,
             Stroke::new(2.5, p.got),
             egui::StrokeKind::Inside,
         );
@@ -111,7 +111,7 @@ pub fn treemap(
     if let Some(t) = hovered.map(|i| &tiles[i]).filter(|t| t.depth > 0) {
         painter.rect_stroke(
             frame_rect(t, at(t)).shrink(1.0),
-            p.r_tile,
+            theme::radius::TILE,
             Stroke::new(1.5, p.tm_hover),
             egui::StrokeKind::Inside,
         );
@@ -120,13 +120,13 @@ pub fn treemap(
         let r = frame_rect(t, at(t));
         painter.rect_stroke(
             r,
-            p.r_tile,
+            theme::radius::TILE,
             Stroke::new(3.0, p.text),
             egui::StrokeKind::Inside,
         );
         painter.rect_stroke(
             r.shrink(3.0),
-            p.r_tile,
+            theme::radius::TILE,
             Stroke::new(1.0, p.map_bg()),
             egui::StrokeKind::Inside,
         );
@@ -208,7 +208,7 @@ fn treemap_mesh(tiles: &[Tile], colors: &[Color32], origin: Pos2) -> Mesh {
 
 /// "Small items" tiles: quiet, with diagonal stripes, so they don't rely on color alone.
 fn paint_group(painter: &egui::Painter, r: Rect, p: &theme::Palette) {
-    painter.rect_filled(r, p.r_tile, p.tm_group);
+    painter.rect_filled(r, theme::radius::TILE, p.tm_group);
     let clip = painter.with_clip_rect(r.intersect(painter.clip_rect()));
     let mut x = r.left() - r.height();
     while x < r.right() {

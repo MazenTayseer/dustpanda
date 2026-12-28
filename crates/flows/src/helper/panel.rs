@@ -207,7 +207,7 @@ pub(super) fn model_choices(
     effort: Effort,
 ) -> Option<(Model, Effort)> {
     let mut chosen = (model, effort);
-    menu::dropdown(button, align, 232.0, |ui| {
+    menu::dropdown(button, align, 216.0, |ui| {
         menu::heading(ui, "Model");
         for choice in Model::ALL {
             let mut item = menu::Item::choice(choice == model, choice.name());
@@ -223,7 +223,7 @@ pub(super) fn model_choices(
             ui,
             "Effort",
             effort.name(),
-            (138.0, Effort::ALL.len()),
+            (132.0, Effort::ALL.len()),
             |ui| {
                 for choice in Effort::ALL {
                     let item = menu::Item::choice(choice == effort, choice.name());
@@ -257,7 +257,7 @@ fn off(ui: &mut Ui, p: &Palette, did: &mut Vec<Did>) {
         );
         Frame::new()
             .fill(p.sunk)
-            .corner_radius(p.r_control)
+            .corner_radius(theme::radius::CONTROL)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -437,7 +437,7 @@ fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat, did: &mut Vec<Did>) {
                     }
                     Frame::new()
                         .fill(p.sunk)
-                        .corner_radius(p.r_panel)
+                        .corner_radius(theme::radius::PANEL)
                         .inner_margin(Margin::symmetric(12, 8))
                         .show(ui, |ui| {
                             ui.set_max_width(ui.available_width() * 0.85);
@@ -453,10 +453,8 @@ fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat, did: &mut Vec<Did>) {
                 });
             }
             Entry::Assistant(text) => {
-                ui.add(
-                    egui::Label::new(RichText::new(text).font(theme::text::body()).color(p.text))
-                        .wrap(),
-                );
+                let text = widgets::code_text(p, text, theme::text::body(), p.text);
+                ui.add(egui::Label::new(text).wrap());
             }
             // One line for all it looked at in a row, at the first of them.
             Entry::Looked(_) if index > 0 && is_step(&chat.entries[index - 1]) => {}
@@ -517,7 +515,7 @@ fn suggestion(ui: &mut Ui, p: &Palette, entry: usize, card: &Suggestion, did: &m
     Frame::new()
         .fill(p.bg)
         .stroke(Stroke::new(1.0, p.border))
-        .corner_radius(p.r_panel)
+        .corner_radius(theme::radius::PANEL)
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -554,14 +552,9 @@ fn suggestion(ui: &mut Ui, p: &Palette, entry: usize, card: &Suggestion, did: &m
                             });
                         });
                         if !item.reason.is_empty() {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(&item.reason)
-                                        .font(theme::text::caption())
-                                        .color(p.text_muted),
-                                )
-                                .wrap(),
-                            );
+                            let font = theme::text::caption();
+                            let reason = widgets::code_text(p, &item.reason, font, p.text_muted);
+                            ui.add(egui::Label::new(reason).wrap());
                         }
                     });
                 });
@@ -612,7 +605,7 @@ fn ask(ui: &mut Ui, p: &Palette, settings: HelperSettings, chat: &mut Chat, did:
     let can_send = chat.can_send();
     Frame::new()
         .stroke(Stroke::new(1.0, p.border_strong))
-        .corner_radius(p.r_control)
+        .corner_radius(theme::radius::CONTROL)
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());

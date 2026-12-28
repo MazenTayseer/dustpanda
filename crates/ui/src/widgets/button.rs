@@ -21,8 +21,6 @@ pub enum Kind {
     Danger,
     /// Outlined in red: the second, riskier choice next to a safe one.
     DangerOutline,
-    /// Flat and muted: a main action that has nothing to act on yet.
-    Idle,
 }
 
 /// A button with a text label.
@@ -52,6 +50,40 @@ fn button_with(
     height: f32,
     width: Option<f32>,
 ) -> Response {
+    button_colored(ui, text, enabled, height, width, |p, hovered, pressed| {
+        let (fill, stroke, ink) = colors(p, kind, hovered, pressed);
+        let fade = |c: Color32| if enabled { c } else { c.gamma_multiply(0.45) };
+        (fade(fill), fade(stroke), fade(ink))
+    })
+}
+
+/// A main action inside a field, at least as wide as `size`: flat and muted until there is
+/// something to act on, then the solid main button. `ready` is how far it is between the two.
+pub(super) fn button_in_field(
+    ui: &mut Ui,
+    text: &str,
+    enabled: bool,
+    ready: f32,
+    size: Vec2,
+) -> Response {
+    button_colored(ui, text, enabled, size.y, Some(size.x), |p, over, down| {
+        let quiet = theme::mix(p.field(), p.text, 0.08);
+        let (fill, _, ink) = colors(p, Kind::Primary, over, down);
+        let fill = theme::mix(quiet, fill, ready);
+        (fill, fill, theme::mix(p.text_muted, ink, ready))
+    })
+}
+
+/// A button in the (fill, border, text) that `colors` gives for whether the pointer is on it
+/// and whether it is held down.
+fn button_colored(
+    ui: &mut Ui,
+    text: &str,
+    enabled: bool,
+    height: f32,
+    width: Option<f32>,
+    colors: impl FnOnce(&Palette, bool, bool) -> (Color32, Color32, Color32),
+) -> Response {
     let p = theme::palette_in(ui);
     let galley = ui.painter().layout_no_wrap(
         text.to_string(),
@@ -70,25 +102,18 @@ fn button_with(
     response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, text));
 
     if ui.is_rect_visible(rect) {
-        let (fill, stroke, ink) = colors(
-            p,
-            kind,
-            response.hovered() && enabled,
-            response.is_pointer_button_down_on(),
-        );
-        // An idle one is already as quiet as it should be.
-        let faded = !enabled && kind != Kind::Idle;
-        let fade = |c: Color32| if faded { c.gamma_multiply(0.45) } else { c };
-        let radius = CornerRadius::from(p.r_control);
+        let hovered = response.hovered() && enabled;
+        let (fill, stroke, ink) = colors(p, hovered, response.is_pointer_button_down_on());
+        let radius = CornerRadius::from(theme::radius::CONTROL);
         ui.painter().rect(
             rect,
             radius,
-            fade(fill),
-            Stroke::new(1.0, fade(stroke)),
+            fill,
+            Stroke::new(1.0, stroke),
             StrokeKind::Inside,
         );
         let pos = rect.center() - galley.size() / 2.0;
-        ui.painter().galley(pos, galley, fade(ink));
+        ui.painter().galley(pos, galley, ink);
     }
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
@@ -163,7 +188,6 @@ pub(super) fn colors(
             };
             (fill, p.danger_ink, p.danger_ink)
         }
-        Kind::Idle => (p.sunk, p.sunk, p.text_muted),
     }
 }
 
@@ -204,7 +228,7 @@ pub fn split_button(
     let base = if p.dark { Color32::TRANSPARENT } else { p.bg };
     ui.painter().rect(
         rect,
-        p.r_control,
+        theme::radius::CONTROL,
         fade(base),
         Stroke::new(1.0, fade(stroke)),
         StrokeKind::Inside,
@@ -213,8 +237,8 @@ pub fn split_button(
         (
             &main,
             CornerRadius {
-                nw: p.r_control,
-                sw: p.r_control,
+                nw: theme::radius::CONTROL,
+                sw: theme::radius::CONTROL,
                 ne: 0,
                 se: 0,
             },
@@ -224,8 +248,8 @@ pub fn split_button(
             CornerRadius {
                 nw: 0,
                 sw: 0,
-                ne: p.r_control,
-                se: p.r_control,
+                ne: theme::radius::CONTROL,
+                se: theme::radius::CONTROL,
             },
         ),
     ] {
@@ -311,7 +335,7 @@ fn icon_button_with(
         };
         ui.painter().rect(
             rect,
-            p.r_control,
+            theme::radius::CONTROL,
             fill,
             Stroke::new(1.0, border),
             StrokeKind::Inside,
@@ -364,7 +388,7 @@ pub fn toggle_button(ui: &mut Ui, icon: Icon, label: &str, on: bool) -> Response
         );
         ui.painter().rect(
             rect,
-            p.r_control,
+            theme::radius::CONTROL,
             fill,
             Stroke::new(1.0, border),
             StrokeKind::Inside,
@@ -406,7 +430,7 @@ pub fn primary_icon_button(
         } else {
             (p.sunk, p.text_faint)
         };
-        ui.painter().rect_filled(rect, p.r_control, fill);
+        ui.painter().rect_filled(rect, theme::radius::CONTROL, fill);
         let icon_rect = Rect::from_center_size(rect.center(), Vec2::splat(size * 0.4375));
         icons::paint(ui.painter(), icon_rect, icon, ink);
     }
@@ -476,7 +500,7 @@ pub fn small_icon_button(ui: &mut Ui, icon: Icon, label: &str, height: f32) -> R
         );
         ui.painter().rect(
             rect,
-            p.r_control,
+            theme::radius::CONTROL,
             fill,
             Stroke::new(1.0, edge),
             StrokeKind::Inside,
@@ -536,7 +560,8 @@ pub fn menu_button_up_to(
     if ui.is_rect_visible(rect) {
         if response.hovered() || response.has_focus() || menu_shows(&response) {
             let tint = hover_tint(p, response.is_pointer_button_down_on());
-            ui.painter().rect_filled(rect, p.r_control.min(6), tint);
+            ui.painter()
+                .rect_filled(rect, theme::radius::CONTROL.min(6), tint);
         }
         let y = rect.center().y;
         let mut x = rect.left() + MENU_BUTTON_INSET;

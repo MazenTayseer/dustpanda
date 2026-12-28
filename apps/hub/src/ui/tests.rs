@@ -149,7 +149,9 @@ fn the_rail_switches_between_the_three_sections() {
         harness.get_by_label("Dev Cleanup").click();
         harness.run_steps(3);
         assert_eq!(harness.state().section, Section::Dev);
-        harness.get_by_label("Clear what your build tools rebuild");
+        harness.get_by_label(
+            "Finds what your tools can make or download again. You choose what goes.",
+        );
         screenshot(&mut harness, &format!("dev-{name}"));
 
         harness.get_by_label("Uninstall Apps").click();
@@ -222,7 +224,7 @@ fn picks_from_two_sections_wait_in_one_basket_and_are_removed_together() {
 }
 
 #[test]
-fn the_section_and_each_screens_settings_survive_a_restart() {
+fn a_restart_keeps_each_screens_settings_and_opens_on_explore_disk() {
     // Daylight, since Ember is what a fresh install has anyway.
     let mut harness = harness(Theme::Dark);
     harness.state_mut().disk = disksweep::ui::Screen::new(disksweep::ui::ScreenSettings {
@@ -240,6 +242,10 @@ fn the_section_and_each_screens_settings_survive_a_restart() {
     harness.run_steps(2);
     let mut storage = MemoryStorage::default();
     eframe::App::save(harness.state_mut(), &mut storage);
+    // Settings from when the section was saved, too, still load.
+    let saved = eframe::Storage::get_string(&storage, eframe::APP_KEY).unwrap();
+    let older = saved.replacen('(', "(section:Dev,", 1);
+    eframe::Storage::set_string(&mut storage, eframe::APP_KEY, older);
 
     let storage: &'static MemoryStorage = Box::leak(Box::new(storage));
     let reopened = Harness::builder()
@@ -250,7 +256,7 @@ fn the_section_and_each_screens_settings_survive_a_restart() {
             // No frame runs, so Tidybara Apps never starts looking through this computer's apps.
             App::new(cc)
         });
-    assert_eq!(reopened.state().section, Section::Dev);
+    assert_eq!(reopened.state().section, Section::Disk);
     assert!(reopened.state().disk.settings().map == disksweep::ui::MapView::Treemap);
     assert!(reopened.state().dev.settings().sort == devsweep::ui::SortBy::Size);
     assert_eq!(theme::active(&reopened.ctx), theme::ThemeId::Daylight);

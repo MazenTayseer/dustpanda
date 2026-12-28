@@ -2,13 +2,13 @@
 //!
 //! Set `DISKSWEEP_SCREENSHOTS=<folder>` to also save a picture of each screen there.
 
-use super::screens::welcome::HINT;
 use super::views::MapView;
 use super::{Action, App, theme};
 use eframe::egui::{self, Theme};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use flows::Screen as _;
+use flows::first_page::{self, Click, HINT};
 use kit::widgets::ToastKind;
 use std::fs;
 use std::time::{Duration, Instant};
@@ -296,7 +296,7 @@ fn the_first_question_says_it_turns_the_helper_on_and_is_answered_after_the_scan
         harness.step();
         let screen = &harness.state().screen;
         assert_eq!(
-            screen.waiting_question.as_deref(),
+            screen.start.waiting.as_deref(),
             Some("What’s safe to clear?")
         );
         finish_scan(&mut harness);
@@ -305,7 +305,7 @@ fn the_first_question_says_it_turns_the_helper_on_and_is_answered_after_the_scan
         harness.get_by_label("What’s safe to clear?");
         let helper = &harness.state().helper;
         assert!(helper.is_open() && helper.settings().turned_on);
-        assert!(harness.state().screen.waiting_question.is_none());
+        assert!(harness.state().screen.start.waiting.is_none());
         screenshot(&mut harness, &format!("welcome-answered-{name}"));
     }
 }
@@ -344,7 +344,7 @@ fn once_on_a_question_scans_without_asking_again() {
         choose_place(&mut harness, "Home");
         type_question(&mut harness, "What is old?");
         screenshot(&mut harness, &format!("welcome-on-ask-{name}"));
-        harness.get_by_label("Ask");
+        harness.get_by_label("Scan & Ask");
         assert!(harness.query_by_label("What it sends").is_none());
         harness.get_by_label("Clear the question").click();
         harness.run_steps(2);
@@ -355,7 +355,7 @@ fn once_on_a_question_scans_without_asking_again() {
         harness.key_press(egui::Key::Enter);
         harness.step();
         let screen = &harness.state().screen;
-        assert_eq!(screen.waiting_question.as_deref(), Some("What is old?"));
+        assert_eq!(screen.start.waiting.as_deref(), Some("What is old?"));
         finish_scan(&mut harness);
     }
 }
@@ -417,7 +417,7 @@ fn a_recent_scan_takes_the_question_along_but_never_turns_the_helper_on() {
     harness.run_steps(2);
     harness.get_by_label_contains(&again).click();
     harness.step();
-    assert!(harness.state().screen.waiting_question.is_some());
+    assert!(harness.state().screen.start.waiting.is_some());
     finish_scan(&mut harness);
 }
 
@@ -427,9 +427,10 @@ struct Shown {
     offer: flows::helper::Offer,
     /// The path of the scan that runs, 184 GB in.
     scan: Option<&'static str>,
-    waiting: Option<&'static str>,
-    start: super::screens::welcome::Start,
-    actions: Vec<Action>,
+    /// Things ease into place instead of standing still.
+    moves: bool,
+    start: first_page::Start,
+    clicks: Vec<Click>,
 }
 
 impl Default for Shown {
@@ -442,9 +443,9 @@ impl Default for Shown {
                 ..Default::default()
             },
             scan: None,
-            waiting: None,
+            moves: false,
             start: Default::default(),
-            actions: Vec::new(),
+            clicks: Vec::new(),
         }
     }
 }
@@ -453,6 +454,7 @@ fn first_page(theme_kind: Theme, shown: Shown) -> Harness<'static, Shown> {
     const GB: u64 = 1_000_000_000;
     let mut harness = Harness::builder()
         .with_size(shown.size)
+        .with_step_dt(1.0 / 60.0)
         .wgpu()
         .build_ui_state(
             move |ui, shown: &mut Shown| {
@@ -462,7 +464,7 @@ fn first_page(theme_kind: Theme, shown: Shown) -> Harness<'static, Shown> {
                 };
                 theme::apply(ui.ctx(), id);
                 // Stands still in pictures.
-                kit::motion::set_reduced(ui.ctx(), true);
+                kit::motion::set_reduced(ui.ctx(), !shown.moves);
                 let ground = theme::palette(ui.ctx()).ground;
                 ui.painter().rect_filled(ui.max_rect(), 0, ground);
                 let volume = |name: &str, mount: &str, total: u64, free: u64| Volume {
@@ -498,21 +500,50 @@ fn first_page(theme_kind: Theme, shown: Shown) -> Harness<'static, Shown> {
                     errors: 0,
                     elapsed: Duration::from_millis(6_400),
                 });
-                let page = super::screens::welcome::Page {
+                let page = super::screens::welcome::Welcome {
                     places: &places,
                     recent: &recent,
                     now: 100 * DAY,
                     offer: shown.offer,
                     surface: kit::frame::Surface::Panels,
                     scan: status.as_ref(),
-                    waiting: shown.waiting,
                 };
-                super::screens::welcome::show(ui, &page, &mut shown.start, &mut shown.actions);
+                let click = super::screens::welcome::show(ui, &page, &mut shown.start);
+                shown.clicks.extend(click);
             },
             shown,
         );
     harness.run_steps(3);
     harness
+}
+
+/// The line around the question box runs from the sparkle to the far corner, and typing
+/// moves nothing.
+#[test]
+fn the_question_box_draws_its_line_when_it_is_chosen() {
+    for (theme_kind, theme) in [(Theme::Light, "daylight"), (Theme::Dark, "ember")] {
+        let shown = Shown {
+            moves: true,
+            ..Default::default()
+        };
+        let mut harness = first_page(theme_kind, shown);
+        harness.run_steps(20);
+        let before = parts_of(&harness, "Scan");
+        harness.get_by_label(HINT).focus();
+        for frame in 0..5 {
+            harness.run_steps(4);
+            screenshot(&mut harness, &format!("ring-{frame}-{theme}"));
+        }
+        harness.get_by_label(HINT).type_text("What is old?");
+        harness.run_steps(4);
+        screenshot(&mut harness, &format!("ring-typed-{theme}"));
+        harness.run_steps(20);
+        assert_eq!(before, parts_of(&harness, "Scan"));
+        harness.get_by_label("Scan & Ask").click();
+        harness.run_steps(2);
+        let clicks = &harness.state().clicks;
+        assert!(matches!(clicks[..], [Click::ScanAndAsk(..)]));
+    }
 }
 
 /// Where the parts of the page are that are there before a scan and during one.
@@ -556,11 +587,14 @@ fn scan_moves_nothing(theme_kind: Theme, theme: &str) {
         ("small", small, on, None),
         ("small-question", small, on, question),
     ] {
-        let shown = |scan, waiting| Shown {
+        let shown = |scan, waiting: Option<&str>| Shown {
             size,
             offer,
             scan,
-            waiting,
+            start: first_page::Start {
+                waiting: waiting.map(str::to_owned),
+                ..Default::default()
+            },
             ..Default::default()
         };
         let before = parts_of(&first_page(theme_kind, shown(None, None)), "Scan");
@@ -590,13 +624,16 @@ fn a_question_can_be_asked_and_taken_back_while_the_scan_runs() {
     harness.get_by_label("Ask").click();
     harness.run_steps(2);
     assert!(matches!(
-        &harness.state().actions[..],
-        [Action::AskAfterScan(question)] if question == "What’s safe to clear?"
+        &harness.state().clicks[..],
+        [Click::AskAfterScan(question)] if question == "What’s safe to clear?"
     ));
 
     let shown = Shown {
         scan: Some("/"),
-        waiting: Some("What’s safe to clear?"),
+        start: first_page::Start {
+            waiting: Some("What’s safe to clear?".into()),
+            ..Default::default()
+        },
         ..Default::default()
     };
     let mut harness = first_page(Theme::Dark, shown);
@@ -608,8 +645,8 @@ fn a_question_can_be_asked_and_taken_back_while_the_scan_runs() {
     harness.get_by_label("Cancel").click();
     harness.run_steps(2);
     assert!(matches!(
-        harness.state().actions[..],
-        [Action::RemoveQuestion, Action::CancelScan]
+        harness.state().clicks[..],
+        [Click::RemoveQuestion, Click::CancelScan]
     ));
 }
 
@@ -624,7 +661,7 @@ fn nothing_else_can_be_scanned_while_a_scan_runs() {
         harness.get_by_label_contains(label).click();
         harness.run_steps(2);
     }
-    assert!(harness.state().actions.is_empty());
+    assert!(harness.state().clicks.is_empty());
 }
 
 #[test]
@@ -652,7 +689,7 @@ fn a_long_question_grows_the_box_and_pushes_down_what_follows() {
     let recent = |harness: &Harness<'_, Shown>| harness.get_by_label("Recent").rect().top();
     assert!(recent(&harness) > recent(&before) + 10.0);
     let field = harness.get_by_label(HINT).rect();
-    assert!(field.bottom() <= harness.get_by_label("Ask").rect().top());
+    assert!(field.bottom() <= harness.get_by_label("Scan & Ask").rect().top());
     screenshot(&mut harness, "welcome-long");
 }
 
@@ -673,10 +710,10 @@ fn cancelling_the_scan_puts_the_question_back_in_the_box() {
     }
     harness.run_steps(3);
     let screen = &harness.state().screen;
-    assert!(screen.waiting_question.is_none());
+    assert!(screen.start.waiting.is_none());
     assert_eq!(screen.start.question, question);
     // The button turned the helper on, so it isn't asked again.
-    harness.get_by_label("Ask");
+    harness.get_by_label("Scan & Ask");
     assert!(harness.state().helper.settings().turned_on);
 }
 
@@ -735,9 +772,10 @@ fn the_first_page_fits_a_narrow_window() {
     let shown = Shown {
         size: egui::vec2(560.0, 700.0),
         offer: flows::helper::Offer::default(),
-        start: super::screens::welcome::Start {
+        start: first_page::Start {
             picked: Some("/Users/sam/Projects/a-client-with-a-rather-long-name".into()),
             question: "What is this, and can any of it go?".into(),
+            waiting: None,
         },
         ..Default::default()
     };
@@ -756,10 +794,7 @@ fn the_first_page_fits_a_narrow_window() {
     assert!(facts.bottom() < harness.get_by_label("Recent").rect().top());
     harness.get_by_label("Another folder…").click();
     harness.run_steps(2);
-    assert!(matches!(
-        harness.state().actions[..],
-        [Action::ChooseFolder]
-    ));
+    assert!(matches!(harness.state().clicks[..], [Click::ChooseFolder]));
 }
 
 #[test]
@@ -1518,7 +1553,7 @@ fn the_ai_helper_streams_an_answer_and_starts_over() {
     let (_folder, mut harness) = scanned(Theme::Light);
     let _claude = with_helper(
         &mut harness,
-        Some(&answering("Movies takes the most space.")),
+        Some(&answering("`~/Movies` takes the most space.")),
     );
     open_chat(&mut harness);
     harness.get_by_label("Model: Default, effort: Medium");
@@ -1528,7 +1563,7 @@ fn the_ai_helper_streams_an_answer_and_starts_over() {
     // The pieces and the whole text arrive both: it shows once.
     assert_eq!(
         harness
-            .query_all_by_label("Movies takes the most space.")
+            .query_all_by_label("~/Movies takes the most space.")
             .count(),
         1
     );
@@ -1763,6 +1798,52 @@ fn the_ai_helpers_suggestions_are_outlined_and_go_to_cleanup_when_added() {
     harness.get_by_label("Added to Cleanup");
     assert_eq!(harness.state().screen.collector.items(), [movies_id]);
     assert!(harness.state().screen.suggested.is_empty());
+}
+
+/// Two build folders with the same name are told apart by the folder they are in, in the
+/// Cleanup bar, the review and the AI helper's suggestions.
+#[test]
+fn items_with_the_same_name_say_which_folder_they_are_in() {
+    let (folder, mut harness) = scanned(Theme::Dark);
+    let app = |name: &str| folder.path().join(name).join("node_modules");
+    for (name, size) in [("weather", 80_000), ("notes", 60_000)] {
+        std::fs::create_dir_all(app(name)).unwrap();
+        std::fs::write(app(name).join("lib.js"), vec![1u8; size]).unwrap();
+    }
+    let screen = &mut harness.state_mut().screen;
+    screen.start_scan(folder.path().to_path_buf());
+    harness.step();
+    finish_scan(&mut harness);
+    let root = scan_root(&harness);
+    let paths = ["weather", "notes"].map(|name| root.join(name).join("node_modules"));
+    let call = ai::testing::proposing(&[
+        (&paths[0], "`npm install` brings it back"),
+        (&paths[1], "Not opened in a year"),
+    ]);
+    let script = ai::testing::answering_with(&[call]);
+    let _claude = with_helper(&mut harness, Some(&script));
+    open_chat(&mut harness);
+    harness.state_mut().helper.ask("What can I clear?");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("npm install brings it back");
+    screenshot(&mut harness, "same-names-suggested");
+    harness.get_by_label_contains("Add 2 to Cleanup").click();
+    harness.run_steps(3);
+
+    for name in ["weather/node_modules", "notes/node_modules"] {
+        harness.get_by_label(&format!("Remove {name} from Cleanup"));
+    }
+    // The suggestion card names them too, so the review adds to what is there.
+    let shown = |harness: &Harness<'_, App>| {
+        ["weather/node_modules", "notes/node_modules"]
+            .map(|name| harness.query_all_by_label(name).count())
+    };
+    let before = shown(&harness);
+    harness.get_by_label("Review & Move to Trash…").click();
+    harness.run_steps(3);
+    let after = shown(&harness);
+    assert!(after[0] > before[0] && after[1] > before[1], "{after:?}");
+    screenshot(&mut harness, "same-names-review");
 }
 
 /// ⌘ and a click puts an item in Cleanup, and the same again takes it out, without

@@ -3,7 +3,7 @@
 //! - `screen`       Tidybara Dev's screen: its state, its layout and what each action does
 //!   (shared with the Tidybara hub)
 //! - `app`          the standalone window around the screen: top bar, cleanup bar, saving
-//! - `welcome`      the first screen: places to look in, any other folder, recent scans
+//! - `welcome`      the first page: what each place had to clear, for `flows::first_page`
 //! - `results`      the header over the map, the details strip, "nothing to clear"
 //! - `list`         the folder panel of a scan: projects and their build folders
 //! - `map`          the map: projects, or the build folders of the open one

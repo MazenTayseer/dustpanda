@@ -3,9 +3,10 @@
 //! Daylight is a clear sky: white panels on a pale blue ground, navy ink, and charts
 //! from cool blue (small) to warm red (big). Ember is a dark plum night: panels a step
 //! above the ground, yellow for the main action, and charts that glow hotter, from deep
-//! purple to yellow. Each theme has its own font (Hanken Grotesk, Onest).
+//! purple to yellow. They differ only in color: the font, the corners (`theme::radius`) and
+//! the layout are the same in both.
 
-use super::{Font, Palette, alpha, hex};
+use super::{Palette, alpha, hex};
 use egui::Color32;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -110,7 +111,6 @@ const EMBER_INK: u32 = 0x1c2421;
 
 pub const DAYLIGHT: Palette = Palette {
     dark: false,
-    font: Font::HankenGrotesk,
     shell: hex(NAVY),
     shell_raised: hex(0x223d63),
     shell_border: hex(0x3a5579),
@@ -142,13 +142,12 @@ pub const DAYLIGHT: Palette = Palette {
     caution: hex(0x7d4300),
     track: hex(0xe4f0f6),
     tm_folder: hex(0xffffff),
-    tm_group: hex(0xdbe6ec),
+    tm_group: hex(0xcad7e1),
     tm_stripe: alpha(NAVY, 0.14),
     tm_ink: hex(NAVY),
     tm_hover: alpha(NAVY, 0.6),
     got: hex(NAVY),
-    map_on_panel: true,
-    folder_ring: [hex(0xe9f1f5), hex(0xdce8ee), hex(0xcfdfe8)],
+    folder_ring: [hex(0xc5d3df), hex(0xced9e3), hex(0xd3dfe8)],
     size: [
         hex(0xc4e2ec),
         hex(0xefc93c),
@@ -161,21 +160,15 @@ pub const DAYLIGHT: Palette = Palette {
         hex(0xec7d38),
         hex(0xf8b950),
         hex(0xf6e48e),
-        hex(0xbfe0ec),
+        hex(0xaad5e6),
         hex(0x74b6d6),
         hex(0x2d6da6),
     ],
-    size_legend: "Warmer means bigger",
     age_legend: "Colder means longer untouched",
-    r_control: 8,
-    r_panel: 10,
-    r_dialog: 14,
-    r_tile: 3,
 };
 
 pub const EMBER: Palette = Palette {
     dark: true,
-    font: Font::Onest,
     shell: hex(0x1e1529),
     shell_raised: hex(0x2b2235),
     shell_border: hex(0x62556c),
@@ -212,16 +205,10 @@ pub const EMBER: Palette = Palette {
     tm_ink: hex(EMBER_INK),
     tm_hover: alpha(0xf7eff8, 0.75),
     got: hex(0xffffff),
-    map_on_panel: false,
     folder_ring: [hex(0x2a2035), hex(0x251c30), hex(0x20182a)],
     size: EMBER_RAMP,
     age: EMBER_RAMP,
-    size_legend: "Hotter means bigger",
     age_legend: "Hotter means longer untouched",
-    r_control: 6,
-    r_panel: 6,
-    r_dialog: 10,
-    r_tile: 0,
 };
 
 /// Ember's one ramp, cool to hot: for size and for time untouched alike.

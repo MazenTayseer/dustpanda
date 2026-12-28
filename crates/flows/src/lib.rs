@@ -8,7 +8,7 @@
 //! - `Screen`      one app's screen as a window holds it (the standalone app, or the hub),
 //!   and `standalone`, one frame of the standalone app's window
 //! - `dialogs`     Settings (the theme), the Full Disk Access help, the plain dialog frame
-//! - `scanning`    the screen shown while a new scan runs
+//! - `first_page`  the places to scan and a question box, which stays while a scan runs
 //! - `toast`       a short message above the cleanup bar (`progress`: one with a spinner)
 //! - `helper`      the AI helper's panel, on the person's own Claude Code
 //!
@@ -18,9 +18,10 @@
 mod bar;
 mod collector;
 pub mod dialogs;
+pub mod first_page;
 pub mod helper;
+mod names;
 mod review;
-mod scanning;
 mod screen;
 mod toast;
 mod watch;
@@ -32,7 +33,6 @@ pub use bar::{bar, basket};
 pub use collector::Collector;
 pub use helper::{Helper, HelperSettings, paint_suggested, paint_suggested_mark, rect_points};
 pub use review::{Part, Review, review, review_parts};
-pub use scanning::scanning;
 pub use screen::{Picks, Screen, standalone};
 pub use toast::{Toast, progress, removal_message, toast};
 pub use watch::Watch;

@@ -69,7 +69,7 @@ pub fn steps(ui: &mut Ui, summary: &str, steps: &[&str], working: bool, open: bo
     if open {
         Frame::new()
             .fill(p.sunk)
-            .corner_radius(p.r_control)
+            .corner_radius(theme::radius::CONTROL)
             .inner_margin(Margin::symmetric(12, 10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());

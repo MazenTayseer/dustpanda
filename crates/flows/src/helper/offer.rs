@@ -170,7 +170,7 @@ pub fn signed_out(ui: &mut Ui, width: f32) {
     });
     let edge = Stroke::new(1.0, p.border_strong);
     let painter = ui.painter();
-    painter.rect(rect, p.r_panel, p.bg, edge, StrokeKind::Inside);
+    painter.rect(rect, theme::radius::PANEL, p.bg, edge, StrokeKind::Inside);
     let y = rect.center().y;
     let icon = Rect::from_center_size(pos2(rect.left() + INSET + ICON / 2.0, y), Vec2::splat(ICON));
     icons::paint(painter, icon, Icon::Lock, p.text);

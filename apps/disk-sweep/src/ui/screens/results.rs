@@ -50,7 +50,7 @@ pub fn header(
         widgets::paint_legend(
             painter,
             legend,
-            p.size_legend,
+            theme::SIZE_LEGEND,
             &p.size,
             scan.coloring.ramp.labels(),
             p,

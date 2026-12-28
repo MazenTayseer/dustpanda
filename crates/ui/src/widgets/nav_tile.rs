@@ -20,9 +20,9 @@ pub fn nav_tile(
     let hovered = response.hovered();
     let painter = ui.painter();
     if on {
-        painter.rect_filled(rect, p.r_control, p.selection);
+        painter.rect_filled(rect, theme::radius::CONTROL, p.selection);
     } else if hovered {
-        painter.rect_filled(rect, p.r_control, p.hover);
+        painter.rect_filled(rect, theme::radius::CONTROL, p.hover);
     }
     let ink = if on || hovered { p.text } else { p.text_muted };
     let mark = Rect::from_center_size(rect.center() - vec2(0.0, 10.0), Vec2::splat(20.0));

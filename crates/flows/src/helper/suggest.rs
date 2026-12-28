@@ -32,7 +32,7 @@ impl Suggestion {
     /// ticked. None when nothing is left.
     pub fn from_call(input: &serde_json::Value, picks: &Picks<'_>) -> Option<Suggestion> {
         let mut seen = HashSet::new();
-        let items: Vec<Suggested> = input["items"]
+        let mut items: Vec<Suggested> = input["items"]
             .as_array()?
             .iter()
             .filter_map(|item| {
@@ -58,6 +58,11 @@ impl Suggestion {
                 })
             })
             .collect();
+        let names = items.iter().map(|item| item.name.clone()).collect();
+        let names = crate::names::tell_apart(names, |index| items[index].path.clone());
+        for (item, name) in items.iter_mut().zip(names) {
+            item.name = name;
+        }
         (!items.is_empty()).then_some(Suggestion {
             items,
             added: false,
@@ -150,6 +155,30 @@ mod tests {
 
         assert!(Suggestion::from_call(&json!({"items": [{"path": "/etc"}]}), &picks).is_none());
         assert!(Suggestion::from_call(&json!({}), &picks).is_none());
+    }
+
+    #[test]
+    fn items_with_the_same_name_say_which_folder_they_are_in() {
+        let project = |name: &str| {
+            let modules = vec![ScannedEntry::file("lib.js", 10)];
+            ScannedEntry::dir(name, vec![ScannedEntry::dir("node_modules", modules)])
+        };
+        let tree = Tree::from_scan(
+            PathBuf::from("/x"),
+            ScannedEntry::dir("root", vec![project("weather"), project("notes")]),
+        );
+        let picks = Picks {
+            tree: &tree,
+            marks: &NoMarks,
+            collector: &Collector::default(),
+        };
+        let input = json!({"items": [
+            {"path": "/x/weather/node_modules", "reason": ""},
+            {"path": "/x/notes/node_modules", "reason": ""},
+        ]});
+        let card = Suggestion::from_call(&input, &picks).unwrap();
+        let names: Vec<_> = card.items.iter().map(|item| item.name.as_str()).collect();
+        assert_eq!(names, ["weather/node_modules", "notes/node_modules"]);
     }
 
     #[test]

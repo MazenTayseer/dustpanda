@@ -54,8 +54,8 @@ cd apps/hub && cargo bundle --release  # lands in target/release/bundle/
 
 Optional, and off until you turn it on. It answers questions about a scan and
 suggests what to clear, using your own [Claude Code](https://code.claude.com)
-and account. You can type a question on the first page of Explore Disk, before or
-during a scan, or open the helper next to the results.
+and account. You can type a question on the first page of Explore Disk or Dev
+Cleanup, before or during a scan, or open the helper next to the results.
 
 - **What it sends:** names, paths, sizes and dates of the biggest items in the
   scan and of anything you point it at, what is in Cleanup, and Tidybara's notes on

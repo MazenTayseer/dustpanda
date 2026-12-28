@@ -100,7 +100,7 @@ pub fn toast(ctx: &egui::Context, id: egui::Id, message: &str, kind: ToastKind) 
         .show(ctx, |ui| {
             Frame::new()
                 .fill(fill)
-                .corner_radius(p.r_control)
+                .corner_radius(theme::radius::CONTROL)
                 .inner_margin(Margin::symmetric(PADDING.x as i8, PADDING.y as i8))
                 .show(ui, |ui| {
                     // A row as tall as its text, so a toast with a spinner is as tall as one

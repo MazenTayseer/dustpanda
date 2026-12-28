@@ -128,13 +128,14 @@ pub fn submenu(
     });
 }
 
-/// What stands before an item's name.
+/// What marks an item, beside its name.
 #[derive(Clone, Copy)]
 enum Mark {
+    /// Before the name.
     Icon(Icon),
-    /// A tick, or the space for one: one choice of several.
+    /// One choice of several: a tick at the right end when it is the chosen one.
     Choice(bool),
-    /// Nothing, but its space: an item among choices that isn't one.
+    /// Nothing: an item among choices that isn't one.
     Blank,
 }
 
@@ -249,25 +250,33 @@ impl<'a> Item<'a> {
         };
 
         let painter = ui.painter();
-        painter.rect_filled(rect, p.r_control.min(6), fill);
+        painter.rect_filled(rect, theme::radius::CONTROL.min(6), fill);
         let first = if self.detail.is_empty() {
             rect.center().y
         } else {
             rect.top() + 15.0
         };
         let left = rect.left() + ITEM_INSET;
-        let icon = match self.mark {
-            Mark::Icon(icon) => Some(icon),
-            Mark::Choice(true) => Some(Icon::Check),
-            Mark::Choice(false) | Mark::Blank => None,
-        };
-        if let Some(icon) = icon {
-            let at = Rect::from_center_size(pos2(left + ICON / 2.0, first), Vec2::splat(ICON));
-            icons::paint(painter, at, icon, icon_ink);
-        }
-
-        let text_left = left + ICON + ICON_GAP;
         let mut right = rect.right() - ITEM_INSET;
+        // Among choices every name starts at the edge, level with the heading.
+        let text_left = match self.mark {
+            Mark::Icon(icon) => {
+                let at = Rect::from_center_size(pos2(left + ICON / 2.0, first), Vec2::splat(ICON));
+                icons::paint(painter, at, icon, icon_ink);
+                left + ICON + ICON_GAP
+            }
+            Mark::Choice(on) => {
+                if on {
+                    // The drawing is narrower than its box: it ends where the figures do.
+                    let middle = pos2(right + 3.0 - ICON / 2.0, rect.center().y);
+                    let at = Rect::from_center_size(middle, Vec2::splat(ICON));
+                    icons::paint(painter, at, Icon::Check, icon_ink);
+                }
+                right -= ICON + ICON_GAP;
+                left
+            }
+            Mark::Blank => left,
+        };
         if self.opens {
             let at = Rect::from_center_size(pos2(right - 4.0, first), Vec2::splat(10.0));
             icons::paint(painter, at, Icon::Chevron, fade(p.text_muted));

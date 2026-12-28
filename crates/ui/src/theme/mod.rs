@@ -12,7 +12,7 @@ mod themes;
 pub mod space;
 pub mod text;
 
-pub use fonts::{Font, bold, condensed, heavy, medium, mono, regular, semibold};
+pub use fonts::{bold, condensed, heavy, medium, mono, regular, semibold};
 pub use ramp::{AGE_STEPS, Ramp, age_step, size_steps};
 pub use themes::{ThemeChoice, ThemeId};
 
@@ -25,8 +25,6 @@ pub const CONTROL_HEIGHT: f32 = 36.0;
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub dark: bool,
-    /// The theme's font.
-    pub font: Font,
     /// The cleanup bar along the bottom (navy in Daylight, a panel in Ember).
     pub shell: Color32,
     /// Controls sitting on the bar, and their borders.
@@ -77,31 +75,38 @@ pub struct Palette {
     pub tm_hover: Color32,
     /// The outline (and tick badge) of items in Cleanup, on the map.
     pub got: Color32,
-    /// Whether the map sits on a panel (Daylight) or straight on the window (Ember).
-    pub map_on_panel: bool,
     /// The sunburst's folder rings, from the inside out: quiet, so the files carry the color.
     pub folder_ring: [Color32; 3],
     /// The size ramp, small to big, and the time-untouched ramp, recent to long ago.
     pub size: [Color32; 6],
     pub age: [Color32; 6],
-    /// What the two ramps mean, as their legends say.
-    pub size_legend: &'static str,
+    /// What the age ramp means, as its legend says: the two run opposite ways.
     pub age_legend: &'static str,
-    /// Corner radii: buttons and inputs, panels and menus, dialogs, map tiles.
-    pub r_control: u8,
-    pub r_panel: u8,
-    pub r_dialog: u8,
-    pub r_tile: u8,
+}
+
+/// What the size ramp means, as its legend says, in both themes.
+pub const SIZE_LEGEND: &str = "Hotter means bigger";
+
+/// How round corners are, whatever the theme.
+pub mod radius {
+    /// Buttons, inputs and rows.
+    pub const CONTROL: u8 = 6;
+    /// Panels and menus.
+    pub const PANEL: u8 = 6;
+    pub const DIALOG: u8 = 10;
+    /// Map tiles: square.
+    pub const TILE: u8 = 0;
 }
 
 impl Palette {
-    /// What the map is drawn on: the panel in Daylight, the window in Ember.
+    /// The fill of a field that is a page's main place to type: a step nearer than a panel.
+    pub fn field(&self) -> Color32 {
+        if self.dark { self.hover } else { self.bg }
+    }
+
+    /// What the map is drawn on: the window itself, not a panel.
     pub fn map_bg(&self) -> Color32 {
-        if self.map_on_panel {
-            self.bg
-        } else {
-            self.ground
-        }
+        self.ground
     }
 
     /// The text color for labels on `fill`: white on dark tiles, dark ink on light ones,
@@ -291,13 +296,12 @@ fn follow_system(ctx: &egui::Context) {
     }
 }
 
-/// Puts a theme's font and colors in use.
+/// Puts a theme's colors in use, and the font the first time.
 fn show(ctx: &egui::Context, id: ThemeId) {
     let fonts_key = egui::Id::unique("cleaning-kits-font");
-    let p = id.palette();
-    if ctx.data(|d| d.get_temp::<Font>(fonts_key)) != Some(p.font) {
-        ctx.set_fonts(fonts::definitions(p.font));
-        ctx.data_mut(|d| d.insert_temp(fonts_key, p.font));
+    if ctx.data(|d| d.get_temp::<()>(fonts_key)).is_none() {
+        ctx.set_fonts(fonts::definitions());
+        ctx.data_mut(|d| d.insert_temp(fonts_key, ()));
     }
     ctx.data_mut(|d| d.insert_temp(active_key(), id));
 }
@@ -330,8 +334,8 @@ fn style(ctx: &egui::Context, theme: Theme, p: &Palette) {
         v.selection.bg_fill = p.selection;
         v.selection.stroke = egui::Stroke::new(1.0, p.accent);
         v.window_stroke = egui::Stroke::NONE;
-        v.window_corner_radius = p.r_dialog.into();
-        v.menu_corner_radius = p.r_panel.into();
+        v.window_corner_radius = radius::DIALOG.into();
+        v.menu_corner_radius = radius::PANEL.into();
         v.popup_shadow = egui::Shadow {
             offset: [0, 12],
             blur: 32,
@@ -350,7 +354,7 @@ fn style(ctx: &egui::Context, theme: Theme, p: &Palette) {
             &mut v.widgets.active,
             &mut v.widgets.open,
         ] {
-            w.corner_radius = p.r_control.into();
+            w.corner_radius = radius::CONTROL.into();
             w.fg_stroke.color = p.text;
         }
         v.widgets.noninteractive.bg_stroke = egui::Stroke::new(1.0, p.border);

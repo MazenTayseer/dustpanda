@@ -15,19 +15,9 @@ pub fn display_place() -> FontId {
     semibold(19.0)
 }
 
-/// The welcome screen's title.
+/// The first page's title, which also counts while it scans.
 pub fn headline() -> FontId {
-    heavy(36.0)
-}
-
-/// The title of Tidybara Disk's first page, which also counts while it scans.
-pub fn headline_large() -> FontId {
     heavy(40.0)
-}
-
-/// The running total while a scan works.
-pub fn counter() -> FontId {
-    heavy(96.0)
 }
 
 /// The title of an empty or waiting pane ("Nothing to clear").
@@ -55,7 +45,7 @@ pub fn lede_strong() -> FontId {
     bold(15.0)
 }
 
-/// What is typed in the welcome screen's question box.
+/// What is typed in the first page's question box.
 pub fn question() -> FontId {
     regular(18.0)
 }

@@ -1092,7 +1092,7 @@ impl flows::Screen for Screen {
             match dialog {
                 Dialog::Settings => flows::dialogs::settings(
                     ctx,
-                    "Colors and type for the whole app, including the map.",
+                    "Colors for the whole app, including the map.",
                     theme::choice(ctx),
                     self.full_disk_access,
                     &mut events,

@@ -3,7 +3,7 @@
 use super::button::hover_tint;
 use super::icons::{self, Icon};
 use super::text_line;
-use crate::theme::{self, Palette};
+use crate::theme;
 use egui::{
     self, Color32, CornerRadius, Rect, Response, Role, Sense, Shape, Stroke, StrokeKind, Ui, Vec2,
     WidgetInfo, pos2, vec2,
@@ -107,10 +107,10 @@ fn button(
         (Color32::TRANSPARENT, Stroke::new(1.0, p.border_strong))
     };
     if dashed {
-        painter.rect_filled(rect, p.r_control, fill);
-        painter.extend(dashes(p, rect, edge));
+        painter.rect_filled(rect, theme::radius::CONTROL, fill);
+        painter.extend(dashes(rect, edge));
     } else {
-        painter.rect(rect, p.r_control, fill, edge, StrokeKind::Inside);
+        painter.rect(rect, theme::radius::CONTROL, fill, edge, StrokeKind::Inside);
     }
 
     let y = rect.center().y;
@@ -139,13 +139,13 @@ fn button(
 }
 
 /// A dashed line just inside `rect`, round its corners.
-fn dashes(p: &Palette, rect: Rect, line: Stroke) -> Vec<Shape> {
+fn dashes(rect: Rect, line: Stroke) -> Vec<Shape> {
     let mut points = Vec::new();
     egui::epaint::tessellator::path::rounded_rectangle(
         &mut points,
         egui::epaint::RoundedRect::new(
             rect.shrink(line.width / 2.0),
-            CornerRadius::from(p.r_control),
+            CornerRadius::from(theme::radius::CONTROL),
         ),
     );
     points.extend(points.first().copied());

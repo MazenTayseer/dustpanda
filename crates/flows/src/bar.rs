@@ -146,17 +146,20 @@ fn chips(ui: &mut Ui, items: &[Gathered<'_>], width: f32, events: &mut Vec<(usiz
     );
     row.set_clip_rect(rect.intersect(ui.clip_rect()));
     row.spacing_mut().item_spacing.x = GAP;
+    let all: Vec<_> = items
+        .iter()
+        .map(|&(_, picks, id)| (picks.marks, picks.tree, id))
+        .collect();
+    let names = crate::names::names_of(&all);
     let widths: Vec<f32> = items
         .iter()
-        .map(|(_, picks, id)| {
-            let (name, size) = words(picks, *id);
-            widgets::color_chip_width(ui, &name, &size)
-        })
+        .zip(&names)
+        .map(|((_, picks, id), name)| widgets::color_chip_width(ui, name, &size(picks, *id)))
         .collect();
     let shown = how_many_fit(&widths, width, GAP, MORE_WIDTH);
-    for &(part, picks, id) in &items[..shown] {
+    for (&(part, picks, id), name) in items.iter().zip(&names).take(shown) {
         row.push_id(part, |ui| {
-            if let Some(event) = chip(ui, picks, id) {
+            if let Some(event) = chip(ui, picks, id, name) {
                 events.push((part, event));
             }
         });
@@ -172,13 +175,13 @@ fn chips(ui: &mut Ui, items: &[Gathered<'_>], width: f32, events: &mut Vec<(usiz
         egui::ScrollArea::vertical()
             .max_height(MORE_LIST.y)
             .show(ui, |ui| {
-                for &(part, picks, id) in rest {
-                    let (name, size) = words(&picks, id);
+                for (&(part, picks, id), name) in rest.iter().zip(&names[shown..]) {
+                    let size = size(&picks, id);
                     let icon = match picks.tree.node(id).kind {
                         NodeKind::Dir => Icon::Folder,
                         _ => Icon::File,
                     };
-                    if menu::Item::new(icon, &name).value(&size).show(ui).clicked() {
+                    if menu::Item::new(icon, name).value(&size).show(ui).clicked() {
                         events.push((part, Event::Select(id)));
                     }
                 }
@@ -199,26 +202,22 @@ fn how_many_fit(widths: &[f32], room: f32, gap: f32, more: f32) -> usize {
         .unwrap_or(0)
 }
 
-/// An item's name and size as its chip says them.
-fn words(picks: &Picks<'_>, id: NodeId) -> (String, String) {
-    let size = crate::size_of(picks.marks, picks.tree, id);
-    (
-        crate::name_of(picks.marks, picks.tree, id),
-        format::bytes(size),
-    )
+/// An item's size as its chip says it.
+fn size(picks: &Picks<'_>, id: NodeId) -> String {
+    format::bytes(crate::size_of(picks.marks, picks.tree, id))
 }
 
 /// One gathered item: filled with its chart color (a quiet fill when it has none), its
 /// name, size, and an × that takes it out.
-fn chip(ui: &mut Ui, picks: Picks<'_>, id: NodeId) -> Option<Event> {
+fn chip(ui: &mut Ui, picks: Picks<'_>, id: NodeId, name: &str) -> Option<Event> {
     let p = theme::palette_in(ui);
     let fill = picks.marks.color(id).unwrap_or(p.shell_raised);
-    let (name, size) = words(&picks, id);
+    let size = size(&picks, id);
     let words = widgets::ChipWords {
         select: &format!("Select {name}"),
         remove: &format!("Remove {name} from Cleanup"),
     };
-    match widgets::color_chip(ui, id, fill, &name, &size, &words)? {
+    match widgets::color_chip(ui, id, fill, name, &size, &words)? {
         widgets::ChipClick::Remove => Some(Event::RemoveFromCleanup(id)),
         widgets::ChipClick::Select => Some(Event::Select(id)),
     }

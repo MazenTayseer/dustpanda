@@ -55,7 +55,7 @@ fn ring(ui: &mut Ui, shown: &Shown, entry: &Entry, area: Rect, actions: &mut Vec
         .sum::<u64>()
         .max(1);
     let color = shown.color(entry);
-    let panel = if p.map_on_panel { p.bg } else { p.ground };
+    let panel = p.map_bg();
     let painter = ui.painter();
 
     let mut start = -TAU / 4.0;
@@ -263,9 +263,9 @@ fn pieces(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>) 
                 let painter = ui.painter();
                 painter.hline(rect.x_range(), rect.top(), Stroke::new(1.0, p.border));
                 if selected {
-                    painter.rect_filled(rect.shrink(1.0), p.r_control, p.selection);
+                    painter.rect_filled(rect.shrink(1.0), theme::radius::CONTROL, p.selection);
                 } else if response.hovered() {
-                    painter.rect_filled(rect.shrink(1.0), p.r_control, p.hover);
+                    painter.rect_filled(rect.shrink(1.0), theme::radius::CONTROL, p.hover);
                 }
                 let is_bundle = piece.kind == PieceKind::App;
                 let left_out = shown.left_out.contains(&id);
@@ -331,7 +331,7 @@ fn pieces(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>) 
 fn still_open(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>) {
     let p = shown.palette;
     kit::frame::banner_frame(p, kit::frame::Tone::Caution)
-        .corner_radius(p.r_panel)
+        .corner_radius(theme::radius::PANEL)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {

@@ -25,7 +25,9 @@ mod views;
 pub(crate) use kit::{format, widgets, window_buttons};
 
 use app::App;
-pub(crate) use screen::{Action, Places, REVEAL_LABEL, RecentScan, Scan, file_name};
+#[cfg(test)]
+pub(crate) use screen::file_name;
+pub(crate) use screen::{Action, Places, REVEAL_LABEL, RecentScan, Scan};
 pub use screen::{Screen, ScreenSettings};
 
 /// The app's name and what its scan covers, for the AI helper (the hub uses them too).

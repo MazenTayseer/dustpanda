@@ -34,7 +34,7 @@ pub trait Screen {
     /// Whether a scan or a removal is under way, when the picks can't be removed yet.
     fn busy(&self) -> bool;
     /// Whether it takes a question for the AI helper now, before there are results
-    /// (Tidybara Disk's welcome screen): Claude Code is only looked for then.
+    /// (the first page): Claude Code is only looked for then.
     fn takes_questions(&self) -> bool {
         false
     }

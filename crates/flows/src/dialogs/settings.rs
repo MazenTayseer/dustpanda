@@ -24,7 +24,7 @@ pub fn settings(
     let app = kit::frame::app_name(ctx);
     let frame = Frame::new()
         .fill(p.bg)
-        .corner_radius(p.r_dialog)
+        .corner_radius(theme::radius::DIALOG)
         .inner_margin(0)
         .shadow(ctx.global_style().visuals.window_shadow);
     let modal = egui::Modal::new(egui::Id::unique("settings"))
@@ -154,7 +154,7 @@ fn card(ui: &mut Ui, choice: ThemeChoice, selected: bool, width: f32) -> egui::R
     } else {
         Stroke::new(1.0, chrome.border)
     };
-    painter.rect_stroke(preview, chrome.r_panel, ring, StrokeKind::Outside);
+    painter.rect_stroke(preview, theme::radius::PANEL, ring, StrokeKind::Outside);
     painter.text(
         pos2(rect.left() + 2.0, preview.bottom() + 17.0),
         egui::Align2::LEFT_CENTER,
@@ -169,16 +169,16 @@ fn card(ui: &mut Ui, choice: ThemeChoice, selected: bool, width: f32) -> egui::R
 /// A tiny window in a theme's colors: the ground, the folder panel, a treemap in the
 /// size colors, and the cleanup bar.
 fn miniature(painter: &egui::Painter, r: Rect, p: &Palette) {
-    painter.rect_filled(r, p.r_panel, p.ground);
-    let radius = (p.r_panel / 2).max(1);
+    painter.rect_filled(r, theme::radius::PANEL, p.ground);
+    let radius = theme::radius::PANEL / 2;
     // The cleanup bar along the bottom, with its button.
     painter.rect_filled(
         Rect::from_min_max(pos2(r.left(), r.bottom() - 18.0), r.max),
         egui::CornerRadius {
             nw: 0,
             ne: 0,
-            sw: p.r_panel,
-            se: p.r_panel,
+            sw: theme::radius::PANEL,
+            se: theme::radius::PANEL,
         },
         p.shell,
     );
@@ -219,18 +219,12 @@ fn miniature(painter: &egui::Painter, r: Rect, p: &Palette) {
         pos2(panel.right() + 7.0, r.top() + 14.0),
         pos2(r.right() - 7.0, r.bottom() - 25.0),
     );
-    let map = if p.map_on_panel {
-        painter.rect_filled(map, radius, p.bg);
-        map.shrink(3.0)
-    } else {
-        map
-    };
     let gap = 2.0;
     let cols = [map.width() * 0.5, map.width() * 0.3, map.width() * 0.2];
     let tile = |x: f32, y: f32, w: f32, h: f32, color: Color32| {
         painter.rect_filled(
             Rect::from_min_size(pos2(x, y), vec2(w - gap, h - gap)),
-            p.r_tile.min(2),
+            theme::radius::TILE,
             color,
         );
     };

@@ -12,7 +12,8 @@ pub fn pill(ui: &mut Ui, text: &str) {
     let (rect, response) =
         ui.allocate_exact_size(vec2(galley.size().x + 16.0, 22.0), Sense::hover());
     response.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
-    ui.painter().rect_filled(rect, p.r_control.min(6), p.sunk);
+    ui.painter()
+        .rect_filled(rect, theme::radius::CONTROL.min(6), p.sunk);
     ui.painter()
         .galley(rect.center() - galley.size() / 2.0, galley, p.text_muted);
 }

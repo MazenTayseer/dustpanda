@@ -21,8 +21,11 @@ pub fn list_row(ui: &mut Ui, height: f32, selected: bool, label: &str) -> (Rect,
     } else {
         Color32::TRANSPARENT
     };
-    ui.painter()
-        .rect_filled(rect.shrink2(vec2(space::ROW_INSET, 0.0)), p.r_control, fill);
+    ui.painter().rect_filled(
+        rect.shrink2(vec2(space::ROW_INSET, 0.0)),
+        theme::radius::CONTROL,
+        fill,
+    );
     (
         rect,
         response.on_hover_cursor(egui::CursorIcon::PointingHand),

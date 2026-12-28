@@ -147,7 +147,7 @@ src/
   report.rs          junk grouped into projects, with sizes and last-touched dates
   ui/
     app.rs           the app state, the screen layout, and what each action does
-    welcome.rs       places to look, any other folder, recent scans
+    welcome.rs       the first page: what each place had to clear
     results.rs       the header over the map, the details strip, "Nothing to clear"
     list.rs          the folder panel: projects and their build folders, Add in Bulk
     map.rs           the map of projects, or of one project's build folders

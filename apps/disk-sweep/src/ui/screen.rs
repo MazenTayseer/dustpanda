@@ -3,14 +3,14 @@
 use crate::ui::dialogs;
 use crate::ui::panels::{banners, toolbar};
 use crate::ui::screens::results;
-use crate::ui::screens::welcome::{self, Page, Start};
+use crate::ui::screens::welcome::{self, Welcome};
 use crate::ui::theme::ThemeChoice;
 use crate::ui::views::colors::Coloring;
 use crate::ui::views::folder_list;
 use crate::ui::views::maps::{self, MapCache};
 use crate::ui::views::{MapView, View};
 use crate::ui::{format, theme};
-use eframe::egui::{self, Align, Layout, Margin, Ui};
+use eframe::egui::{self, Align, Layout, Ui};
 use flows::{Collector, Review};
 use kit::theme::space;
 use std::collections::HashSet;
@@ -22,6 +22,7 @@ use sweep::system::protection::{self, Protection};
 use sweep::system::removal::{self, Removal};
 use sweep::system::volumes::{self, Volume};
 
+use flows::first_page::{Click, Start};
 use kit::frame::{self, Surface};
 use kit::shortcuts::{Shortcut, pressed};
 
@@ -150,6 +151,21 @@ pub enum Action {
     HideAccessBanner,
 }
 
+/// What the first page reports.
+impl From<Click> for Action {
+    fn from(click: Click) -> Self {
+        match click {
+            Click::Pick(path) => Action::PickPlace(path),
+            Click::ChooseFolder => Action::ChooseFolder,
+            Click::Scan(path) => Action::Scan(path),
+            Click::ScanAndAsk(path, question) => Action::ScanAndAsk(path, question),
+            Click::AskAfterScan(question) => Action::AskAfterScan(question),
+            Click::RemoveQuestion => Action::RemoveQuestion,
+            Click::CancelScan => Action::CancelScan,
+        }
+    }
+}
+
 /// What the shared parts (`flows`) report, as Tidybara Disk actions.
 impl From<flows::Event> for Action {
     fn from(event: flows::Event) -> Self {
@@ -206,10 +222,8 @@ pub struct Screen {
     pub(super) suggested: HashSet<NodeId>,
     /// To notice when the window comes back into focus (e.g. after plugging in a disk).
     pub(super) was_focused: bool,
-    /// The welcome screen's place and question.
+    /// The first page's place and question.
     pub(super) start: Start,
-    /// The question the AI helper gets once the running scan is done and shown.
-    pub(super) waiting_question: Option<String>,
     /// What the person did while this frame was drawn. The window must call
     /// `apply_queued` after drawing, every frame.
     queued: Vec<Action>,
@@ -292,12 +306,12 @@ impl Screen {
                 self.start_scan(path);
             }
             Action::ScanAndAsk(path, question) => match self.session.start_scan(path) {
-                Ok(()) => self.ask_after_scan(ctx, question),
+                Ok(()) => self.start.ask_after_scan(ctx, question),
                 Err(message) => self.show_note(message),
             },
             Action::PickPlace(path) => self.start.picked = Some(path),
-            Action::AskAfterScan(question) => self.ask_after_scan(ctx, question),
-            Action::RemoveQuestion => self.waiting_question = None,
+            Action::AskAfterScan(question) => self.start.ask_after_scan(ctx, question),
+            Action::RemoveQuestion => self.start.waiting = None,
             Action::ChooseFolder => {
                 if let Some(path) = rfd::FileDialog::new()
                     .set_title("Choose a folder to scan")
@@ -474,13 +488,6 @@ impl Screen {
         if let Err(message) = self.session.start_scan(path) {
             self.show_note(message);
         }
-    }
-
-    /// The question waits for the scan that runs, which the button said turns the helper on.
-    fn ask_after_scan(&mut self, ctx: &egui::Context, question: String) {
-        flows::helper::switch(ctx, true);
-        self.waiting_question = Some(question);
-        self.start.question.clear();
     }
 
     /// A folder that was chosen or dropped: picked on the welcome screen, whose button
@@ -693,31 +700,21 @@ impl flows::Screen for Screen {
         // Nothing found yet, so nothing to list on the left.
         let Some((tree, summary)) = results else {
             frame::whole_panel(ui, surface, |ui| {
-                // The scan was cancelled or failed, so its question is still open.
-                if new_scan.is_none()
-                    && let Some(question) = self.waiting_question.take()
-                {
-                    self.start.question = question;
-                }
-                let page = Page {
+                let page = Welcome {
                     places: &self.places,
                     recent: &self.recent,
                     now: now_secs(),
                     offer: flows::helper::offer(ui.ctx()),
                     surface,
                     scan: new_scan.as_ref(),
-                    waiting: self.waiting_question.as_deref(),
                 };
-                welcome::show(ui, &page, &mut self.start, &mut actions);
+                let click = welcome::show(ui, &page, &mut self.start);
+                actions.extend(click.map(Action::from));
             });
             self.queued.extend(actions);
             return;
         };
-        // Asked only once its results are on screen: in the hub the helper is about the
-        // section shown, which may have changed while the scan ran.
-        if let Some(question) = self.waiting_question.take() {
-            flows::helper::ask(ui.ctx(), crate::ui::AI_HELPER.0, question);
-        }
+        self.start.ask_waiting(ui.ctx(), crate::ui::AI_HELPER.0);
         let root_name = self.places.name_of(&tree.root_path);
         // The folder panel on the left: the scan's folders.
         frame::side_panel(ui, surface, "disk-folders", 280.0, 480.0, |ui| {
@@ -761,16 +758,10 @@ impl flows::Screen for Screen {
                     &mut actions,
                 );
             });
-            let mut map = |ui: &mut Ui, actions: &mut Vec<Action>| match self.view.map {
-                MapView::Treemap => maps::treemap(ui, scan, &self.view, &mut self.maps, actions),
-                MapView::Sunburst => maps::sunburst(ui, scan, &self.view, &mut self.maps, actions),
-            };
-            if p.map_on_panel {
-                frame::pane(ui, surface, Margin::same(space::CHART_INSET as i8), |ui| {
-                    map(ui, &mut actions)
-                });
-            } else {
-                map(ui, &mut actions);
+            let (view, cache) = (&self.view, &mut self.maps);
+            match view.map {
+                MapView::Treemap => maps::treemap(ui, scan, view, cache, &mut actions),
+                MapView::Sunburst => maps::sunburst(ui, scan, view, cache, &mut actions),
             }
         });
         self.queued.extend(actions);
@@ -798,7 +789,7 @@ impl flows::Screen for Screen {
             match dialog {
                 Dialog::Settings => flows::dialogs::settings(
                     ctx,
-                    "Colors and type for the whole app, including the map and the sunburst.",
+                    "Colors for the whole app, including the map and the sunburst.",
                     theme::choice(ctx),
                     self.places.full_disk_access,
                     &mut events,

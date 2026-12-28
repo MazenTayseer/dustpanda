@@ -59,7 +59,7 @@ pub fn total_tab(ui: &mut Ui, at: Pos2, bytes: u64, label: &str, on: bool) -> Re
     let painter = ui.painter();
     painter.rect(
         rect,
-        p.r_control + 2,
+        theme::radius::CONTROL + 2,
         fill,
         stroke,
         egui::StrokeKind::Inside,

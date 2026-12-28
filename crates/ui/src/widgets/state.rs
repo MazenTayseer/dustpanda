@@ -36,7 +36,8 @@ pub fn empty_state(ui: &mut Ui, icon: Icon, title: &str, text: &str, button: Opt
         let half = if button.is_some() { 120.0 } else { 110.0 };
         ui.add_space((ui.available_height() / 2.0 - half).max(16.0));
         let (badge, _) = ui.allocate_exact_size(Vec2::splat(64.0), Sense::hover());
-        ui.painter().rect_filled(badge, p.r_panel, p.accent_fill);
+        ui.painter()
+            .rect_filled(badge, theme::radius::PANEL, p.accent_fill);
         icons::paint(ui.painter(), badge.shrink(14.0), icon, p.accent_fill_text);
         ui.add_space(14.0);
         ui.label(egui::RichText::new(title).font(theme::text::heading()));

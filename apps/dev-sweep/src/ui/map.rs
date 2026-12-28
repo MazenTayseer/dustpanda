@@ -191,7 +191,7 @@ pub fn map(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
         if tile.width() < 1.0 || tile.height() < 1.0 {
             continue;
         }
-        painter.rect_filled(tile, p.r_tile, item.color);
+        painter.rect_filled(tile, theme::radius::TILE, item.color);
         if item.kept {
             hatch(&painter, tile, p);
         }
@@ -200,7 +200,12 @@ pub fn map(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
         }
         label(&painter, tile, item, p);
         if item.in_cleanup {
-            painter.rect_stroke(tile, p.r_tile, Stroke::new(2.5, p.got), StrokeKind::Inside);
+            painter.rect_stroke(
+                tile,
+                theme::radius::TILE,
+                Stroke::new(2.5, p.got),
+                StrokeKind::Inside,
+            );
             if tile.width() >= 26.0 && tile.height() >= 26.0 {
                 let badge = Rect::from_min_size(tile.max - vec2(22.0, 22.0), vec2(16.0, 16.0));
                 widgets::paint_tick_badge(&painter, badge, p);
@@ -213,16 +218,21 @@ pub fn map(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
     if let Some((_, rect)) = hovered {
         painter.rect_stroke(
             rect,
-            p.r_tile,
+            theme::radius::TILE,
             Stroke::new(1.5, p.text.gamma_multiply(0.6)),
             StrokeKind::Inside,
         );
     }
     if let Some(rect) = selected {
-        painter.rect_stroke(rect, p.r_tile, Stroke::new(3.0, p.text), StrokeKind::Inside);
+        painter.rect_stroke(
+            rect,
+            theme::radius::TILE,
+            Stroke::new(3.0, p.text),
+            StrokeKind::Inside,
+        );
         painter.rect_stroke(
             rect.shrink(3.0),
-            p.r_tile,
+            theme::radius::TILE,
             Stroke::new(1.0, p.map_bg()),
             StrokeKind::Inside,
         );
@@ -265,7 +275,7 @@ fn hatch(painter: &egui::Painter, tile: Rect, p: &theme::Palette) {
     }
     painter.rect_stroke(
         tile,
-        p.r_tile,
+        theme::radius::TILE,
         Stroke::new(1.0, p.border_strong),
         StrokeKind::Inside,
     );

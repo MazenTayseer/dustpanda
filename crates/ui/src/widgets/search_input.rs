@@ -19,7 +19,8 @@ pub fn search_input(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> R
     let p = theme::palette_in(ui);
     let (rect, field) = ui.allocate_exact_size(vec2(width, SEARCH_HEIGHT), Sense::click());
     let field = field.on_hover_cursor(egui::CursorIcon::Text);
-    ui.painter().rect_filled(rect, p.r_control, p.sunk);
+    ui.painter()
+        .rect_filled(rect, theme::radius::CONTROL, p.sunk);
     icons::paint(
         ui.painter(),
         Rect::from_center_size(
@@ -56,7 +57,7 @@ pub fn search_input(ui: &mut Ui, text: &mut String, hint: &str, width: f32) -> R
     if response.has_focus() {
         ui.painter().rect_stroke(
             rect,
-            p.r_control,
+            theme::radius::CONTROL,
             Stroke::new(1.5, p.accent),
             StrokeKind::Inside,
         );

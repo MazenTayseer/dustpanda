@@ -215,7 +215,7 @@ pub fn review_parts(
     let p = theme::palette(ctx);
     let frame = Frame::new()
         .fill(p.bg)
-        .corner_radius(p.r_dialog)
+        .corner_radius(theme::radius::DIALOG)
         .inner_margin(0)
         .shadow(ctx.global_style().visuals.window_shadow);
     let modal = egui::Modal::new(id.with("review")).frame(frame).backdrop_color(theme::backdrop(p)).show(ctx, |ui| {
@@ -245,7 +245,9 @@ pub fn review_parts(
 
         egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
             let mut last_part = None;
-            for (item, protection) in &review.rows {
+            let items: Vec<Item> = review.rows.iter().map(|(item, _)| *item).collect();
+            let names = names(parts, &items);
+            for ((item, protection), name) in review.rows.iter().zip(&names) {
                 let (part, id) = *item;
                 let Part { name: part_name, tree, marks } = parts[part];
                 // With several apps, each app's rows sit under its name.
@@ -261,7 +263,6 @@ pub fn review_parts(
                         let blocked = matches!(protection, Protection::Blocked(_));
                         let held = marks.held(id).filter(|_| !blocked);
                         let stays = blocked || held.is_some();
-                        let name = crate::name_of(marks, tree, id);
                         let (space, _) = ui.allocate_exact_size(Vec2::splat(20.0), egui::Sense::hover());
                         if stays {
                             // It can't go now, so a lock stands where the tick would.
@@ -302,7 +303,7 @@ pub fn review_parts(
                                         ui.painter().rect_filled(mark.shrink(5.0), 2, p.text_faint);
                                     }
                                 }
-                                ui.add(egui::Label::new(RichText::new(&name).font(theme::text::label()).color(ink)).truncate());
+                                ui.add(egui::Label::new(RichText::new(name).font(theme::text::label()).color(ink)).truncate());
                             });
                             let place = marks.place(id).unwrap_or_else(|| tree.path(id).display().to_string());
                             ui.add(egui::Label::new(RichText::new(place).font(theme::mono(11.0)).color(p.text_faint)).truncate());
@@ -343,7 +344,7 @@ pub fn review_parts(
             _ => None,
         };
         let count = count.unwrap_or_else(|| format!("in {}", format::plural(chosen.len() as u64, "item")));
-        let footer = egui::CornerRadius { nw: 0, ne: 0, sw: p.r_dialog, se: p.r_dialog };
+        let footer = egui::CornerRadius { nw: 0, ne: 0, sw: theme::radius::DIALOG, se: theme::radius::DIALOG };
         Frame::new().fill(p.sunk).inner_margin(Margin::symmetric(24, 18)).corner_radius(footer).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
@@ -510,14 +511,20 @@ fn places(parts: &[Part<'_>], items: &[Item]) -> Vec<String> {
 
 /// Each of `items` by name, with what clears it ("Unused images · docker image prune -a").
 fn cleared_by(parts: &[Part<'_>], items: &[Item]) -> Vec<String> {
-    items
-        .iter()
+    names(parts, items)
+        .into_iter()
         .zip(places(parts, items))
-        .map(|(&(part, id), place)| {
-            let Part { tree, marks, .. } = parts[part];
-            format!("{} · {place}", crate::name_of(marks, tree, id))
-        })
+        .map(|(name, place)| format!("{name} · {place}"))
         .collect()
+}
+
+/// The items' names, told apart when some are the same.
+fn names(parts: &[Part<'_>], items: &[Item]) -> Vec<String> {
+    let items: Vec<_> = items
+        .iter()
+        .map(|&(part, id)| (parts[part].marks, parts[part].tree, id))
+        .collect();
+    crate::names::names_of(&items)
 }
 
 /// The question before something that can't be undone: what will happen (and `reason`, why
@@ -535,7 +542,7 @@ fn confirm(
     let mut answer = None;
     let frame = Frame::new()
         .fill(p.bg)
-        .corner_radius(p.r_dialog)
+        .corner_radius(theme::radius::DIALOG)
         .inner_margin(24)
         .shadow(ctx.global_style().visuals.window_shadow);
     let modal = egui::Modal::new(id)
@@ -558,7 +565,7 @@ fn confirm(
             }
             Frame::new()
                 .fill(p.sunk)
-                .corner_radius(p.r_panel)
+                .corner_radius(theme::radius::PANEL)
                 .inner_margin(Margin::symmetric(12, 10))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());

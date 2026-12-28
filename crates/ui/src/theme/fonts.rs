@@ -1,27 +1,20 @@
 //! The fonts, bundled with every app (SIL Open Font License, see `assets/fonts/OFL-*.txt`):
 //!
-//! - Hanken Grotesk: all text in Daylight
-//! - Onest: all text in Ember
-//! - Overpass Mono: a fallback for symbols the two lack (arrows, ⌘)
+//! - Onest: all text, in both themes
+//! - Overpass Mono: a fallback for symbols it lacks (arrows, ⌘)
 //!
-//! Both theme fonts are variable fonts; each weight used is the same file set to that
-//! weight. Switching themes swaps the whole set (`definitions`).
+//! Onest is a variable font; each weight used is the same file set to that weight.
 
 use egui::epaint::text::VariationCoords;
 use egui::{FontData, FontDefinitions, FontFamily, FontId, FontTweak};
 use std::sync::Arc;
 
-/// The font of a theme.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Font {
-    HankenGrotesk,
-    Onest,
-}
-
 const MEDIUM: &str = "medium";
 const SEMIBOLD: &str = "semibold";
 const BOLD: &str = "bold";
 const HEAVY: &str = "heavy";
+/// The heavy weight on the font's own scale.
+const HEAVIEST: f32 = 700.0;
 
 pub fn regular(size: f32) -> FontId {
     FontId::proportional(size)
@@ -45,34 +38,25 @@ pub fn heavy(size: f32) -> FontId {
 }
 
 /// Short labels set apart from the text (column heads, section names): semibold now
-/// that the themes have no condensed face.
+/// that there is no condensed face.
 pub fn condensed(size: f32) -> FontId {
     semibold(size)
 }
 
-/// Numbers and paths: the theme's font, medium, so sizes read firmly in columns.
+/// Numbers and paths: the same font, medium, so sizes read firmly in columns.
 pub fn mono(size: f32) -> FontId {
     FontId::monospace(size)
 }
 
-pub(super) fn definitions(font: Font) -> FontDefinitions {
-    let (bytes, heaviest): (&'static [u8], f32) = match font {
-        Font::HankenGrotesk => (
-            include_bytes!("../../assets/fonts/HankenGrotesk-Variable.ttf"),
-            800.0,
-        ),
-        Font::Onest => (
-            include_bytes!("../../assets/fonts/Onest-Variable.ttf"),
-            700.0,
-        ),
-    };
+pub(super) fn definitions() -> FontDefinitions {
+    let bytes: &'static [u8] = include_bytes!("../../assets/fonts/Onest-Variable.ttf");
     let mut fonts = FontDefinitions::default();
     let weights = [
         ("text-400", 400.0),
         ("text-500", 500.0),
         ("text-600", 600.0),
         ("text-700", 700.0),
-        ("text-heavy", heaviest),
+        ("text-heavy", HEAVIEST),
     ];
     for (name, weight) in weights {
         let tweak = FontTweak {
@@ -91,7 +75,7 @@ pub(super) fn definitions(font: Font) -> FontDefinitions {
         ))),
     );
 
-    // Neither font has ⌘; Overpass Mono has it, then egui's own fonts cover the rest.
+    // Onest has no ⌘; Overpass Mono has it, then egui's own fonts cover the rest.
     let fallback = [
         vec!["overpass-mono".to_string()],
         fonts.families[&FontFamily::Proportional].clone(),

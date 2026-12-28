@@ -79,8 +79,8 @@ nothing is removed: Tidybara Disk asks first whether to delete it permanently in
 Tidybara Disk starts in Ember (dark). Settings (the gear at the top right, or
 ⌘,) switches to Daylight (light), or follows your Mac with Match System. The map
 and the sunburst color files by size, in six steps named in the legend above the
-map: warmer means bigger in Daylight, hotter in Ember. The look, fonts (Hanken Grotesk for Daylight and Onest for
-Ember, both under the SIL Open Font License) and controls come from the shared
+map: hotter means bigger. The themes differ only in color. The look, the font
+(Onest, under the SIL Open Font License) and controls come from the shared
 Tidybara UI kit in `crates/ui`.
 
 ## Keyboard

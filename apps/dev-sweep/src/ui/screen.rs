@@ -1,10 +1,12 @@
 //! Tidybara Dev's screen: its state, its layout, and what each action does.
 
-use super::{list, map, places_menu, results, welcome};
+use super::welcome::{self, Welcome};
+use super::{list, map, places_menu, results};
 use crate::report::{Report, Side, Tab};
 use crate::rules::{CACHES, Finding, Kind as JunkKind, Rows, Section};
 use crate::tools::{self, ToolItem};
 use eframe::egui::{self, Align, Layout, Margin, RectAlign, Ui};
+use flows::first_page::{Click, Start};
 use flows::{Collector, Review};
 use kit::format;
 use kit::frame::{self, Surface, Tone};
@@ -25,11 +27,11 @@ use sweep::system::removal::Removal;
 /// How many recent scans are remembered.
 const MAX_RECENT: usize = 6;
 
-/// A place scanned before, for the welcome screen and the Scan menu.
+/// A place scanned before, for the first page and the Scan menu.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct RecentScan {
     pub path: PathBuf,
-    /// How much junk it had.
+    /// How much there was to clear in it.
     pub junk: u64,
     /// When it was scanned, in seconds since 1970.
     pub scanned_at: u64,
@@ -53,6 +55,14 @@ pub enum Selected {
 
 pub enum Action {
     Scan(PathBuf),
+    /// Turn the AI helper on, scan this place, then ask the question.
+    ScanAndAsk(PathBuf, String),
+    /// Choose this place on the first page, for its buttons to scan.
+    PickPlace(PathBuf),
+    /// Turn the AI helper on, and ask the question once the running scan is done.
+    AskAfterScan(String),
+    /// Don't ask the question that waits for the scan.
+    RemoveQuestion,
     ChooseFolder,
     CancelScan,
     Rescan,
@@ -92,6 +102,21 @@ pub enum Action {
     DismissError,
 }
 
+/// What the first page reports.
+impl From<Click> for Action {
+    fn from(click: Click) -> Self {
+        match click {
+            Click::Pick(path) => Action::PickPlace(path),
+            Click::ChooseFolder => Action::ChooseFolder,
+            Click::Scan(path) => Action::Scan(path),
+            Click::ScanAndAsk(path, question) => Action::ScanAndAsk(path, question),
+            Click::AskAfterScan(question) => Action::AskAfterScan(question),
+            Click::RemoveQuestion => Action::RemoveQuestion,
+            Click::CancelScan => Action::CancelScan,
+        }
+    }
+}
+
 /// What the shared parts (`flows`) report, as Tidybara Dev actions.
 impl From<flows::Event> for Action {
     fn from(event: flows::Event) -> Self {
@@ -120,7 +145,7 @@ enum Dialog {
     FullDiskAccess,
 }
 
-/// The places the welcome screen and the Scan menu offer.
+/// The places the first page and the Scan menu offer.
 #[derive(Default)]
 pub struct Places {
     pub home: Option<PathBuf>,
@@ -458,8 +483,8 @@ pub struct Screen {
     /// The report of the scan, and the scan version it was made from.
     pub(super) report: Option<(u64, Report)>,
     pub(super) view: View,
-    places: Places,
-    recent: Vec<RecentScan>,
+    pub(super) places: Places,
+    pub(super) recent: Vec<RecentScan>,
     pub(super) collector: Collector,
     /// What the AI helper suggests (marked in the list).
     pub(super) suggested: HashSet<NodeId>,
@@ -469,6 +494,8 @@ pub struct Screen {
     pub(super) error: Option<String>,
     pub(super) toast: Option<flows::Toast>,
     was_focused: bool,
+    /// The first page's place and question.
+    pub(super) start: Start,
     /// The time when this frame began, in seconds since 1970 (for "3 days ago").
     now: u64,
     /// Where to look for tool caches instead of the home folder (tests use a made-up one).
@@ -557,13 +584,23 @@ impl Screen {
 
     pub(super) fn apply(&mut self, ctx: &egui::Context, action: Action) {
         match action {
-            Action::Scan(path) => self.start_scan(path),
+            Action::Scan(path) => {
+                self.start_scan(path);
+            }
+            Action::ScanAndAsk(path, question) => {
+                if self.start_scan(path) {
+                    self.start.ask_after_scan(ctx, question);
+                }
+            }
+            Action::PickPlace(path) => self.start.picked = Some(path),
+            Action::AskAfterScan(question) => self.start.ask_after_scan(ctx, question),
+            Action::RemoveQuestion => self.start.waiting = None,
             Action::ChooseFolder => {
                 if let Some(path) = rfd::FileDialog::new()
                     .set_title("Choose a folder to look for build folders in")
                     .pick_folder()
                 {
-                    self.start_scan(path);
+                    self.open_folder(path);
                 }
             }
             Action::CancelScan => self.session.cancel(),
@@ -727,8 +764,20 @@ impl Screen {
             .or_else(|| self.places.home.clone())
     }
 
-    /// Scans `path`, and the tool caches in the home folder along with it.
-    pub fn start_scan(&mut self, path: PathBuf) {
+    /// A folder that was chosen or dropped: picked on the first page, whose button scans
+    /// it (with the question, if there is one), and scanned at once anywhere else.
+    pub fn open_folder(&mut self, path: PathBuf) {
+        let on_first_page = self.session.tree().is_none() && !self.session.is_scanning();
+        if on_first_page && path.is_dir() {
+            self.start.picked = Some(path);
+        } else {
+            self.start_scan(path);
+        }
+    }
+
+    /// Scans `path`, and the tool caches in the home folder along with it. False when it
+    /// was refused, which the toast explains.
+    pub fn start_scan(&mut self, path: PathBuf) -> bool {
         self.error = None;
         self.session.clear_error();
         if !self.places.loaded {
@@ -757,13 +806,17 @@ impl Screen {
             Ok(()) => {
                 self.pending_tools = found_items;
                 self.pending_for = scan;
+                true
             }
             // Refused, as while another scan runs: that one keeps what its tools report.
-            Err(message) => self.show_note(message),
+            Err(message) => {
+                self.show_note(message);
+                false
+            }
         }
     }
 
-    /// Remembers a finished scan for the welcome screen and the Scan menu.
+    /// Remembers a finished scan for the first page and the Scan menu.
     fn remember(&mut self, path: PathBuf, junk: u64) {
         self.recent.retain(|r| r.path != path);
         self.recent.insert(
@@ -1138,17 +1191,20 @@ impl flows::Screen for Screen {
                 self.view.opened = None;
             }
             self.view.forward = None;
-            self.remember(root, report.projects.total);
+            // The tool caches count where they are: in Home, not in a projects folder.
+            let caches = self.caches_home().filter(|home| home.starts_with(&root));
+            let caches = caches.map_or(0, |_| report.caches.total);
+            self.remember(root, report.projects.total + caches);
             self.report = Some((version, report));
         }
     }
 
     /// The keyboard and dropped files: only the screen shown takes them.
     fn handle_input(&mut self, ctx: &egui::Context) {
-        // Dropping a folder onto the window scans it.
+        // Dropping a folder onto the window picks or scans it.
         let dropped = ctx.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_path_buf()));
         if let Some(path) = dropped {
-            self.start_scan(path);
+            self.open_folder(path);
         }
         if pressed(ctx, Shortcut::Settings) {
             self.dialog = Some(Dialog::Settings);
@@ -1170,7 +1226,7 @@ impl flows::Screen for Screen {
     }
 
     /// The bar's contents, right of the window buttons: where you are, the tabs and the
-    /// scan menu (just the path and Settings while a new scan runs).
+    /// scan menu (just Settings before there are results).
     fn toolbar(&mut self, ui: &mut Ui, helper: &mut dyn FnMut(&mut Ui)) {
         let p = theme::palette(ui.ctx());
         let collected = self.collector.ids();
@@ -1180,13 +1236,6 @@ impl flows::Screen for Screen {
         if let Some(scan) = &shown {
             toolbar(ui, scan, &self.places, &self.recent, helper, &mut actions);
         } else {
-            if let Some(status) = self.session.status().filter(|s| s.is_new_scan) {
-                ui.add_space(70.0);
-                widgets::breadcrumbs(
-                    ui,
-                    &widgets::path_parts(&status.path, &self.places.disk_name),
-                );
-            }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(space::INSET - space::ICON_BUTTON_SLACK);
                 settings_button(ui, &mut actions);
@@ -1199,6 +1248,10 @@ impl flows::Screen for Screen {
     fn has_results(&self) -> bool {
         let new_scan = self.session.status().is_some_and(|s| s.is_new_scan);
         self.session.tree().is_some() && self.report.is_some() && !new_scan
+    }
+
+    fn takes_questions(&self) -> bool {
+        !self.has_results()
     }
 
     fn busy(&self) -> bool {
@@ -1235,7 +1288,7 @@ impl flows::Screen for Screen {
     }
 
     /// The screen's content: the error strip, the folder panel on the left and the map,
-    /// or on their own the welcome screen or the scan's progress. `surface` says whether
+    /// or on their own the first page, which also shows a new scan's progress. `surface` says whether
     /// its parts are rounded panels (the standalone window) or panes in one card (the hub).
     fn body(&mut self, ui: &mut Ui, surface: Surface) {
         let p = theme::palette(ui.ctx());
@@ -1251,19 +1304,21 @@ impl flows::Screen for Screen {
         // Nothing found yet, so nothing to list on the left.
         let (Some(scan), Some(summary), None) = (&shown, self.session.summary(), &new_scan) else {
             frame::whole_panel(ui, surface, |ui| {
-                if let Some(status) = &new_scan {
-                    frame::pane(ui, surface, Margin::same(0), |ui| {
-                        if flows::scanning(ui, status) {
-                            actions.push(Action::CancelScan);
-                        }
-                    });
-                } else {
-                    welcome::show(ui, surface, &self.places, &self.recent, now, &mut actions);
-                }
+                let page = Welcome {
+                    places: &self.places,
+                    recent: &self.recent,
+                    now,
+                    offer: flows::helper::offer(ui.ctx()),
+                    surface,
+                    scan: new_scan.as_ref(),
+                };
+                let click = welcome::show(ui, &page, &mut self.start);
+                actions.extend(click.map(Action::from));
             });
             self.queued.extend(actions);
             return;
         };
+        self.start.ask_waiting(ui.ctx(), super::AI_HELPER.0);
         // The folder panel on the left: the projects.
         frame::side_panel(ui, surface, "dev-folders", 290.0, 480.0, |ui| {
             frame::details_strip(ui, "dev-selection", |ui| {
@@ -1285,10 +1340,6 @@ impl flows::Screen for Screen {
             if scan.side().findings.is_empty() {
                 frame::pane(ui, surface, Margin::same(16), |ui| {
                     results::nothing(ui, scan, &mut actions)
-                });
-            } else if p.map_on_panel {
-                frame::pane(ui, surface, Margin::same(space::CHART_INSET as i8), |ui| {
-                    map::map(ui, scan, &mut actions)
                 });
             } else {
                 map::map(ui, scan, &mut actions);
@@ -1321,7 +1372,7 @@ impl flows::Screen for Screen {
             match dialog {
                 Dialog::Settings => flows::dialogs::settings(
                     ctx,
-                    "Colors and type for the whole app, including the map.",
+                    "Colors for the whole app, including the map.",
                     theme::choice(ctx),
                     self.places.full_disk_access,
                     &mut events,

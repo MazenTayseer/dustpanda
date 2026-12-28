@@ -195,7 +195,7 @@ fn access_is_on(ui: &mut Ui) {
     let p = theme::palette(ui.ctx());
     Frame::new()
         .fill(p.sunk)
-        .corner_radius(p.r_control)
+        .corner_radius(theme::radius::CONTROL)
         .inner_margin(Margin::symmetric(12, 10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -267,7 +267,7 @@ fn show_group(
     indented(ui, |ui| {
         Frame::new()
             .fill(p.sunk)
-            .corner_radius(p.r_control)
+            .corner_radius(theme::radius::CONTROL)
             .inner_margin(Margin::symmetric(12, 2))
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;

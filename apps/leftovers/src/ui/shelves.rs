@@ -44,7 +44,8 @@ pub fn shelves(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
         // Every other shelf on a slightly different shade, so each reads as one column
         // from its name down to its floor.
         if step % 2 == 0 {
-            ui.painter().rect_filled(band, p.r_control, band_color(p));
+            ui.painter()
+                .rect_filled(band, theme::radius::CONTROL, band_color(p));
         }
         let column = Rect::from_min_max(
             pos2(band.left() + GAP, band.top()),
@@ -148,7 +149,7 @@ fn block(ui: &mut Ui, shown: &Shown, entry: &Entry, rect: Rect, actions: &mut Ve
         egui::WidgetInfo::selected(egui::Role::Button, true, selected, &entry.name)
     });
     let painter = ui.painter();
-    let radius = p.r_tile;
+    let radius = theme::radius::TILE;
     painter.rect_filled(rect, radius, fill);
     if response.hovered() {
         painter.rect_filled(rect, radius, ink.gamma_multiply(0.08));
@@ -246,7 +247,7 @@ fn more(ui: &mut Ui, shown: &Shown, rest: &[&Entry], rect: Rect, fill: egui::Col
         names.join(", ")
     ));
     let painter = ui.painter();
-    painter.rect_filled(rect, p.r_tile, fill.gamma_multiply(0.45));
+    painter.rect_filled(rect, theme::radius::TILE, fill.gamma_multiply(0.45));
     let ink = p.text;
     let line = widgets::text_line(
         painter,

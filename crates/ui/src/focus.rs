@@ -34,7 +34,7 @@ pub(crate) fn draw_ring(ui: &mut Ui) {
     let window = ctx.content_rect().shrink(LINE + EDGE);
     let ring = at.expand(GAP).intersect(window);
     let p = theme::palette(ctx);
-    let radius = p.r_control + GAP as u8;
+    let radius = theme::radius::CONTROL + GAP as u8;
     let painter = ctx.layer_painter(focused.layer_id);
     let line = |rect: Rect, radius: u8, width: f32, color| {
         painter.rect_stroke(rect, radius, Stroke::new(width, color), StrokeKind::Outside);

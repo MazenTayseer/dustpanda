@@ -27,7 +27,8 @@ pub fn segmented<T: PartialEq + Copy>(
     let natural: f32 = widths.iter().sum::<f32>() + 6.0;
     let total = width.unwrap_or(natural).max(natural);
     let (outer, _) = ui.allocate_exact_size(vec2(total, theme::CONTROL_HEIGHT), Sense::hover());
-    ui.painter().rect_filled(outer, p.r_control, track(p));
+    ui.painter()
+        .rect_filled(outer, theme::radius::CONTROL, track(p));
 
     let stretch = (total - natural) / options.len() as f32;
     let mut x = outer.left() + 3.0;
@@ -42,7 +43,7 @@ pub fn segmented<T: PartialEq + Copy>(
         let response = ui.interact(rect, id, Sense::click());
         let active = *value == current;
         response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, active, *label));
-        let inner = p.r_control.saturating_sub(2);
+        let inner = theme::radius::CONTROL.saturating_sub(2);
         if active {
             ui.painter().rect_filled(rect, inner, p.accent_fill);
         } else if response.hovered() {
@@ -94,7 +95,8 @@ pub fn segmented_small<T: PartialEq + Copy>(
         .collect();
     let (outer, _) =
         ui.allocate_exact_size(vec2(widths.iter().sum::<f32>() + 4.0, 28.0), Sense::hover());
-    ui.painter().rect_filled(outer, p.r_control, track(p));
+    ui.painter()
+        .rect_filled(outer, theme::radius::CONTROL, track(p));
     let mut x = outer.left() + 2.0;
     let mut clicked = None;
     for ((value, label), w) in options.iter().zip(widths) {
@@ -108,12 +110,15 @@ pub fn segmented_small<T: PartialEq + Copy>(
         let active = *value == current;
         response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, active, *label));
         if active {
-            ui.painter()
-                .rect_filled(rect, p.r_control.saturating_sub(2), p.accent_fill);
+            ui.painter().rect_filled(
+                rect,
+                theme::radius::CONTROL.saturating_sub(2),
+                p.accent_fill,
+            );
         } else if response.hovered() {
             let tint = hover_tint(p, response.is_pointer_button_down_on());
             ui.painter()
-                .rect_filled(rect, p.r_control.saturating_sub(2), tint);
+                .rect_filled(rect, theme::radius::CONTROL.saturating_sub(2), tint);
         }
         let ink = if active { p.accent_fill_text } else { p.text };
         ui.painter().text(

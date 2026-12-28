@@ -4,18 +4,21 @@
 
 use super::app::App;
 use super::screen::now_secs;
-use super::screen::{Action, Selected, SortBy};
+use super::screen::{Action, Places, RecentScan, Selected, SortBy};
+use super::welcome::{self, Welcome};
 use crate::report::Tab;
 use crate::rules::Section;
 use crate::tools::{self, ToolItem};
 use eframe::egui::{self, Theme};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use flows::first_page::{Click, Start};
 use kit::theme;
 use std::fs;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant, SystemTime};
 use sweep::scan::NodeId;
+use sweep::scan::session::ScanStatus;
 use sweep::system::removal::Removal;
 use testkit::MemoryStorage;
 
@@ -274,13 +277,312 @@ fn finish_scan(harness: &mut Harness<'_, App>) {
     harness.run_steps(3);
 }
 
+const GB: u64 = 1_000_000_000;
+const THEMES: [(Theme, &str); 2] = [(Theme::Light, "daylight"), (Theme::Dark, "ember")];
+
+/// What the first page shows in a window of its own, so a scan can stand still.
+struct Shown {
+    size: egui::Vec2,
+    offer: flows::helper::Offer,
+    developer: bool,
+    recent: Vec<RecentScan>,
+    /// The path of the scan that runs, 184 GB in.
+    scan: Option<&'static str>,
+    start: Start,
+    clicks: Vec<Click>,
+}
+
+impl Default for Shown {
+    fn default() -> Self {
+        let scan = |path: &str, junk, days: u64| RecentScan {
+            path: path.into(),
+            junk,
+            scanned_at: (100 - days) * DAY,
+        };
+        Shown {
+            size: egui::vec2(1200.0, 724.0),
+            offer: flows::helper::Offer {
+                installed: Some(true),
+                turned_on: true,
+                ..Default::default()
+            },
+            developer: true,
+            recent: vec![
+                scan("/Users/sam", 69_700_000_000, 0),
+                scan("/Users/sam/Developer", 37_600_000_000, 0),
+                scan("/Volumes/Backup/Projects", 12_400_000_000, 3),
+                scan("/Users/sam/Documents/client-work", 0, 7),
+            ],
+            scan: None,
+            start: Start::default(),
+            clicks: Vec::new(),
+        }
+    }
+}
+
+fn first_page(theme_kind: Theme, shown: Shown) -> Harness<'static, Shown> {
+    let mut harness = Harness::builder()
+        .with_size(shown.size)
+        .with_step_dt(1.0 / 60.0)
+        .wgpu()
+        .build_ui_state(
+            move |ui, shown: &mut Shown| {
+                let id = match theme_kind {
+                    Theme::Light => theme::ThemeId::Daylight,
+                    Theme::Dark => theme::ThemeId::Ember,
+                };
+                theme::apply(ui.ctx(), id);
+                kit::motion::set_reduced(ui.ctx(), true);
+                let ground = theme::palette(ui.ctx()).ground;
+                ui.painter().rect_filled(ui.max_rect(), 0, ground);
+                let mut places = Places::default();
+                places.home = Some("/Users/sam".into());
+                places.developer = shown.developer.then(|| "/Users/sam/Developer".into());
+                let status = shown.scan.map(|path| ScanStatus {
+                    path: path.into(),
+                    is_new_scan: true,
+                    files: 268_114,
+                    dirs: 31_902,
+                    bytes: 184 * GB,
+                    errors: 0,
+                    elapsed: Duration::from_millis(6_400),
+                });
+                let page = Welcome {
+                    places: &places,
+                    recent: &shown.recent,
+                    now: 100 * DAY,
+                    offer: shown.offer,
+                    surface: kit::frame::Surface::Panels,
+                    scan: status.as_ref(),
+                };
+                let click = welcome::show(ui, &page, &mut shown.start);
+                shown.clicks.extend(click);
+            },
+            shown,
+        );
+    harness.run_steps(3);
+    harness
+}
+
 #[test]
-fn the_welcome_screen_offers_places_to_look_and_a_folder_picker() {
-    let mut harness = harness(Theme::Dark);
+fn the_first_page_says_what_the_last_scan_found_to_clear() {
+    for (theme_kind, name) in THEMES {
+        let mut harness = first_page(theme_kind, Shown::default());
+        harness.get_by_label("Home has 69.7 GB to clear");
+        harness.get_by_label("Home, Scanned today");
+        harness.get_by_label("Scan & Ask");
+        // Home and Developer have buttons of their own, so only the others are listed.
+        harness.get_by_label("Scan /Volumes/Backup/Projects again, 12.4 GB to clear, 3 days ago");
+        harness.get_by_label_contains("client-work again, Nothing to clear");
+        assert!(harness.query_by_label_contains("Developer again").is_none());
+        testkit::screenshot(
+            &mut harness,
+            "DEVSWEEP_SCREENSHOTS",
+            &format!("first-{name}"),
+        );
+
+        let developer = "Developer, 37.6 GB to clear, today";
+        harness.get_by_label(developer).click();
+        harness.run_steps(2);
+        assert_eq!(
+            harness.state().clicks,
+            [Click::Pick("/Users/sam/Developer".into())]
+        );
+        harness.state_mut().start.picked = Some("/Users/sam/Documents/client-work".into());
+        harness.run_steps(2);
+        harness.get_by_label("client-work has nothing to clear");
+    }
+}
+
+#[test]
+fn a_fresh_install_offers_home_and_another_folder() {
+    for (theme_kind, name) in THEMES {
+        let shown = Shown {
+            offer: flows::helper::Offer {
+                installed: Some(true),
+                ..Default::default()
+            },
+            developer: false,
+            recent: Vec::new(),
+            ..Default::default()
+        };
+        let mut harness = first_page(theme_kind, shown);
+        harness.get_by_label("What can you clear in Home?");
+        harness.get_by_label("Home, Not scanned yet");
+        assert!(harness.query_by_label_contains("Developer").is_none());
+        assert!(harness.query_by_label("Recent").is_none());
+        testkit::screenshot(
+            &mut harness,
+            "DEVSWEEP_SCREENSHOTS",
+            &format!("first-new-{name}"),
+        );
+        harness.get_by_label("Scan").click();
+        harness.run_steps(2);
+        harness.get_by_label("Another folder…").click();
+        harness.run_steps(2);
+        assert_eq!(
+            harness.state().clicks,
+            [Click::Scan("/Users/sam".into()), Click::ChooseFolder]
+        );
+    }
+}
+
+/// Where the parts of the page are that are there before a scan and during one.
+fn parts_of(harness: &Harness<'_, Shown>, button: &str) -> Vec<egui::Rect> {
+    let mut rects = vec![harness.get_by_label(button).rect()];
+    for label in ["Home, ", "Developer, ", "Projects again"] {
+        rects.push(harness.get_by_label_contains(label).rect());
+    }
+    rects.push(harness.get_by_label("Recent").rect());
+    rects
+}
+
+#[test]
+fn a_scan_runs_on_the_same_page_and_moves_nothing() {
+    for (theme_kind, name) in THEMES {
+        for (what, size) in [("wide", 1200.0), ("small", 600.0)] {
+            let shown = |scan, waiting: Option<&str>| Shown {
+                size: egui::vec2(size, 724.0),
+                scan,
+                start: Start {
+                    waiting: waiting.map(str::to_owned),
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let before = parts_of(&first_page(theme_kind, shown(None, None)), "Scan");
+            for (kind, waiting) in [("scan", None), ("question", Some("What is old?"))] {
+                let mut during = first_page(theme_kind, shown(Some("/Users/sam"), waiting));
+                during.get_by_label("184 GB checked in Home");
+                assert_eq!(before, parts_of(&during, "Cancel"), "{what} {kind}");
+                testkit::screenshot(
+                    &mut during,
+                    "DEVSWEEP_SCREENSHOTS",
+                    &format!("first-{kind}-{what}-{name}"),
+                );
+            }
+        }
+    }
+}
+
+/// The first page with `home` as Home, its tools made up, and a fake `claude`. Returns the
+/// folder that holds it.
+fn on_first_page(harness: &mut Harness<'_, App>, home: &std::path::Path) -> tempfile::TempDir {
+    let claude = temp_dir();
+    let cache = home.join("Library/Caches/Yarn");
+    let answer = ai::testing::proposing(&[(&cache, "Unused for a year")]);
+    let script = ai::testing::answering_with(&[answer]);
+    ai::testing::fake_program(claude.path(), "claude", &script);
+    let folders = vec![claude.path().to_path_buf()];
+    harness.state_mut().helper = flows::Helper::default()
+        .for_app(super::AI_HELPER.0, super::AI_HELPER.1)
+        .with_finder(flows::helper::Finder::only(folders));
     harness.run_steps(2);
-    harness.get_by_label("Choose a Folder…");
-    harness.get_by_label("Clear what your build tools rebuild");
-    screenshot(&mut harness, "welcome");
+    let screen = &mut harness.state_mut().screen;
+    screen.look_for_tools_in(home.to_path_buf(), fake_probe);
+    screen.places.home = Some(home.to_path_buf());
+    screen.places.developer = None;
+    until(harness, "Claude Code", |harness| {
+        flows::helper::offer(&harness.ctx).installed == Some(true)
+    });
+    claude
+}
+
+/// Steps the app until `done` says so (or fails after a while).
+fn until(harness: &mut Harness<'_, App>, what: &str, done: impl Fn(&Harness<'_, App>) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !done(harness) {
+        harness.step();
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    harness.run_steps(3);
+}
+
+#[test]
+fn a_question_on_the_first_page_scans_and_is_then_answered() {
+    let home = sample_home();
+    let mut harness = harness(Theme::Dark);
+    let _claude = on_first_page(&mut harness, home.path());
+    harness.get_by_label("Which caches can go?").click();
+    harness.run_steps(3);
+    screenshot(&mut harness, "first-ask");
+    // Typing turns nothing on, only the button that says so.
+    assert!(!harness.state().helper.settings().turned_on);
+    harness.get_by_label("Turn On and Ask").click();
+    harness.step();
+    assert_eq!(
+        harness.state().screen.start.waiting.as_deref(),
+        Some("Which caches can go?")
+    );
+    finish_scan(&mut harness);
+    until(&mut harness, "the answer", |harness| {
+        harness.query_by_label("Unused for a year").is_some()
+    });
+    harness.get_by_label("Which caches can go?");
+    assert!(harness.state().helper.is_open());
+    screenshot(&mut harness, "first-answered");
+}
+
+#[test]
+fn cancelling_the_scan_puts_the_question_back_in_the_box() {
+    let home = sample_home();
+    let mut harness = harness(Theme::Light);
+    let _claude = on_first_page(&mut harness, home.path());
+    let ctx = harness.ctx.clone();
+    let screen = &mut harness.state_mut().screen;
+    let ask = Action::ScanAndAsk(home.path().to_path_buf(), "What is old?".into());
+    screen.apply(&ctx, ask);
+    screen.apply(&ctx, Action::CancelScan);
+    finish_scan(&mut harness);
+    let screen = &harness.state().screen;
+    assert!(screen.session.tree().is_none() && screen.start.waiting.is_none());
+    assert_eq!(screen.start.question, "What is old?");
+}
+
+#[test]
+fn a_folder_chosen_or_dropped_on_the_first_page_waits_for_the_button() {
+    let (folder, home) = (sample_folder(), sample_home());
+    let mut harness = harness(Theme::Light);
+    let _claude = on_first_page(&mut harness, home.path());
+    let picked = folder.path().to_path_buf();
+    harness.state_mut().screen.open_folder(picked.clone());
+    harness.run_steps(3);
+    assert!(!harness.state().screen.session.is_scanning());
+    let name = super::file_name(&picked);
+    harness.get_by_label(&format!("What can you clear in {name}?"));
+    harness.get_by_label("Scan").click();
+    harness.step();
+    finish_scan(&mut harness);
+    let screen = &mut harness.state_mut().screen;
+    assert_eq!(screen.session.tree().unwrap().root_path, picked);
+    // With results on screen, it is scanned at once.
+    screen.open_folder(picked.join("atlas"));
+    assert!(screen.session.is_scanning());
+    finish_scan(&mut harness);
+}
+
+/// The tool caches are in Home, so what Home had to clear counts them; a projects folder
+/// only counts its own.
+#[test]
+fn homes_figure_counts_its_tool_caches_and_a_projects_folders_does_not() {
+    let (_scanned, mut harness) = scanned(Theme::Light);
+    let screen = &harness.state().screen;
+    let (_, report) = screen.report.as_ref().unwrap();
+    assert!(report.caches.total > 0);
+    assert_eq!(screen.recent[0].junk, report.projects.total);
+
+    let home = harness.state().screen.caches_home.clone().unwrap();
+    harness.state_mut().screen.start_scan(home.clone());
+    harness.step();
+    finish_scan(&mut harness);
+    let screen = &harness.state().screen;
+    let (_, report) = screen.report.as_ref().unwrap();
+    assert_eq!(screen.recent[0].path, home);
+    assert_eq!(
+        screen.recent[0].junk,
+        report.projects.total + report.caches.total
+    );
 }
 
 #[cfg(target_os = "macos")]

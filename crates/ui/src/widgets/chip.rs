@@ -70,7 +70,7 @@ pub fn chip(
     let mut removed = false;
     if ui.is_rect_visible(rect) {
         let painter = ui.painter();
-        painter.rect_filled(rect, p.r_control.min(6), p.sunk);
+        painter.rect_filled(rect, theme::radius::CONTROL.min(6), p.sunk);
         let y = rect.center().y;
         let mut x = rect.left() + 8.0;
         icons::paint(
@@ -197,9 +197,13 @@ pub fn color_chip(
     let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
     let y = rect.center().y;
     let painter = ui.painter();
-    painter.rect_filled(rect, p.r_control.min(6), fill);
+    painter.rect_filled(rect, theme::radius::CONTROL.min(6), fill);
     if response.hovered() {
-        painter.rect_filled(rect, p.r_control.min(6), ink.gamma_multiply(0.08));
+        painter.rect_filled(
+            rect,
+            theme::radius::CONTROL.min(6),
+            ink.gamma_multiply(0.08),
+        );
     }
     let mut x = rect.left() + 10.0;
     let name_width = name.size().x;

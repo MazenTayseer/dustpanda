@@ -107,7 +107,7 @@ pub fn rounded_panel(ui: &mut Ui, margin: Margin, add: impl FnOnce(&mut Ui)) {
     let p = theme::palette(ui.ctx());
     Frame::new()
         .fill(p.bg)
-        .corner_radius(p.r_panel)
+        .corner_radius(theme::radius::PANEL)
         .inner_margin(margin)
         .show(ui, |ui| {
             ui.set_min_size(ui.available_size());
@@ -181,18 +181,14 @@ impl Surface {
     }
 }
 
-/// The hub's card: one rounded shape holding a screen's panes (bordered in dark themes,
-/// where the card's fill alone barely shows on the ground).
+/// The hub's card: one rounded shape holding a screen's panes (bordered, since
+/// its fill alone barely shows on the ground).
 pub fn card(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     let p = theme::palette(ui.ctx());
-    let stroke = if p.dark {
-        egui::Stroke::new(1.0, p.border)
-    } else {
-        egui::Stroke::NONE
-    };
+    let stroke = egui::Stroke::new(1.0, p.border);
     Frame::new()
         .fill(p.bg)
-        .corner_radius(p.r_panel.saturating_add(6))
+        .corner_radius(theme::radius::PANEL.saturating_add(6))
         .stroke(stroke)
         .show(ui, |ui| {
             ui.set_min_size(ui.available_size());
@@ -265,7 +261,7 @@ pub fn banner_frame(p: &theme::Palette, tone: Tone) -> Frame {
     Frame::new()
         .fill(fill)
         .stroke(egui::Stroke::new(1.0, edge))
-        .corner_radius(p.r_panel)
+        .corner_radius(theme::radius::PANEL)
         .inner_margin(Margin::symmetric(16, 8))
 }
 
@@ -354,7 +350,7 @@ pub fn main_panel(ui: &mut Ui, surface: Surface, add: impl FnOnce(&mut Ui)) {
         .show(ui, add);
 }
 
-/// A screen with no side panel: the welcome screen, or a new scan's progress.
+/// A screen with no side panel: the first page, which also shows a new scan's progress.
 pub fn whole_panel(ui: &mut Ui, surface: Surface, add: impl FnOnce(&mut Ui)) {
     let margin = Margin {
         left: PANEL_GAP,
