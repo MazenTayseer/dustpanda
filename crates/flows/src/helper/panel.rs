@@ -2,7 +2,7 @@
 //! "Tidybara helper panel"). Reports what the person did as `Did`s.
 
 use ai::effort::Effort;
-use ai::model::Model;
+use ai::model::{Model, Models};
 use egui::{
     Align, Frame, Layout, Margin, RichText, Role, Sense, Stroke, Ui, Vec2, WidgetInfo, vec2,
 };
@@ -13,7 +13,7 @@ use kit::widgets::{self, Kind, icons::Icon, menu};
 use super::HelperSettings;
 use super::chat::{Chat, Entry, Pointed};
 use super::refs::{MEASURE_LIMIT, Measure, Reference};
-use super::suggest::Suggestion;
+use super::suggest::{Stage, Suggestion};
 use kit::format;
 use kit::widgets::Tick;
 
@@ -57,8 +57,12 @@ pub(crate) enum Did {
     CopySignIn,
     GetClaudeCode,
     Send,
+    /// Stop the answer being written.
+    Stop,
     /// Forget this chat and start another.
     NewChat,
+    /// Open this item in the map: a path in an answer was clicked.
+    Open(sweep::scan::NodeId),
     /// Open or close the group of steps that starts at this entry.
     ToggleSteps(usize),
     /// The panel's edge was dragged: this wide now.
@@ -71,12 +75,16 @@ pub(crate) enum Did {
     OpenPicker,
     /// Point the question at this item.
     Point(std::path::PathBuf),
+    /// Take the chip of what is open off the question.
+    LookAway,
     /// Take the chip at this index off the question.
     Unpoint(usize),
     /// Choose something outside the scan in Finder: a folder when true, else a file.
     Choose(bool),
     /// Tick or untick item `.1` of the suggestion card at entry `.0`.
     Tick(usize, usize),
+    /// Tick every item of the suggestion card at this entry, or none.
+    TickAll(usize, bool),
     /// Add the ticked items of the card at this entry to Cleanup.
     AddToCleanup(usize),
 }
@@ -84,8 +92,9 @@ pub(crate) enum Did {
 /// The line an empty chat shows.
 pub(crate) const EMPTY_CHAT: &str =
     "Ask what takes the space, what something is, or what’s safe to clear.";
-/// What the panel says it sends, under the question.
-pub const SENDS: &str = "Only sends names, sizes and dates.";
+/// What the panel promises, under the question. What it does send is said in full before
+/// it is turned on (`offer::FACTS`).
+pub const SENDS: &str = "Never sends what’s in your files.";
 
 /// "AI Helper" with the sparkle, filled while the panel is open.
 pub(crate) fn toggle_button(ui: &mut Ui, open: bool) -> egui::Response {
@@ -182,13 +191,15 @@ fn header(ui: &mut Ui, p: &Palette, ready: bool, chat: &Chat, did: &mut Vec<Did>
 /// The model that answers and how hard it thinks, and the menu that changes them.
 fn model_menu(ui: &mut Ui, settings: HelperSettings, chat: &Chat, did: &mut Vec<Did>) {
     let HelperSettings { model, effort, .. } = settings;
-    let name = chat.model_name(model);
+    let name = chat.models.name(model);
     // The version is in the tooltip: the row is narrow.
-    let family = name.split(' ').next().unwrap_or(&name);
+    let family = name.split(' ').next().unwrap_or(name);
     let label = format!("Model: {name}, effort: {}", effort.name());
     let button = widgets::menu_button(ui, family, effort.name(), &label);
     let align = egui::RectAlign::TOP_END;
-    if let Some((use_model, use_effort)) = model_choices(&button, align, model, effort) {
+    if let Some((use_model, use_effort)) =
+        model_choices(&button, align, &chat.models, model, effort)
+    {
         if use_model != model {
             did.push(Did::UseModel(use_model));
         }
@@ -203,6 +214,7 @@ fn model_menu(ui: &mut Ui, settings: HelperSettings, chat: &Chat, did: &mut Vec<
 pub(super) fn model_choices(
     button: &egui::Response,
     align: egui::RectAlign,
+    models: &Models,
     model: Model,
     effort: Effort,
 ) -> Option<(Model, Effort)> {
@@ -210,10 +222,8 @@ pub(super) fn model_choices(
     menu::dropdown(button, align, 216.0, |ui| {
         menu::heading(ui, "Model");
         for choice in Model::ALL {
-            let mut item = menu::Item::choice(choice == model, choice.name());
-            if choice == Model::Default {
-                item = item.detail("Whatever Claude Code picks");
-            }
+            let is_used = models.choice(model) == Some(choice);
+            let item = menu::Item::choice(is_used, models.name(choice));
             if item.show(ui).clicked() {
                 chosen.0 = choice;
             }
@@ -453,8 +463,13 @@ fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat, did: &mut Vec<Did>) {
                 });
             }
             Entry::Assistant(text) => {
-                let text = widgets::code_text(p, text, theme::text::body(), p.text);
-                ui.add(egui::Label::new(text).wrap());
+                let is_link = |code: &str| chat.links.get(code).is_some();
+                let font = theme::text::body();
+                let clicked =
+                    widgets::code_text_with_links(ui, text, font, is_link, "Open in the map");
+                if let Some(id) = clicked.and_then(|code| chat.links.get(&code)) {
+                    did.push(Did::Open(id));
+                }
             }
             // One line for all it looked at in a row, at the first of them.
             Entry::Looked(_) if index > 0 && is_step(&chat.entries[index - 1]) => {}
@@ -493,14 +508,15 @@ fn conversation(ui: &mut Ui, p: &Palette, chat: &Chat, did: &mut Vec<Did>) {
         chat.entries.last(),
         Some(Entry::Assistant(_) | Entry::Looked(_))
     );
-    if chat.waiting && !shows_work {
+    let line = match chat.waits_for() {
+        None if chat.waiting && !shows_work => Some("Thinking…"),
+        line => line,
+    };
+    if let Some(line) = line {
         ui.horizontal(|ui| {
             ui.add(egui::Spinner::new().size(13.0).color(p.text_muted));
-            ui.label(
-                RichText::new("Thinking…")
-                    .font(theme::text::small())
-                    .color(p.text_muted),
-            );
+            let line = RichText::new(line).font(theme::text::small());
+            ui.add(egui::Label::new(line.color(p.text_muted)).wrap());
         });
     }
 }
@@ -512,6 +528,11 @@ fn is_step(entry: &Entry) -> bool {
 /// A suggestion card: the items with a tick box, size and reason, and the button that
 /// adds the ticked ones to Cleanup.
 fn suggestion(ui: &mut Ui, p: &Palette, entry: usize, card: &Suggestion, did: &mut Vec<Did>) {
+    // A new scan has none of them any more.
+    if card.items.is_empty() {
+        return;
+    }
+    let open = card.is_open();
     Frame::new()
         .fill(p.bg)
         .stroke(Stroke::new(1.0, p.border))
@@ -520,11 +541,23 @@ fn suggestion(ui: &mut Ui, p: &Palette, entry: usize, card: &Suggestion, did: &m
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 8.0;
-            ui.label(
-                RichText::new("Suggested to clear")
-                    .font(theme::bold(13.0))
-                    .color(p.text),
-            );
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new("Suggested to clear")
+                        .font(theme::bold(13.0))
+                        .color(p.text),
+                );
+                if !open || card.items.len() < 2 {
+                    return;
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let any = card.items.iter().any(|item| item.ticked);
+                    let label = if any { "Untick All" } else { "Tick All" };
+                    if widgets::link(ui, label, 12.0).clicked() {
+                        did.push(Did::TickAll(entry, !any));
+                    }
+                });
+            });
             // The rows are click targets, not text to select.
             ui.style_mut().interaction.selectable_labels = false;
             for (index, item) in card.items.iter().enumerate() {
@@ -556,42 +589,49 @@ fn suggestion(ui: &mut Ui, p: &Palette, entry: usize, card: &Suggestion, did: &m
                             let reason = widgets::code_text(p, &item.reason, font, p.text_muted);
                             ui.add(egui::Label::new(reason).wrap());
                         }
+                        if let Some(caution) = &item.caution {
+                            let line = RichText::new(caution).font(theme::text::caption());
+                            ui.add(egui::Label::new(line.color(p.caution)).wrap());
+                        }
                     });
                 });
                 let response = ui.interact(
                     row.response.rect,
                     ui.scope_id().with(("suggested", entry, index)),
-                    if card.added {
-                        Sense::hover()
-                    } else {
-                        Sense::click()
-                    },
+                    if open { Sense::click() } else { Sense::hover() },
                 );
                 response.widget_info(|| {
-                    WidgetInfo::selected(Role::CheckBox, !card.added, item.ticked, &item.name)
+                    WidgetInfo::selected(Role::CheckBox, open, item.ticked, &item.name)
                 });
                 // Where it is: a name alone doesn't say which "Cache" this is.
                 let response = response.on_hover_text(item.path.to_string_lossy());
-                let response = if card.added {
-                    response
-                } else {
+                let response = if open {
                     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+                } else {
+                    response
                 };
                 if response.clicked() {
                     did.push(Did::Tick(entry, index));
                 }
             }
             let (count, size) = card.ticked();
-            if card.added {
+            if let Stage::Added { added, asked } = card.stage {
+                let text = if added == asked {
+                    "Added to Cleanup".to_owned()
+                } else {
+                    format!("Added {added} of {asked} to Cleanup")
+                };
                 ui.label(
-                    RichText::new("Added to Cleanup")
+                    RichText::new(text)
                         .font(theme::text::label())
                         .color(p.text_muted),
                 );
             } else {
                 let text = format!("Add {count} to Cleanup · {}", format::bytes(size));
                 let width = ui.available_width();
-                if widgets::button_wide(ui, &text, Kind::Primary, count > 0, width).clicked() {
+                if widgets::button_wide(ui, &text, Kind::Primary, open && count > 0, width)
+                    .clicked()
+                {
                     did.push(Did::AddToCleanup(entry));
                 }
             }
@@ -610,20 +650,25 @@ fn ask(ui: &mut Ui, p: &Palette, settings: HelperSettings, chat: &mut Chat, did:
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing = vec2(6.0, 12.0);
-            if !chat.chips.is_empty() {
+            if chat.open.is_some() || !chat.chips.is_empty() {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                    if let Some(open) = &chat.open
+                        && question_chip(ui, open, "You have this open. ")
+                    {
+                        did.push(Did::LookAway);
+                    }
                     for (index, reference) in chat.chips.iter().enumerate() {
-                        if question_chip(ui, reference) {
+                        if question_chip(ui, reference, "") {
                             did.push(Did::Unpoint(index));
                         }
                     }
                 });
             }
-            let hint = if chat.chips.is_empty() {
-                "Ask about this scan…"
-            } else {
-                "Ask about these, or just send…"
+            let hint = match (chat.chips.is_empty(), &chat.open) {
+                (false, _) => "Ask about these, or just send…",
+                (true, Some(_)) => "Ask about this, or anything else…",
+                (true, None) => "Ask about this scan…",
             };
             let edit = egui::TextEdit::multiline(&mut chat.input)
                 .hint_text(hint)
@@ -653,10 +698,19 @@ fn ask(ui: &mut Ui, p: &Palette, settings: HelperSettings, chat: &mut Chat, did:
                 }
                 picker(p, &add, chat, did);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if widgets::primary_icon_button(ui, Icon::SortUp, "Send", can_send, 32.0)
-                        .clicked()
-                        || (entered && can_send)
-                    {
+                    // While an answer is written, Stop takes Send's place.
+                    if chat.waiting {
+                        let can_stop = !chat.is_stopping();
+                        let stop =
+                            widgets::primary_icon_button(ui, Icon::Stop, "Stop", can_stop, 32.0);
+                        if stop.clicked() {
+                            did.push(Did::Stop);
+                        }
+                        return;
+                    }
+                    let send =
+                        widgets::primary_icon_button(ui, Icon::SortUp, "Send", can_send, 32.0);
+                    if send.clicked() || (entered && can_send) {
                         did.push(Did::Send);
                     }
                 });
@@ -692,13 +746,15 @@ fn ask(ui: &mut Ui, p: &Palette, settings: HelperSettings, chat: &mut Chat, did:
 /// The button that opens the picker.
 pub(crate) const ADD_ITEM: &str = "Add a file or folder";
 
-/// A chip on the question being typed, with its ×. Returns whether that was clicked.
-fn question_chip(ui: &mut Ui, reference: &Reference) -> bool {
+/// A chip on the question being typed, with its ×; `why` it is there starts its tooltip.
+/// Returns whether the × was clicked.
+fn question_chip(ui: &mut Ui, reference: &Reference, why: &str) -> bool {
     let size;
     let (detail, about) = match &reference.measure {
         Measure::Scan(bytes) => {
             size = format::bytes(*bytes);
-            (widgets::ChipDetail::Text(&size), home_path(&reference.path))
+            let about = format!("{why}{}", home_path(&reference.path));
+            (widgets::ChipDetail::Text(&size), about)
         }
         Measure::Measuring(_) => {
             let about = format!(

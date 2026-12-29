@@ -32,7 +32,7 @@ Free, open source and written from scratch. Fast native scanning with sizes that
 
 - Each app is one Rust program drawn with egui: custom painting is cheap, web effects (blur, CSS) do not exist. Fonts must be bundled.
 - Shared actions: Reveal in Finder, Copy Path, Rescan, Add to Cleanup, Move to Trash, Delete Permanently (confirmed).
-- No network access, no accounts, no telemetry.
+- No accounts, no telemetry, and Tidybara makes no network calls itself. The one exception is the optional AI helper, off until turned on: it runs the person's own Claude Code, which sends names, paths, sizes and dates (never file contents) to Anthropic.
 
 ## Brand Commitments
 

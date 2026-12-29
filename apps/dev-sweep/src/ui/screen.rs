@@ -72,6 +72,8 @@ pub enum Action {
     ToggleExpand(NodeId),
     /// Show a project's build folders in the map, or all projects.
     Open(Option<NodeId>),
+    /// Show this project in the map, or a build folder or cache selected in its own.
+    OpenItem(NodeId),
     Back,
     Forward,
     SetSort(SortBy),
@@ -124,6 +126,7 @@ impl From<flows::Event> for Action {
         match event {
             Event::Review(ids) => Action::AskToRemove(ids),
             Event::Select(id) => Action::Select(Selected::Folder(id)),
+            Event::Open(id) => Action::OpenItem(id),
             Event::RemoveFromCleanup(id) => Action::RemoveFromCleanup(id),
             Event::Remove(ids, how) => Action::Remove(ids, how),
             // No build folder is ever held back, so nothing asks to be freed.
@@ -345,6 +348,14 @@ impl flows::Marks for Scan<'_> {
             .and_then(|tab| self.report.side(tab).finding(id))
             .is_some_and(|finding| !finding.kept)
             .then_some(id)
+    }
+
+    /// The build folder, cache or project it is, or is in.
+    fn opens(&self, id: NodeId) -> Option<NodeId> {
+        let projects = self.report.side(Tab::Projects);
+        let has_place =
+            |id: &NodeId| self.report.tab_of(*id).is_some() || projects.group_rank(*id).is_some();
+        self.tree.ancestors(id).into_iter().rev().find(has_place)
     }
 
     fn name(&self, id: NodeId) -> Option<String> {
@@ -667,6 +678,18 @@ impl Screen {
                     self.view.forward = self.view.opened;
                 }
                 self.view.opened = project;
+            }
+            Action::OpenItem(id) => {
+                let Some((_, report)) = &self.report else {
+                    return;
+                };
+                if report.tab_of(id).is_some() {
+                    self.apply(ctx, Action::Select(Selected::Folder(id)));
+                } else {
+                    self.apply(ctx, Action::SetTab(Tab::Projects));
+                    self.apply(ctx, Action::Select(Selected::Project(id)));
+                    self.apply(ctx, Action::Open(Some(id)));
+                }
             }
             Action::Back => {
                 if self.view.opened.is_some() {
@@ -1407,6 +1430,7 @@ impl flows::Screen for Screen {
             tree: scan.tree,
             marks: &scan,
             collector: &self.collector,
+            open: self.view.opened,
         }));
     }
 

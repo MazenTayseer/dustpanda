@@ -40,6 +40,8 @@ pub enum Action {
     ToggleExpand(NodeId),
     /// Take an app apart in the map, or go back to all of them.
     Open(Option<NodeId>),
+    /// Take the app this belongs to apart in the map, with it selected.
+    OpenItem(NodeId),
     Back,
     Forward,
     SetTab(Tab),
@@ -74,6 +76,7 @@ impl From<flows::Event> for Action {
         match event {
             Event::Review(ids) => Action::AskToRemove(ids),
             Event::Select(id) => Action::Select(Selected::App(id)),
+            Event::Open(id) => Action::OpenItem(id),
             Event::RemoveFromCleanup(id) => Action::RemoveFromCleanup(id),
             Event::Remove(ids, how) => Action::Remove(ids, how),
             Event::Free(id) => Action::Quit(id),
@@ -324,6 +327,19 @@ impl flows::Marks for Shown<'_> {
 
     fn size(&self, id: NodeId) -> Option<u64> {
         self.app(id).map(|e| self.size(e))
+    }
+
+    /// What an app keeps that it is, or is in.
+    fn opens(&self, id: NodeId) -> Option<NodeId> {
+        let chain = self.inventory.tree.ancestors(id);
+        chain.into_iter().rev().find(|&id| self.owner(id).is_some())
+    }
+
+    /// A removed app has no last opening, only the last change of its files.
+    fn opened(&self, id: NodeId) -> Option<u64> {
+        self.app(id)
+            .filter(|e| !self.is_removed(e))
+            .map(|e| e.last_used)
     }
 
     fn place(&self, id: NodeId) -> Option<String> {
@@ -586,6 +602,22 @@ impl Screen {
                     if let Some(id) = anchor {
                         self.view.selected = Some(Selected::App(id));
                     }
+                }
+            }
+            Action::OpenItem(id) => {
+                let anchor = self.inventory.as_ref().and_then(|inventory| {
+                    let at = inventory.owner(id)?;
+                    inventory.entry(at).anchor()
+                });
+                if let Some(anchor) = anchor {
+                    // Shows its list first, when that is the other one.
+                    self.select(if id == anchor {
+                        Selected::App(id)
+                    } else {
+                        Selected::Piece(id)
+                    });
+                    self.view.opened = Some(anchor);
+                    self.view.forward = None;
                 }
             }
             Action::Back => self.go_back(),
@@ -1126,6 +1158,7 @@ impl flows::Screen for Screen {
             tree: &shown.inventory.tree,
             marks: &shown,
             collector: &self.collector,
+            open: self.view.opened,
         }));
     }
 

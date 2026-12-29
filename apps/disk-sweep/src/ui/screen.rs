@@ -16,7 +16,7 @@ use kit::theme::space;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use sweep::scan::{NodeId, Removed, Session, Tree};
+use sweep::scan::{NodeId, NodeKind, Removed, Session, Tree};
 use sweep::system::platform;
 use sweep::system::protection::{self, Protection};
 use sweep::system::removal::{self, Removal};
@@ -122,6 +122,8 @@ pub enum Action {
     SetMap(MapView),
     Select(NodeId),
     ShowInMap(NodeId),
+    /// Show this folder in the map, or a file selected in its folder.
+    OpenItem(NodeId),
     Back,
     Forward,
     ZoomOut,
@@ -173,6 +175,7 @@ impl From<flows::Event> for Action {
         match event {
             Event::Review(ids) => Action::AskToRemove(ids),
             Event::Select(id) => Action::Select(id),
+            Event::Open(id) => Action::OpenItem(id),
             Event::RemoveFromCleanup(id) => Action::RemoveFromCleanup(id),
             Event::Remove(ids, how) => Action::Remove(ids, how),
             // No file is ever held back, so nothing asks to be freed.
@@ -334,6 +337,21 @@ impl Screen {
                 self.view.zoom_to(id);
                 if let Some(tree) = tree {
                     self.view.expand(tree, id);
+                }
+            }
+            Action::OpenItem(id) => {
+                if let Some(tree) = tree.filter(|tree| tree.contains(id)) {
+                    let node = tree.node(id);
+                    match node.parent {
+                        Some(folder) if node.kind != NodeKind::Dir => {
+                            self.view.zoom_to(folder);
+                            self.view.select_and_reveal(tree, id);
+                        }
+                        _ => {
+                            self.view.zoom_to(id);
+                            self.view.expand(tree, id);
+                        }
+                    }
                 }
             }
             Action::Back => self.view.back(),
@@ -844,6 +862,7 @@ impl flows::Screen for Screen {
             tree,
             marks: &coloring,
             collector: &self.collector,
+            open: Some(self.view.zoom),
         }));
     }
 

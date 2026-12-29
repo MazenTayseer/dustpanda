@@ -57,6 +57,9 @@ pub enum Event {
     Review(Vec<NodeId>),
     /// Show this item (a chip on the cleanup bar was clicked).
     Select(NodeId),
+    /// Open this item in the map (a path in the AI helper's answer was clicked): one that
+    /// `Marks::opens` gave.
+    Open(NodeId),
     /// Take this item out of Cleanup.
     RemoveFromCleanup(NodeId),
     /// Remove these items, to the Trash or permanently (confirmed).
@@ -100,6 +103,12 @@ pub trait Marks {
     fn suggest_as(&self, id: NodeId) -> Option<NodeId> {
         Some(id)
     }
+    /// What the app's map opens for the item: the item itself, or what it belongs to there
+    /// (Tidybara Dev: its project or build folder; Tidybara Apps: what an app keeps). None
+    /// when the map has no place for it.
+    fn opens(&self, id: NodeId) -> Option<NodeId> {
+        Some(id)
+    }
     /// The item's name in the bar and the review, when its own name says too little
     /// (Tidybara Dev: "raycaster/target" instead of "target").
     fn name(&self, _id: NodeId) -> Option<String> {
@@ -108,6 +117,11 @@ pub trait Marks {
     /// The item's size, when it stands for more than itself (Tidybara Apps: an app with
     /// everything it keeps).
     fn size(&self, _id: NodeId) -> Option<u64> {
+        None
+    }
+    /// When the app was last opened, in seconds since 1970 (0: no record), for the AI
+    /// helper (Tidybara Apps).
+    fn opened(&self, _id: NodeId) -> Option<u64> {
         None
     }
     /// The line under the item's name in the review, instead of its path.

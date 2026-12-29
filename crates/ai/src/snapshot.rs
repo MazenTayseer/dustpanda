@@ -32,7 +32,30 @@ pub struct Snapshot {
     /// it (`outside`).
     #[serde(default)]
     pub referenced: Vec<Item>,
+    /// Free space on the disk the scan is on, and how much that disk holds.
+    #[serde(default)]
+    pub free: Option<(u64, u64)>,
+    /// Folders the scan couldn't open: what is in them isn't counted.
+    #[serde(default)]
+    pub unreadable: u64,
+    /// The whole scan's files by type, biggest first.
+    #[serde(default)]
+    pub types: Vec<TypeTotal>,
 }
+
+/// All files of one type.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TypeTotal {
+    /// One of `TYPES`.
+    pub file_type: String,
+    pub size: u64,
+    pub files: u64,
+}
+
+/// The types of files, as the helper names them.
+pub const TYPES: [&str; 9] = [
+    "image", "video", "audio", "document", "archive", "code", "app", "data", "other",
+];
 
 /// One file or folder.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -49,6 +72,35 @@ pub struct Item {
     /// Not in the scan: the person pointed at it, and Tidybara measured it apart.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside: bool,
+    /// A file's type, one of `TYPES`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_type: Option<String>,
+    /// Why it can't go to Cleanup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
+    /// What to know before clearing it ("asks for your password").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
+    /// Clearing it skips the Trash.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub for_good: bool,
+    /// The item that goes in its place (Tidybara Apps: a file an app keeps stands for
+    /// the app).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goes_as: Option<String>,
+    /// Its size with everything that goes with it, when that is more than itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_with_all: Option<u64>,
+    /// When the app was last opened, in seconds since 1970 (0: no record of it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened: Option<u64>,
+}
+
+impl Item {
+    /// What clearing it frees.
+    pub fn cleared_size(&self) -> u64 {
+        self.size_with_all.unwrap_or(self.size)
+    }
 }
 
 impl Snapshot {
@@ -130,6 +182,16 @@ impl Snapshot {
     pub fn is_under(path: &str, under: &str) -> bool {
         Path::new(path).starts_with(trim(under))
     }
+}
+
+/// Which of `paths` aren't inside another of them.
+pub fn outermost<'a>(paths: impl IntoIterator<Item = &'a Path>) -> Vec<bool> {
+    let paths: Vec<&Path> = paths.into_iter().collect();
+    let all: std::collections::HashSet<&Path> = paths.iter().copied().collect();
+    paths
+        .iter()
+        .map(|path| !path.ancestors().skip(1).any(|folder| all.contains(folder)))
+        .collect()
 }
 
 /// A path without a slash at its end ("/" stays).
@@ -297,6 +359,23 @@ mod tests {
         let tops: Vec<_> = attached.tops().iter().map(|i| i.path.as_str()).collect();
         assert_eq!(tops, ["/home/Movies", "/elsewhere/.npm", "/home/Downloads"]);
         assert!(!Snapshot::is_under("/home/MoviesOld", "/home/Movies"));
+    }
+
+    #[test]
+    fn what_is_inside_another_isnt_outermost() {
+        let paths = ["/a/b", "/a", "/ab", "/c/d"].map(Path::new);
+        assert_eq!(outermost(paths), [false, true, true, true]);
+    }
+
+    /// A file written by an earlier version still reads.
+    #[test]
+    fn missing_facts_are_left_empty() {
+        let json = r#"{"app":"","scope":"","root":"/","total_size":0,"total_files":0,
+            "in_cleanup":[],"items":[{"path":"/a","size":1,"files":1,"modified":0,"folder":false}],
+            "truncated":false}"#;
+        let snapshot: Snapshot = serde_json::from_str(json).unwrap();
+        assert_eq!(snapshot.free, None);
+        assert_eq!(snapshot.items[0].cleared_size(), 1);
     }
 
     #[test]

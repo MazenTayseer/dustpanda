@@ -3,6 +3,7 @@
 //! so these go through the context.
 
 use super::{Effort, Model, panel};
+use ai::model::Models;
 use egui::{Context, Id, Rect, RichText, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use kit::theme;
 use kit::widgets::icons::{self, Icon};
@@ -10,7 +11,11 @@ use kit::widgets::{self, Kind};
 
 /// What the helper is and never does, said before it is turned on.
 pub(super) const FACTS: [(&str, &str); 3] = [
-    ("What it sends", "Names, sizes and dates from this scan."),
+    (
+        "What it sends",
+        "Names, paths, sizes and dates from this scan and of anything you point at, what is \
+         in Cleanup, Tidybara’s notes, and your free disk space.",
+    ),
     (
         "What it never does",
         "Open your files, or delete anything itself.",
@@ -20,7 +25,7 @@ pub(super) const FACTS: [(&str, &str); 3] = [
 
 /// The same in few words, beside the button that turns it on.
 const SHORT_FACTS: [(&str, &str); 3] = [
-    ("What it sends", "Names, sizes and dates."),
+    ("What it sends", "Names, paths, sizes and dates."),
     ("What it never does", "Open or delete your files."),
     ("What it runs on", "Claude Code, your own sign-in."),
 ];
@@ -65,6 +70,10 @@ fn offer_id() -> Id {
     Id::unique("tidybara-ai-helper-offer")
 }
 
+fn models_id() -> Id {
+    Id::unique("tidybara-ai-helper-models")
+}
+
 fn question_id() -> Id {
     Id::unique("tidybara-ai-helper-question")
 }
@@ -79,8 +88,12 @@ pub fn offer(ctx: &Context) -> Offer {
         .unwrap_or_default()
 }
 
-pub(super) fn set(ctx: &Context, offer: Offer) {
-    ctx.data_mut(|data| data.insert_temp(offer_id(), offer));
+/// `models` is what each model stands for, for `model_menu`.
+pub(super) fn set(ctx: &Context, offer: Offer, models: &Models) {
+    ctx.data_mut(|data| {
+        data.insert_temp(offer_id(), offer);
+        data.insert_temp(models_id(), models.clone());
+    });
 }
 
 /// A question from outside the panel, and the app whose scan it is about: in the hub
@@ -118,14 +131,19 @@ pub(super) fn take_switch(ctx: &Context) -> Option<bool> {
 /// start where the `ui` does, and its highlight reaches out around them.
 pub fn model_menu(ui: &mut Ui) {
     let Offer { model, effort, .. } = offer(ui.ctx());
-    let (name, how) = (model.name(), effort.name());
+    let models = ui.data(|data| data.get_temp::<Models>(models_id()));
+    let models = models.unwrap_or_default();
+    let (name, how) = (models.name(model), effort.name());
     let label = format!("Model: {name}, effort: {how}");
     ui.add_space(-widgets::MENU_BUTTON_INSET);
-    let detail = format!("{name} {how}");
+    let detail = match (model, models.version(model)) {
+        (Model::Default, None) => how.to_owned(),
+        _ => format!("{name} {how}"),
+    };
     let button = widgets::menu_button_up_to(ui, "Claude Code", &detail, &label, 140.0);
     ui.add_space(-widgets::MENU_BUTTON_INSET);
     let align = egui::RectAlign::BOTTOM_START;
-    if let Some((model, effort)) = panel::model_choices(&button, align, model, effort) {
+    if let Some((model, effort)) = panel::model_choices(&button, align, &models, model, effort) {
         request(ui.ctx(), Request::Use(model, effort));
     }
 }

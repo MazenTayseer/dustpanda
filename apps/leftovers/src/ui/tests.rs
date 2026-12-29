@@ -682,6 +682,84 @@ fn the_ai_helper_suggests_whole_apps_and_marks_them_in_the_list() {
     assert!(harness.state().screen.suggested.is_empty());
 }
 
+/// Claude hears when an app was last opened; for what a removed app left there is no such
+/// date, only the last change.
+#[test]
+fn the_ai_helper_hears_when_an_app_was_opened() {
+    let (_dir, places) = computer();
+    let harness = harness(Theme::Light, places);
+    let inventory = harness.state().screen.inventory.as_ref().unwrap();
+    let mut opened = Vec::new();
+    flows::Screen::picks(&harness.state().screen, &harness.ctx, &mut |picks| {
+        let marks = picks.unwrap().marks;
+        opened = [&inventory.installed, &inventory.removed]
+            .map(|list| {
+                let of = |entry: &crate::inventory::Entry| marks.opened(entry.anchor().unwrap());
+                list.iter().map(of).collect::<Vec<_>>()
+            })
+            .into();
+    });
+    let dates: Vec<_> = inventory
+        .installed
+        .iter()
+        .map(|e| Some(e.last_used))
+        .collect();
+    assert!(!dates.is_empty() && opened[0] == dates);
+    assert!(!opened[1].is_empty() && opened[1].iter().all(Option::is_none));
+}
+
+/// A path in an answer opens the app it belongs to, from either list.
+#[test]
+fn a_path_in_an_answer_opens_its_app() {
+    let (_dir, places) = computer();
+    let mut harness = harness(Theme::Light, places);
+    let steam = app(&harness, "Steam");
+    let piece = {
+        let inventory = harness.state().screen.inventory.as_ref().unwrap();
+        let entry = inventory.entry(inventory.find(steam).unwrap());
+        entry.pieces.iter().map(|p| p.id).find(|&id| id != steam)
+    }
+    .unwrap();
+    let mut opens = Vec::new();
+    flows::Screen::picks(&harness.state().screen, &harness.ctx, &mut |picks| {
+        let picks = picks.unwrap();
+        let inside = picks.tree.node(piece).children.first().copied();
+        opens = [steam, piece, inside.unwrap_or(piece)]
+            .map(|id| picks.marks.opens(id))
+            .into();
+    });
+    assert_eq!(opens, [Some(steam), Some(piece), Some(piece)]);
+
+    act(&mut harness, Action::SetTab(Tab::Removed));
+    act(&mut harness, Action::from(flows::Event::Open(piece)));
+    let view = &harness.state().screen.view;
+    assert_eq!((view.tab, view.opened), (Tab::Installed, Some(steam)));
+    assert_eq!(view.selected, Some(Selected::Piece(piece)));
+    act(&mut harness, Action::from(flows::Event::Open(steam)));
+    let view = &harness.state().screen.view;
+    assert_eq!(view.opened, Some(steam));
+    assert_eq!(view.selected, Some(Selected::App(steam)));
+}
+
+/// The helper is told which app is open, by its name and with everything it keeps.
+#[test]
+fn the_ai_helper_is_told_which_app_is_open() {
+    let (_dir, places) = computer();
+    let mut harness = harness(Theme::Light, places);
+    let open = |harness: &Harness<'_, App>| {
+        let mut open = None;
+        flows::Screen::picks(&harness.state().screen, &harness.ctx, &mut |picks| {
+            let picks = picks.unwrap();
+            open = picks.open.map(|id| (id, picks.marks.name(id)));
+        });
+        open
+    };
+    assert_eq!(open(&harness), None);
+    let steam = app(&harness, "Steam");
+    act(&mut harness, Action::Open(Some(steam)));
+    assert_eq!(open(&harness), Some((steam, Some("Steam".into()))));
+}
+
 /// ⌘ and a click puts an app in Cleanup, from the list and from its shelf, and the same
 /// again takes it out.
 #[test]

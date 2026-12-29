@@ -7,7 +7,7 @@ use egui::{Context, Ui};
 use kit::frame::{self, Surface};
 use kit::theme;
 use kit::window_buttons::WindowButtons;
-use sweep::scan::Tree;
+use sweep::scan::{NodeId, Tree};
 
 /// What a screen has picked for Cleanup, with how the app names, sizes and colors it.
 #[derive(Clone, Copy)]
@@ -15,6 +15,9 @@ pub struct Picks<'a> {
     pub tree: &'a Tree,
     pub marks: &'a dyn Marks,
     pub collector: &'a Collector,
+    /// What the person has open: a folder (Tidybara Disk), a project (Dev) or an app (Apps).
+    /// None, or the scan's root, while all of the scan shows.
+    pub open: Option<NodeId>,
 }
 
 /// A screen, drawn each frame in this order: `poll` (every screen the window holds),

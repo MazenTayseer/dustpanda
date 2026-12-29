@@ -1,7 +1,8 @@
 # Tidybara
 
 See what takes up space on your Mac, and remove it safely. Free, native, and
-written in Rust. No network use, no telemetry.
+written in Rust. No telemetry, and nothing leaves your Mac unless you turn on
+the optional [AI helper](#ai-helper).
 
 **Website:** [tidybara.pages.dev](https://tidybara.pages.dev)
 
@@ -57,9 +58,11 @@ suggests what to clear, using your own [Claude Code](https://code.claude.com)
 and account. You can type a question on the first page of Explore Disk or Dev
 Cleanup, before or during a scan, or open the helper next to the results.
 
-- **What it sends:** names, paths, sizes and dates of the biggest items in the
-  scan and of anything you point it at, what is in Cleanup, and Tidybara's notes on
-  items. Never what is inside your files.
+- **What it sends:** your questions; names, full paths (they include your account
+  name), sizes, types and dates of the biggest items in the scan and of anything you
+  point it at; what is in Cleanup; Tidybara's notes and warnings on items; when apps
+  were last opened; how many folders couldn't be read; and the disk's free space.
+  Never what is inside your files.
 - **What it can do:** only look. It can't move or delete anything; you add its
   suggestions to Cleanup yourself.
 

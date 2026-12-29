@@ -1068,6 +1068,52 @@ fn the_theme_sort_and_recent_scans_survive_a_restart() {
 }
 
 #[test]
+fn the_ai_helper_is_told_which_project_is_open() {
+    let (_scanned, mut harness) = scanned(Theme::Light);
+    let open = |harness: &Harness<'_, App>| {
+        let mut open = None;
+        flows::Screen::picks(&harness.state().screen, &harness.ctx, &mut |picks| {
+            open = picks.unwrap().open;
+        });
+        open
+    };
+    assert_eq!(open(&harness), None);
+    let project = id_of(&harness, "raycaster");
+    act(&mut harness, Action::Open(Some(project)));
+    assert_eq!(open(&harness), Some(project));
+}
+
+/// A path in an answer opens its project; a build folder is selected there. A folder with
+/// projects in it has no place in the map.
+#[test]
+fn a_path_in_an_answer_opens_its_project() {
+    let (_scanned, mut harness) = scanned(Theme::Light);
+    let (project, target) = (id_of(&harness, "raycaster"), id_of(&harness, "target"));
+    let mut opens = Vec::new();
+    flows::Screen::picks(&harness.state().screen, &harness.ctx, &mut |picks| {
+        let picks = picks.unwrap();
+        let inside = picks.tree.node(target).children[0];
+        opens = [project, target, inside, sweep::scan::Tree::ROOT]
+            .map(|id| picks.marks.opens(id))
+            .into();
+    });
+    assert_eq!(opens, [Some(project), Some(target), Some(target), None]);
+
+    let view = |harness: &Harness<'_, App>| {
+        let view = &harness.state().screen.view;
+        (view.tab, view.opened, view.selected)
+    };
+    act(&mut harness, Action::SetTab(Tab::Caches));
+    act(&mut harness, Action::from(flows::Event::Open(project)));
+    let selected = Some(Selected::Project(project));
+    assert_eq!(view(&harness), (Tab::Projects, Some(project), selected));
+    act(&mut harness, Action::SetTab(Tab::Caches));
+    act(&mut harness, Action::from(flows::Event::Open(target)));
+    let selected = Some(Selected::Folder(target));
+    assert_eq!(view(&harness), (Tab::Projects, Some(project), selected));
+}
+
+#[test]
 fn the_ai_helper_suggests_only_build_folders_and_marks_them_in_the_list() {
     let (_scanned, mut harness) = scanned(Theme::Light);
     let root = harness

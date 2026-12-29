@@ -287,7 +287,7 @@ fn the_first_question_says_it_turns_the_helper_on_and_is_answered_after_the_scan
         harness.get_by_label("What’s safe to clear?").click();
         harness.run_steps(3);
         harness.get_by_label("This turns on the AI helper. You’re only asked this once.");
-        harness.get_by_label("Names, sizes and dates.");
+        harness.get_by_label("Names, paths, sizes and dates.");
         assert_eq!(harness.get_by_label("Recent").rect(), recent);
         screenshot(&mut harness, &format!("welcome-ask-{name}"));
         assert!(!harness.state().helper.settings().turned_on);
@@ -358,17 +358,19 @@ fn once_on_a_question_scans_without_asking_again() {
 #[test]
 fn the_model_can_be_changed_on_the_first_page() {
     let mut harness = harness(Theme::Dark);
-    let _claude = welcome(&mut harness, "/Users/sam".as_ref(), Some(&answering("Hi.")));
+    let _claude = welcome(&mut harness, "/Users/sam".as_ref(), Some(LISTING_MODELS));
     harness.state_mut().helper.turn_on();
-    harness.run_steps(3);
+    // The one Claude Code picks goes by its own name, before any question.
+    wait_for(&mut harness, "Model: Sonnet 5.6, effort: Medium");
     harness
-        .get_by_label("Model: Default, effort: Medium")
+        .get_by_label("Model: Sonnet 5.6, effort: Medium")
         .click();
     harness.run_steps(3);
     screenshot(&mut harness, "welcome-model");
-    harness.get_by_label("Opus").click();
+    assert!(harness.query_by_label_contains("Default").is_none());
+    harness.get_by_label("Opus 5.6").click();
     harness.run_steps(3);
-    harness.get_by_label("Model: Opus, effort: Medium");
+    harness.get_by_label("Model: Opus 5.6, effort: Medium");
     let model = harness.state().helper.settings().model;
     assert_eq!(model, flows::helper::Model::Opus);
 }
@@ -1552,7 +1554,7 @@ fn the_ai_helper_streams_an_answer_and_starts_over() {
         Some(&answering("`~/Movies` takes the most space.")),
     );
     open_chat(&mut harness);
-    harness.get_by_label("Model: Default, effort: Medium");
+    harness.get_by_label("Model: Claude, effort: Medium");
     harness.state_mut().helper.ask("What takes the most space?");
     wait_for_answer(&mut harness);
     harness.get_by_label("What takes the most space?");
@@ -1644,6 +1646,132 @@ fn right_clicking_an_item_asks_the_ai_helper_about_it() {
             .is_none(),
         "the chip went with the question"
     );
+}
+
+/// Clicks the path `name` in an answer.
+fn click_path(harness: &mut Harness<'_, App>, name: &str) {
+    harness
+        .get_by_role_and_label(egui::accesskit::Role::Link, name)
+        .click();
+    harness.run_steps(3);
+}
+
+/// A path in an answer opens in the map: a folder itself, a file selected in its folder.
+/// Anything else in an answer is only text.
+#[test]
+fn a_path_in_an_answer_opens_in_the_map() {
+    use egui::accesskit::Role;
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let root = scan_root(&harness);
+    let path = |name: &str| root.join(name).display().to_string();
+    let (raw, zip) = (path("Movies/Raw"), path("Downloads/backup.zip"));
+    let answer = format!(
+        "Look in `{raw}`, then at `{zip}`. `{}` is gone, `Downloads` is only a name, and \
+         `rm {zip}` a command.",
+        path("nothing")
+    );
+    let _claude = with_helper(&mut harness, Some(&answering(&answer)));
+    open_chat(&mut harness);
+    harness.state_mut().helper.ask("Where?");
+    wait_for_answer(&mut harness);
+    screenshot(&mut harness, "helper-links");
+    assert_eq!(harness.query_all_by_role(Role::Link).count(), 2);
+
+    let zoom = |harness: &Harness<'_, App>| harness.state().screen.view.zoom;
+    click_path(&mut harness, &raw);
+    assert_eq!(zoom(&harness), id_of(&harness, "Raw"));
+    click_path(&mut harness, &zip);
+    assert_eq!(zoom(&harness), id_of(&harness, "Downloads"));
+    let selected = harness.state().screen.view.selected;
+    assert_eq!(selected, Some(id_of(&harness, "backup.zip")));
+    screenshot(&mut harness, "helper-link-opened");
+    // Back goes where the map was before.
+    act(&mut harness, Action::Back);
+    assert_eq!(zoom(&harness), id_of(&harness, "Raw"));
+    assert!(harness.state().screen.collector.items().is_empty());
+}
+
+/// The folder open in the map is a chip on the question: seen, and gone with its ×.
+#[test]
+fn the_open_folder_is_a_chip_on_the_question() {
+    const DOWNLOADS: &str = "Remove Downloads from your question";
+    const MOVIES: &str = "Remove Movies from your question";
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let path = scan_root(&harness).join("Downloads");
+    let _claude = with_helper(&mut harness, Some(&checking_reference(&path)));
+    open_chat(&mut harness);
+    let shows = |harness: &Harness<'_, App>, chip: &str| harness.query_by_label(chip).is_some();
+    let open = |harness: &mut Harness<'_, App>, name: &str| {
+        let id = id_of(harness, name);
+        act(harness, Action::ShowInMap(id));
+    };
+    let any = |harness: &Harness<'_, App>| {
+        let chips = harness.query_all_by_label_contains(" from your question");
+        chips.count()
+    };
+    assert_eq!(any(&harness), 0, "all of the scan shows");
+
+    open(&mut harness, "Downloads");
+    assert!(shows(&harness, DOWNLOADS));
+    screenshot(&mut harness, "helper-open-folder");
+    // It alone asks nothing: Enter in the empty box sends nothing.
+    harness.get_by_label("Send").click();
+    harness.run_steps(2);
+    assert!(!harness.state().helper.has_chat());
+    // It follows what is open.
+    open(&mut harness, "Movies");
+    assert!(shows(&harness, MOVIES) && !shows(&harness, DOWNLOADS));
+
+    // Taken off, it stays off and isn't sent, until something else is open.
+    open(&mut harness, "Downloads");
+    harness.get_by_label(DOWNLOADS).click();
+    harness.run_steps(3);
+    assert_eq!(any(&harness), 0);
+    harness.state_mut().helper.ask("Is it old?");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("not-pointed-at");
+    assert_eq!(any(&harness), 0);
+
+    // Left on, it goes with the question, and shows there.
+    open(&mut harness, "Movies");
+    open(&mut harness, "Downloads");
+    assert!(shows(&harness, DOWNLOADS));
+    let input = egui::accesskit::Role::MultilineTextInput;
+    harness.get_by_role(input).focus();
+    harness.run_steps(2);
+    harness.get_by_role(input).type_text("What is this?");
+    harness.run_steps(2);
+    harness.get_by_label("Send").click();
+    wait_for_answer(&mut harness);
+    harness.get_by_label("pointed-at");
+    screenshot(&mut harness, "helper-open-folder-sent");
+    assert_eq!(any(&harness), 0, "Claude was told");
+
+    // A new chat knows nothing of it.
+    harness.get_by_label("New Chat").click();
+    harness.run_steps(3);
+    assert!(shows(&harness, DOWNLOADS));
+
+    act(&mut harness, Action::ShowInMap(Tree::ROOT));
+    assert_eq!(any(&harness), 0);
+}
+
+/// Pointing at the open folder too gives one chip, and taking that off leaves none.
+#[test]
+fn the_open_folder_has_one_chip_when_pointed_at_too() {
+    const DOWNLOADS: &str = "Remove Downloads from your question";
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let path = scan_root(&harness).join("Downloads");
+    let _claude = with_helper(&mut harness, Some(&answering("Fine.")));
+    open_chat(&mut harness);
+    let id = id_of(&harness, "Downloads");
+    act(&mut harness, Action::ShowInMap(id));
+    harness.state_mut().helper.point_at(path);
+    harness.run_steps(3);
+    assert_eq!(harness.query_all_by_label(DOWNLOADS).count(), 1);
+    harness.get_by_label(DOWNLOADS).click();
+    harness.run_steps(3);
+    assert!(harness.query_by_label(DOWNLOADS).is_none());
 }
 
 #[test]
@@ -1761,7 +1889,7 @@ fn the_ai_helpers_suggestions_are_outlined_and_go_to_cleanup_when_added() {
     let movies = root.join("Movies");
     let notes = root.join("notes.txt");
     let call = format!(
-        r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"t1","name":"mcp__tidybara__propose_cleanup","input":{{"items":[{{"path":"{}","reason":"Old films"}},{{"path":"{}","reason":"A note"}},{{"path":"/etc/hosts","reason":"not scanned"}}]}}}}]}}}}"#,
+        r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"t1","name":"mcp__tidybara__propose_cleanup","input":{{"items":[{{"path":"{}","reason":"Old films","safety":"safe"}},{{"path":"{}","reason":"A note","safety":"check_first"}},{{"path":"/etc/hosts","reason":"not scanned"}}]}}}}]}}}}"#,
         movies.display(),
         notes.display()
     );
@@ -1782,17 +1910,102 @@ fn the_ai_helpers_suggestions_are_outlined_and_go_to_cleanup_when_added() {
     let (movies_id, notes_id) = (id_of(&harness, "Movies"), id_of(&harness, "notes.txt"));
     let suggested = &harness.state().screen.suggested;
     assert!(suggested.contains(&movies_id) && suggested.contains(&notes_id));
-    harness.get_by_label_contains("Add 2 to Cleanup");
+    // Only what Claude calls safe starts ticked.
+    harness.get_by_label_contains("Add 1 to Cleanup");
+    harness.get_by_label("Check first");
     screenshot(&mut harness, "helper-suggestion");
 
-    harness
-        .get_by_role_and_label(egui::accesskit::Role::CheckBox, "notes.txt")
-        .click();
+    let notes = |harness: &Harness<'_, App>| {
+        harness
+            .get_by_role_and_label(egui::accesskit::Role::CheckBox, "notes.txt")
+            .click();
+    };
+    notes(&harness);
+    harness.run_steps(2);
+    harness.get_by_label_contains("Add 2 to Cleanup");
+    harness.get_by_label("Untick All").click();
+    harness.run_steps(2);
+    harness.get_by_label_contains("Add 0 to Cleanup");
+    harness.get_by_label("Tick All").click();
+    harness.run_steps(2);
+    notes(&harness);
     harness.run_steps(2);
     harness.get_by_label_contains("Add 1 to Cleanup").click();
     harness.run_steps(3);
     harness.get_by_label("Added to Cleanup");
     assert_eq!(harness.state().screen.collector.items(), [movies_id]);
+    assert!(harness.state().screen.suggested.is_empty());
+}
+
+/// The first question brings what was found, so Claude needn't look first; the next ones
+/// don't, until there is another scan.
+#[test]
+fn the_ai_helpers_first_question_about_a_scan_brings_what_was_found() {
+    let (folder, mut harness) = scanned(Theme::Light);
+    let script = r#"case "$1" in auth) echo '{"loggedIn": true}'; exit 0;; esac
+while read line; do
+n=$((n + 1)); answer="$n without"
+case "$line" in *"What Tidybara found"*biggest_that_can_be_cleared*Movies*) answer="$n with";; esac
+echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"$answer\"}]}}"
+echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
+done"#;
+    let _claude = with_helper(&mut harness, Some(script));
+    open_chat(&mut harness);
+    for answer in ["1 with", "2 without"] {
+        harness.state_mut().helper.ask("What's big?");
+        wait_for_answer(&mut harness);
+        harness.get_by_label(answer);
+    }
+    let screen = &mut harness.state_mut().screen;
+    screen.start_scan(folder.path().to_path_buf());
+    harness.step();
+    finish_scan(&mut harness);
+    harness.run_steps(2);
+    harness.state_mut().helper.ask("And now?");
+    wait_for_answer(&mut harness);
+    harness.get_by_label("3 with");
+}
+
+/// Stop takes Send's place while an answer is written, and keeps the chat.
+#[test]
+fn the_ai_helpers_answer_can_be_stopped() {
+    let (_folder, mut harness) = scanned(Theme::Dark);
+    let script = r#"case "$1" in auth) echo '{"loggedIn": true}'; exit 0;; esac
+read line
+echo '{"type":"system","subtype":"api_retry","attempt":1,"error_status":529}'
+read stop
+echo '{"type":"result","subtype":"error_during_execution","is_error":true}'
+read end"#;
+    let _claude = with_helper(&mut harness, Some(script));
+    open_chat(&mut harness);
+    assert!(harness.query_by_label("Stop").is_none());
+    harness.state_mut().helper.ask("What's big?");
+    wait_for(&mut harness, "Claude is busy. Trying again…");
+    assert!(harness.query_by_label("Send").is_none());
+    screenshot(&mut harness, "helper-busy");
+    harness.get_by_label("Stop").click();
+    wait_for_answer(&mut harness);
+    harness.get_by_label("You stopped this answer.");
+    harness.get_by_label("What's big?");
+    harness.get_by_label("Send");
+    screenshot(&mut harness, "helper-stopped");
+}
+
+/// What can't go to Cleanup never gets on a card. Scans /bin, which is small, and only
+/// reads it.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_ai_helper_never_suggests_a_protected_item() {
+    let mut harness = harness(Theme::Light);
+    act(&mut harness, Action::Scan("/bin".into()));
+    finish_scan(&mut harness);
+    let call = ai::testing::proposing(&[("/bin/ls".as_ref(), "Rarely used")]);
+    let script = ai::testing::answering_with(&[call]);
+    let _claude = with_helper(&mut harness, Some(&script));
+    open_chat(&mut harness);
+    harness.state_mut().helper.ask("What can I clear?");
+    wait_for_answer(&mut harness);
+    assert!(harness.query_by_label("Suggested to clear").is_none());
     assert!(harness.state().screen.suggested.is_empty());
 }
 
@@ -1899,6 +2112,46 @@ fn command_click_on_the_map_puts_the_tile_in_cleanup() {
         harness.run_steps(3);
         assert_eq!(harness.state().screen.collector.items().len(), expected);
     }
+}
+
+/// A fake `claude` that says what each model stands for, and picks Sonnet by default.
+const LISTING_MODELS: &str = r#"case "$1" in auth) echo '{"loggedIn": true}'; exit 0;; esac
+while read line; do
+  case "$line" in
+    *initialize*)
+      echo '{"type":"control_response","response":{"subtype":"success","response":{"models":[{"value":"default","resolvedModel":"claude-sonnet-5-6"},{"value":"opus","resolvedModel":"claude-opus-5-6"},{"value":"fable","resolvedModel":"claude-fable-5-2"},{"value":"sonnet","resolvedModel":"claude-sonnet-5-6"},{"value":"haiku","resolvedModel":"claude-haiku-5-5"}]}}}';;
+    *) echo '{"type":"result","subtype":"success","is_error":false,"result":""}';;
+  esac
+done"#;
+
+#[test]
+fn the_ai_helper_names_the_model_claude_code_picks_and_never_says_default() {
+    use egui::accesskit::{Role, Toggled};
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let _claude = with_helper(&mut harness, Some(LISTING_MODELS));
+    open_chat(&mut harness);
+    wait_for(&mut harness, "Model: Sonnet 5.6, effort: Medium");
+    harness.get_by_label_contains("Model: ").click();
+    harness.run_steps(3);
+    screenshot(&mut harness, "helper-models-named");
+    assert!(harness.query_by_label_contains("Default").is_none());
+    let ticked = |name: &str| {
+        let item = harness.get_by_role_and_label(Role::MenuItemRadio, name);
+        item.accesskit_node().toggled() == Some(Toggled::True)
+    };
+    assert!(ticked("Sonnet 5.6"));
+    assert!(!ticked("Haiku 5.5") && !ticked("Opus 5.6") && !ticked("Fable 5.2"));
+}
+
+/// A Claude Code that doesn't list its models: until it answers there is no version, and
+/// still no "Default".
+#[test]
+fn the_ai_helper_says_claude_until_it_knows_the_model() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let _claude = with_helper(&mut harness, Some(&answering("Hi.")));
+    open_chat(&mut harness);
+    harness.run_steps(5);
+    harness.get_by_label("Model: Claude, effort: Medium");
 }
 
 /// A fake `claude` that names the model it was started with or last changed to in every
@@ -2030,7 +2283,7 @@ fn the_ai_helpers_effort_changes_in_the_same_chat() {
     harness.get_by_label("effort medium");
 
     choose_effort(&mut harness, "Extra high");
-    harness.get_by_label("Model: Default, effort: Extra high");
+    harness.get_by_label("Model: Claude, effort: Extra high");
     harness.state_mut().helper.ask("Two");
     wait_for_answer(&mut harness);
     harness.get_by_label("effort xhigh");
@@ -2041,7 +2294,7 @@ fn the_ai_helpers_effort_changes_in_the_same_chat() {
     harness.state_mut().helper.ask("Three");
     wait_for_answer(&mut harness);
     harness.get_by_label("Claude Code can’t use max effort: not in your plan");
-    harness.get_by_label("Model: Default, effort: Extra high");
+    harness.get_by_label("Model: Claude, effort: Extra high");
 
     // A new chat starts with the effort chosen.
     harness.get_by_label("New Chat").click();

@@ -3,7 +3,7 @@
 
 use ai::snapshot::Item;
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -11,6 +11,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use sweep::scan::scanner::{self, Progress, ScanError, ScanOptions, ScannedEntry};
 use sweep::scan::{NodeId, NodeKind, Tree};
+
+use super::scan::Fingerprint;
+use crate::Picks;
 
 /// How many items inside a pointed-at folder the helper is told about.
 const INSIDE: usize = 20;
@@ -92,6 +95,22 @@ impl Reference {
                 progress,
             }),
         }
+    }
+
+    /// What the person has open in the app, as the app names and sizes it. None while that
+    /// is all of the scan.
+    pub fn open(picks: &Picks<'_>) -> Option<Reference> {
+        let Picks { tree, marks, .. } = *picks;
+        let id = picks
+            .open
+            .filter(|&id| id != Tree::ROOT && tree.contains(id))?;
+        let node = tree.node(id);
+        (!node.flags.hidden_space).then(|| Reference {
+            path: tree.path(id),
+            name: crate::name_of(marks, tree, id),
+            folder: node.kind == NodeKind::Dir,
+            measure: Measure::Scan(crate::size_of(marks, tree, id)),
+        })
     }
 
     /// The same reference again, for another question, when nothing is left to measure.
@@ -179,13 +198,13 @@ impl Reference {
     }
 
     /// What the snapshot lists for it: it and the biggest items directly inside.
-    pub fn items(&self, tree: &Tree, note: impl Fn(NodeId) -> Option<String>) -> Vec<Item> {
+    pub fn items(&self, tree: &Tree, item: impl Fn(NodeId) -> Item) -> Vec<Item> {
         match &self.measure {
             Measure::Measured(items, _) => items.clone(),
             Measure::Scan(_) => match tree.find(&self.path) {
                 Some(id) => std::iter::once(id)
                     .chain(tree.node(id).children.iter().copied().take(INSIDE))
-                    .map(|id| item_of(tree, id, note(id)))
+                    .map(item)
                     .collect(),
                 None => Vec::new(),
             },
@@ -194,8 +213,66 @@ impl Reference {
     }
 }
 
-/// The question as Claude Code gets it: what the person points at, then what they asked.
-pub(crate) fn question(text: &str, refs: &[Reference]) -> String {
+/// The paths in Claude's answers that the app's map can open.
+#[derive(Default)]
+pub(crate) struct Links {
+    /// The scan and the answers these were found for.
+    found_for: Option<(Fingerprint, usize)>,
+    found: HashMap<String, NodeId>,
+}
+
+impl Links {
+    /// Finds the links in `answers` again when they or the scan changed.
+    pub fn update<'a>(
+        &mut self,
+        picks: &Picks<'_>,
+        answers: impl Iterator<Item = &'a str> + Clone,
+    ) {
+        let written = answers.clone().map(str::len).sum();
+        let now = Some((Fingerprint::of(picks), written));
+        if self.found_for == now {
+            return;
+        }
+        self.found_for = now;
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        self.found = answers
+            .flat_map(kit::widgets::code_in)
+            .filter_map(|code| Some((code.to_owned(), opens(picks, code, home.as_deref())?)))
+            .collect();
+    }
+
+    /// The item `code` opens, when it is a link.
+    pub fn get(&self, code: &str) -> Option<NodeId> {
+        self.found.get(code).copied()
+    }
+}
+
+/// What the app's map opens for `code`, when that is the full path (or one from ~) of
+/// something in the scan.
+fn opens(picks: &Picks<'_>, code: &str, home: Option<&Path>) -> Option<NodeId> {
+    let path = match code.strip_prefix('~') {
+        Some(rest) => home?.join(rest.strip_prefix('/')?),
+        None => PathBuf::from(code),
+    };
+    if !path.is_absolute() {
+        return None;
+    }
+    let id = picks.tree.find(&path)?;
+    let hidden = picks.tree.node(id).flags.hidden_space;
+    (!hidden).then(|| picks.marks.opens(id)).flatten()
+}
+
+/// The question as Claude Code gets it: what the person has open and points at, then what
+/// they asked.
+pub(crate) fn question(text: &str, open: Option<&Reference>, refs: &[Reference]) -> String {
+    let asked = pointing(text, refs);
+    match open {
+        Some(open) => format!("The person has this open:\n{}\n\n{asked}", open.line()),
+        None => asked,
+    }
+}
+
+fn pointing(text: &str, refs: &[Reference]) -> String {
     if refs.is_empty() {
         return text.to_owned();
     }
@@ -206,19 +283,6 @@ pub(crate) fn question(text: &str, refs: &[Reference]) -> String {
         text
     };
     format!("The person points at:\n{}\n\n{asked}", lines.join("\n"))
-}
-
-fn item_of(tree: &Tree, id: NodeId, note: Option<String>) -> Item {
-    let node = tree.node(id);
-    Item {
-        path: tree.path(id).to_string_lossy().into_owned(),
-        size: node.size,
-        files: node.file_count,
-        modified: node.modified,
-        folder: node.kind == NodeKind::Dir,
-        note,
-        outside: false,
-    }
 }
 
 fn name_of(path: &Path) -> String {
@@ -302,8 +366,8 @@ fn measure(
         files: entry.file_count,
         modified: entry.modified,
         folder: entry.kind == NodeKind::Dir,
-        note: None,
         outside: true,
+        ..Default::default()
     };
     let mut children: Vec<&ScannedEntry> = entry.children.iter().collect();
     children.sort_by_key(|child| Reverse(child.size));
@@ -411,6 +475,16 @@ pub(crate) fn place(path: &Path, home: Option<&Path>) -> String {
 mod tests {
     use super::*;
 
+    fn item(tree: &Tree, id: NodeId) -> Item {
+        let node = tree.node(id);
+        Item {
+            path: tree.path(id).to_string_lossy().into_owned(),
+            size: node.size,
+            folder: node.kind == NodeKind::Dir,
+            ..Default::default()
+        }
+    }
+
     /// x/ downloads/ (old.zip 600, Setup.dmg 300), movie.mov 1000
     fn sample() -> Tree {
         Tree::from_scan(
@@ -465,7 +539,7 @@ mod tests {
         let downloads = Reference::new(PathBuf::from("/x/downloads"), &tree);
         assert!(!downloads.outside() && downloads.folder);
         assert_eq!(downloads.size(), Some(900));
-        let items = downloads.items(&tree, |_| None);
+        let items = downloads.items(&tree, |id| item(&tree, id));
         let paths: Vec<_> = items.iter().map(|i| i.path.as_str()).collect();
         assert_eq!(
             paths,
@@ -497,7 +571,7 @@ mod tests {
         assert!(archive.folder, "known once measured");
         let again = archive.again().unwrap();
         assert_eq!(again.size(), archive.size());
-        let items = archive.items(&tree, |_| None);
+        let items = archive.items(&tree, |id| item(&tree, id));
         assert!(items.iter().all(|item| item.outside));
         assert_eq!(items[1].path, folder.join("big.bin").to_string_lossy());
         assert!(archive.size().unwrap() >= 200_000);
@@ -586,15 +660,60 @@ mod tests {
         assert_eq!(waiting.so_far(), None);
     }
 
+    /// Only full paths of what is in the scan: no names, commands or places elsewhere.
+    #[test]
+    fn a_path_of_the_scan_opens_in_the_map() {
+        struct Plain;
+        impl crate::Marks for Plain {
+            fn color(&self, _: NodeId) -> Option<egui::Color32> {
+                None
+            }
+            fn opens(&self, id: NodeId) -> Option<NodeId> {
+                (id != 1).then_some(id)
+            }
+        }
+        let tree = sample();
+        let picks = Picks {
+            tree: &tree,
+            marks: &Plain,
+            collector: &Default::default(),
+            open: None,
+        };
+        let opens = |code: &str| opens(&picks, code, Some(Path::new("/x")));
+        let zip = tree.find(Path::new("/x/downloads/old.zip"));
+        assert!(zip.is_some());
+        assert_eq!(opens("/x/downloads/old.zip"), zip);
+        assert_eq!(opens("~/downloads/old.zip"), zip);
+        assert_eq!(opens("~/downloads/"), tree.find(Path::new("/x/downloads")));
+        for code in [
+            "old.zip",
+            "downloads/old.zip",
+            "rm /x/downloads",
+            "/y",
+            "~",
+            "~sam/downloads",
+        ] {
+            assert_eq!(opens(code), None, "{code}");
+        }
+        // The app has no place for it in its map.
+        assert_eq!(opens(&tree.path(1).to_string_lossy()), None);
+    }
+
     #[test]
     fn the_question_names_what_is_pointed_at() {
         let tree = sample();
         let refs = [Reference::new(PathBuf::from("/x/movie.mov"), &tree)];
         assert_eq!(
-            question("Is it old?", &refs),
+            question("Is it old?", None, &refs),
             "The person points at:\n- /x/movie.mov (file)\n\nIs it old?"
         );
-        assert!(question("", &refs).ends_with("are they safe to clear?"));
-        assert_eq!(question("Hi", &[]), "Hi");
+        assert!(question("", None, &refs).ends_with("are they safe to clear?"));
+        assert_eq!(question("Hi", None, &[]), "Hi");
+        let open = Reference::new(PathBuf::from("/x/downloads"), &tree);
+        assert_eq!(
+            question("Is it old?", Some(&open), &refs),
+            "The person has this open:\n- /x/downloads (folder)\n\n\
+             The person points at:\n- /x/movie.mov (file)\n\nIs it old?"
+        );
     }
 }

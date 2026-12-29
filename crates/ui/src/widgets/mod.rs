@@ -37,7 +37,7 @@ pub use button::{
 };
 pub use checkbox::{Tick, TickWords, paint_checkbox, paint_tick_badge, tick_box};
 pub use chip::{CHIP_HEIGHT, ChipClick, ChipDetail, ChipWords, chip, color_chip, color_chip_width};
-pub use code_text::code_text;
+pub use code_text::{code_in, code_text, code_text_with_links};
 pub use command_box::command_box;
 pub use disclosure::disclosure;
 pub use hatch::{paint_hatch, paint_hatch_swatch};

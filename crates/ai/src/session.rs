@@ -52,6 +52,8 @@ impl Options {
             "--permission-prompts",
             "none",
             "--no-session-persistence",
+            // "/usage" typed as a question runs nothing.
+            "--disable-slash-commands",
         ]
         .into_iter()
         .map(OsString::from)
@@ -97,10 +99,29 @@ pub enum Message {
         name: String,
         input: Value,
     },
+    /// Claude began to answer: it may think before its first word.
+    Started,
+    /// Claude didn't answer, and Claude Code asks it again.
+    Retrying(Trouble),
+    /// How the plan's limit stands: reached, or close (`reached` false), and when it
+    /// starts anew, in seconds since 1970.
+    Limit {
+        reached: bool,
+        resets_at: Option<u64>,
+    },
     /// The answer is finished. `error` holds why it failed, if it did.
     Done { error: Option<String> },
     /// The program ended, with the last thing it printed as an error.
     Exited(Option<String>),
+}
+
+/// Why Claude Code asks again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// Claude has too much to do, or something failed there.
+    Busy,
+    /// Nothing came back: the internet connection may be gone.
+    Unreachable,
 }
 
 /// Reads one line of Claude Code's output. Lines it doesn't know are skipped, so a new
@@ -117,8 +138,32 @@ pub fn parse(line: &str) -> Vec<Message> {
                 .into_iter()
                 .collect()
         }
+        Some("system") if str_of(&value, "subtype").as_deref() == Some("api_retry") => {
+            let answered = value.get("error_status").is_some_and(|s| !s.is_null());
+            vec![Message::Retrying(if answered {
+                Trouble::Busy
+            } else {
+                Trouble::Unreachable
+            })]
+        }
+        Some("rate_limit_event") => {
+            let info = value.get("rate_limit_info").unwrap_or(&Value::Null);
+            let reached = match str_of(info, "status").as_deref() {
+                Some("rejected") => true,
+                Some("allowed_warning") => false,
+                _ => return Vec::new(),
+            };
+            vec![Message::Limit {
+                reached,
+                resets_at: info.get("resetsAt").and_then(Value::as_u64),
+            }]
+        }
         Some("control_response") => {
             let response = value.get("response").unwrap_or(&Value::Null);
+            // A stop shows in the answer ending; one that is refused, in it not ending.
+            if str_of(response, "request_id").as_deref() == Some(STOP_REQUEST) {
+                return Vec::new();
+            }
             if str_of(response, "subtype").as_deref() == Some("error") {
                 let why = str_of(response, "error").unwrap_or_else(|| "it gave no reason".into());
                 if str_of(response, "request_id").as_deref() == Some(EFFORT_REQUEST) {
@@ -136,6 +181,10 @@ pub fn parse(line: &str) -> Vec<Message> {
             }
         }
         Some("stream_event") => {
+            let event = value.pointer("/event/type").and_then(Value::as_str);
+            if event == Some("message_start") {
+                return vec![Message::Started];
+            }
             let delta = value.pointer("/event/delta");
             match delta.and_then(|d| str_of(d, "type")).as_deref() {
                 Some("text_delta") => delta
@@ -208,6 +257,19 @@ pub fn effort_line(effort: &str) -> String {
     .to_string()
 }
 
+/// Tells the answer to a stop from the others.
+const STOP_REQUEST: &str = "stop";
+
+/// The request to stop writing the answer, keeping the conversation.
+pub fn stop_line() -> String {
+    json!({
+        "type": "control_request",
+        "request_id": STOP_REQUEST,
+        "request": {"subtype": "interrupt"},
+    })
+    .to_string()
+}
+
 /// A running conversation. Dropping it stops Claude Code.
 pub struct Session {
     child: Child,
@@ -259,6 +321,11 @@ impl Session {
     /// Thinks as hard as `effort` (Claude Code's name for it) from the next question on.
     pub fn set_effort(&self, effort: &str) {
         self.write_line(effort_line(effort));
+    }
+
+    /// Stops the answer being written; `Message::Done` follows. Without one it does nothing.
+    pub fn stop(&self) {
+        self.write_line(stop_line());
     }
 
     /// Never waits: a long question can fill the pipe while Claude Code is busy starting.
@@ -400,6 +467,57 @@ mod tests {
     }
 
     #[test]
+    fn says_when_claude_is_asked_again() {
+        let retry = |status: &str| {
+            format!(
+                r#"{{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"retry_delay_ms":600,"error_status":{status},"error":"unknown"}}"#
+            )
+        };
+        assert_eq!(parse(&retry("529")), [Message::Retrying(Trouble::Busy)]);
+        assert_eq!(
+            parse(&retry("null")),
+            [Message::Retrying(Trouble::Unreachable)]
+        );
+    }
+
+    /// Claude may think for long before its first word.
+    #[test]
+    fn says_when_claude_starts_to_answer() {
+        let line = r#"{"type":"stream_event","event":{"type":"message_start","message":{}}}"#;
+        assert_eq!(parse(line), [Message::Started]);
+    }
+
+    #[test]
+    fn says_how_the_plans_limit_stands() {
+        let event = |status: &str| {
+            format!(
+                r#"{{"type":"rate_limit_event","rate_limit_info":{{"status":"{status}","resetsAt":1798583400,"rateLimitType":"five_hour"}}}}"#
+            )
+        };
+        let limit = |reached| {
+            vec![Message::Limit {
+                reached,
+                resets_at: Some(1_798_583_400),
+            }]
+        };
+        assert_eq!(parse(&event("rejected")), limit(true));
+        assert_eq!(parse(&event("allowed_warning")), limit(false));
+        assert!(parse(&event("allowed")).is_empty());
+    }
+
+    /// Neither a change of model nor one of effort was refused.
+    #[test]
+    fn the_answer_to_a_stop_says_nothing() {
+        for subtype in ["success", "error"] {
+            let line = format!(
+                r#"{{"type":"control_response","response":{{"subtype":"{subtype}","request_id":"stop","error":"x"}}}}"#
+            );
+            assert!(parse(&line).is_empty());
+        }
+        assert!(stop_line().contains(r#""subtype":"interrupt""#));
+    }
+
+    #[test]
     fn unknown_lines_are_skipped() {
         assert!(parse("not json").is_empty());
         assert!(parse(r#"{"type":"rate_limit_event"}"#).is_empty());
@@ -442,6 +560,7 @@ mod tests {
         assert_eq!(after("--append-system-prompt"), "Be brief.");
         assert_eq!(after("--effort"), "xhigh");
         assert!(args.contains(&"--strict-mcp-config".into()));
+        assert!(args.contains(&"--disable-slash-commands".into()));
         assert!(args.contains(&"--no-session-persistence".into()));
         assert!(!args.contains(&"--model".into()));
     }

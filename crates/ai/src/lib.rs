@@ -7,6 +7,7 @@
 //! - `session`   a conversation with it, one JSON message per line
 //! - `model`     which models it can answer with
 //! - `snapshot`  what it may know about a scan, in a file only its user can read
+//! - `offer`     which of its suggestions the person is shown
 //! - `mcp`       the read-only tools it gets, served by the app itself
 //!
 //! Every part that starts a program does its waiting on its own thread and is read
@@ -16,6 +17,7 @@ pub mod detect;
 pub mod effort;
 pub mod mcp;
 pub mod model;
+pub mod offer;
 pub mod session;
 pub mod snapshot;
 
@@ -57,11 +59,12 @@ pub mod testing {
         body
     }
 
-    /// A stream line in which Claude Code suggests `items` (path, reason) for Cleanup.
+    /// A stream line in which Claude Code suggests `items` (path, reason), all safe, for
+    /// Cleanup.
     pub fn proposing(items: &[(&Path, &str)]) -> String {
         let items: Vec<_> = items
             .iter()
-            .map(|(path, reason)| serde_json::json!({"path": path, "reason": reason}))
+            .map(|(path, reason)| serde_json::json!({"path": path, "reason": reason, "safety": "safe"}))
             .collect();
         serde_json::json!({
             "type": "assistant",

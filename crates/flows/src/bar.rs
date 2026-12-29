@@ -37,6 +37,7 @@ pub fn bar(
         tree,
         marks,
         collector,
+        open: None,
     };
     let mut tagged = Vec::new();
     if gathered(ui, hint, noun, &[Some(picks)], scanning, &mut tagged) {

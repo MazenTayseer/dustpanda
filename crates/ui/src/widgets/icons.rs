@@ -56,6 +56,8 @@ pub enum Icon {
     Person,
     /// A shield: kept by the system.
     Shield,
+    /// A filled square: stop what is running.
+    Stop,
 }
 
 /// Paints `icon` centered in `rect`.
@@ -166,6 +168,10 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 p(12.3, 11.4),
                 p(12.8, 13.3),
             ]);
+        }
+        Icon::Stop => {
+            let square = Rect::from_min_max(p(3.5, 3.5), p(12.5, 12.5));
+            painter.rect_filled(square, 1.5 * scale, color);
         }
         Icon::Shield => {
             painter.add(Shape::closed_line(

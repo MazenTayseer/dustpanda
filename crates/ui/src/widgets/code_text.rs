@@ -2,7 +2,7 @@
 
 use crate::theme::{self, Palette};
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Align, Color32, FontId};
+use egui::{Align, Color32, CursorIcon, FontId, Label, Rect, Sense, Stroke, Ui, WidgetInfo};
 
 /// `text` as a label's job, what stands between backticks set as code (the backticks go).
 /// The last one may not have its closing backtick yet, while the text is still arriving.
@@ -27,6 +27,81 @@ pub fn code_text(p: &Palette, text: &str, font: FontId, color: Color32) -> Layou
         );
     }
     job
+}
+
+/// Shows `text` as `code_text` does, wrapped, with the code that `is_link` names as links:
+/// underlined, `tip` over them. Returns the one that was clicked.
+pub fn code_text_with_links(
+    ui: &mut Ui,
+    text: &str,
+    font: FontId,
+    is_link: impl Fn(&str) -> bool,
+    tip: &str,
+) -> Option<String> {
+    let p = theme::palette_in(ui);
+    let mut job = code_text(p, text, font, p.text);
+    job.wrap.max_width = ui.available_width();
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let label = ui.add(Label::new(galley.clone()));
+    let mut clicked = None;
+    let mut start = 0;
+    for (part, is_code) in parts(text) {
+        let end = start + part.chars().count();
+        if is_code && is_link(part) {
+            // A long path goes on in the next row: it is one link all the same.
+            let rows: Vec<Rect> = rects(&galley, start, end)
+                .into_iter()
+                .map(|rect| rect.translate(label.rect.min.to_vec2()))
+                .collect();
+            let mut hovered = false;
+            for (row, rect) in rows.iter().enumerate() {
+                let id = label.id.with((start, row));
+                let response = ui
+                    .interact(*rect, id, Sense::click())
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .on_hover_text(tip);
+                if row == 0 {
+                    response.widget_info(|| WidgetInfo::labeled(egui::Role::Link, true, part));
+                }
+                hovered |= response.hovered() || response.has_focus();
+                if response.clicked() {
+                    clicked = Some(part.to_owned());
+                }
+            }
+            for rect in rows {
+                let line = Stroke::new(if hovered { 1.5 } else { 1.0 }, p.text);
+                ui.painter()
+                    .hline(rect.x_range(), rect.bottom() - 0.5, line);
+            }
+        }
+        start = end;
+    }
+    clicked
+}
+
+/// Where the characters from `start` up to `end` are in `galley`, a rectangle a row.
+fn rects(galley: &egui::Galley, start: usize, end: usize) -> Vec<Rect> {
+    let mut rects = Vec::new();
+    let mut at = 0;
+    for row in &galley.rows {
+        let mut found: Option<Rect> = None;
+        for glyph in &row.glyphs {
+            if (start..end).contains(&at) {
+                let rect = glyph.logical_rect().translate(row.pos.to_vec2());
+                found = Some(found.map_or(rect, |found| found.union(rect)));
+            }
+            at += 1;
+        }
+        at += usize::from(row.ends_with_newline);
+        rects.extend(found);
+    }
+    rects
+}
+
+/// What `text` has set as code.
+pub fn code_in(text: &str) -> impl Iterator<Item = &str> {
+    let parts = parts(text).into_iter();
+    parts.filter_map(|(part, is_code)| is_code.then_some(part))
 }
 
 /// The text in pieces, and whether each is code. Code never goes past its line.

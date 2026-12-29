@@ -5,7 +5,7 @@
 //! login shell.
 
 use std::ffi::OsString;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -102,7 +102,7 @@ pub fn signed_in(claude: &Path) -> Status {
 fn signed_in_within(claude: &Path, timeout: Duration) -> Status {
     let mut command = Command::new(claude);
     command.args(["auth", "status", "--json"]);
-    let answer = match ask(command, timeout) {
+    let answer = match ask(command, None, timeout) {
         Ok(answer) => answer,
         Err(err) => return Status::Failed(claude.to_path_buf(), err.to_string()),
     };
@@ -124,22 +124,31 @@ fn signed_in_within(claude: &Path, timeout: Duration) -> Status {
 }
 
 /// How long Claude Code, or a login shell, may take to answer.
-const TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// What a program printed, and whether it said it succeeded.
-struct Answer {
-    said: String,
+pub(crate) struct Answer {
+    pub said: String,
     errors: String,
     success: bool,
 }
 
-/// Runs `command` and reads what it prints, for at most `timeout`; then it is stopped.
-fn ask(mut command: Command, timeout: Duration) -> io::Result<Answer> {
+/// Runs `command`, tells it `input` if there is any, and reads what it prints, for at most
+/// `timeout`; then it is stopped. `input` is short: it has to fit in the pipe.
+pub(crate) fn ask(
+    mut command: Command,
+    input: Option<&str>,
+    timeout: Duration,
+) -> io::Result<Answer> {
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(input.map_or_else(Stdio::null, |_| Stdio::piped()))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
+    if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
+        // It may have ended already: then what it printed says why.
+        let _ = stdin.write_all(input.as_bytes());
+    }
     // Read on other threads, and never waited for past the end: something the program
     // left running may keep its output open.
     let read = |mut pipe: Box<dyn Read + Send>| {
@@ -220,7 +229,7 @@ fn is_runnable(path: &Path) -> bool {
 fn from_login_shell() -> Option<PathBuf> {
     let mut command = Command::new("/bin/zsh");
     command.args(["-lc", "command -v claude"]);
-    let answer = ask(command, TIMEOUT).ok()?;
+    let answer = ask(command, None, TIMEOUT).ok()?;
     let path = PathBuf::from(answer.said.trim());
     (path.is_absolute() && is_runnable(&path)).then_some(path)
 }
