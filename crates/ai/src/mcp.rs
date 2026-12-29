@@ -269,7 +269,7 @@ pub fn call(snapshot: &Snapshot, tool: &str, args: &Value, now: u64) -> Result<S
                 "ticked": offered.items.iter().filter(|offer| offer.safe).count(),
                 "size": size_text(offered.size()),
                 "not_shown": not_shown,
-                "next": "The person sees what is shown and decides what to add to Cleanup. Nothing has been moved or deleted. Don't repeat the list; say in a sentence what they are, and what to check in those not ticked.",
+                "next": "The person sees what is shown and decides what to add to Cleanup. Nothing has been moved or deleted. They see the names, sizes, reasons and totals: don't repeat them. Write one or two sentences on what to decide or check first in those not ticked, above all what can't be recreated.",
             });
             if let Some(goal) = offered.goal {
                 let ticked = offered.ticked_size();
