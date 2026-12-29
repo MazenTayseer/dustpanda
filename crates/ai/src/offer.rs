@@ -4,6 +4,7 @@
 
 use crate::snapshot::{Item, Snapshot, outermost};
 use serde_json::Value;
+use std::cmp::Reverse;
 use std::path::Path;
 
 /// The most items one suggestion shows.
@@ -16,7 +17,11 @@ pub const CHECK_FIRST: &str = "check_first";
 /// A suggestion, as the person gets it.
 #[derive(Debug, Default, PartialEq)]
 pub struct Offered<'a> {
+    /// In the order they were suggested; with a goal the safe ones first, the biggest
+    /// first among each.
     pub items: Vec<Offer<'a>>,
+    /// How much space the person asked to free, in bytes, when they named an amount.
+    pub goal: Option<u64>,
     /// What isn't shown (its path as suggested), and why.
     pub left_out: Vec<(String, String)>,
 }
@@ -32,10 +37,20 @@ pub struct Offer<'a> {
 impl Offered<'_> {
     /// The size of everything shown, counting what is inside another item once.
     pub fn size(&self) -> u64 {
-        let paths = self.items.iter().map(|offer| Path::new(&offer.item.path));
-        self.items
-            .iter()
-            .zip(outermost(paths))
+        self.size_of(|_| true)
+    }
+
+    /// The size of what starts ticked, counted the same way.
+    pub fn ticked_size(&self) -> u64 {
+        self.size_of(|offer| offer.safe)
+    }
+
+    fn size_of(&self, counts: impl Fn(&Offer<'_>) -> bool) -> u64 {
+        let counted = || self.items.iter().filter(|offer| counts(offer));
+        counted()
+            .zip(outermost(
+                counted().map(|offer| Path::new(&offer.item.path)),
+            ))
             .filter(|(_, outer)| *outer)
             .map(|(offer, _)| offer.item.cleared_size())
             .sum()
@@ -44,7 +59,11 @@ impl Offered<'_> {
 
 /// What a `propose_cleanup` call with `input` shows of `snapshot`.
 pub fn offered<'a>(snapshot: &'a Snapshot, input: &Value) -> Offered<'a> {
-    let mut offered = Offered::default();
+    let goal = input["goal_bytes"].as_f64().filter(|goal| *goal >= 1.0);
+    let mut offered = Offered {
+        goal: goal.map(|goal| goal as u64),
+        ..Offered::default()
+    };
     for asked in input["items"].as_array().into_iter().flatten() {
         let Some(path) = asked["path"].as_str() else {
             continue;
@@ -56,9 +75,6 @@ pub fn offered<'a>(snapshot: &'a Snapshot, input: &Value) -> Offered<'a> {
             Ok(item) => {
                 if let Some(known) = offered.items.iter_mut().find(|o| o.item.path == item.path) {
                     known.safe &= safe;
-                } else if offered.items.len() == MOST {
-                    let why = format!("only {MOST} items are shown at a time");
-                    offered.left_out.push((path.to_owned(), why));
                 } else {
                     offered.items.push(Offer {
                         item,
@@ -68,6 +84,15 @@ pub fn offered<'a>(snapshot: &'a Snapshot, input: &Value) -> Offered<'a> {
                 }
             }
         }
+    }
+    if goal.is_some() {
+        offered
+            .items
+            .sort_by_key(|offer| (!offer.safe, Reverse(offer.item.cleared_size())));
+    }
+    for offer in offered.items.split_off(MOST.min(offered.items.len())) {
+        let why = format!("only {MOST} items are shown at a time");
+        offered.left_out.push((offer.item.path.clone(), why));
     }
     offered
 }
@@ -225,6 +250,59 @@ mod tests {
         let all: Vec<_> = paths.iter().map(|path| (&path[..], SAFE)).collect();
         let offered = offered(&snapshot, &propose(&all));
         assert_eq!((offered.items.len(), offered.left_out.len()), (MOST, 3));
+    }
+
+    /// With a goal the safe items come first, also when the list is too long for all.
+    #[test]
+    fn a_goal_puts_the_safest_first_and_counts_what_is_ticked() {
+        let snapshot = sample();
+        let mut input = propose(&[
+            ("/x/Movies", CHECK_FIRST),
+            ("/x/docker", SAFE),
+            ("/x/Movies/old.mov", SAFE),
+            ("/x/Docker.app", SAFE),
+            ("/x/cache", SAFE),
+        ]);
+        let first = |input: &Value| offered(&snapshot, input).items[0].item.path.clone();
+        assert_eq!(first(&input), "/x/Movies", "as suggested without a goal");
+        input["goal_bytes"] = json!(1000);
+        let offered = offered(&snapshot, &input);
+        assert_eq!(offered.goal, Some(1000));
+        assert_eq!(
+            shown(&offered),
+            [
+                ("/x/Docker.app".into(), true),
+                ("/x/Movies/old.mov".into(), true),
+                ("/x/cache".into(), true),
+                ("/x/Movies".into(), false),
+                // Called safe, but it can't be undone.
+                ("/x/docker".into(), false),
+            ]
+        );
+        assert_eq!((offered.ticked_size(), offered.size()), (580, 595));
+
+        let paths: Vec<String> = (0..=MOST).map(|n| format!("/x/{n}")).collect();
+        let many = Snapshot {
+            items: paths.iter().map(|path| item(path, 1)).collect(),
+            ..Default::default()
+        };
+        let mut all: Vec<_> = paths.iter().map(|path| (&path[..], CHECK_FIRST)).collect();
+        all[MOST].1 = SAFE;
+        let mut input = propose(&all);
+        input["goal_bytes"] = json!(5);
+        let offered = super::offered(&many, &input);
+        assert_eq!(shown(&offered)[0], (paths[MOST].clone(), true));
+        assert_eq!(offered.items.len(), MOST);
+    }
+
+    #[test]
+    fn a_goal_that_is_no_amount_is_none() {
+        for goal in [json!(null), json!(0), json!(-5), json!("20 GB")] {
+            let input = json!({"items": [], "goal_bytes": goal});
+            assert_eq!(offered(&sample(), &input).goal, None);
+        }
+        let input = json!({"items": [], "goal_bytes": 2e10});
+        assert_eq!(offered(&sample(), &input).goal, Some(20_000_000_000));
     }
 
     #[test]

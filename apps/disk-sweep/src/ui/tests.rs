@@ -1937,6 +1937,103 @@ fn the_ai_helpers_suggestions_are_outlined_and_go_to_cleanup_when_added() {
     assert!(harness.state().screen.suggested.is_empty());
 }
 
+/// A card for an amount of space: the safest first, and how far the ticked items get.
+#[test]
+fn a_space_goal_shows_how_far_the_ticked_items_get() {
+    use egui::accesskit::Role;
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let root = scan_root(&harness);
+    let size = |name: &str| {
+        let tree = harness.state().screen.session.tree().unwrap();
+        tree.node(tree.find(&root.join(name)).unwrap()).size
+    };
+    let (zip, movies) = (size("Downloads/backup.zip"), size("Movies"));
+    let goal = 2_000_000;
+    assert!(zip < goal && movies > goal);
+    let call = format!(
+        r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"t1","name":"mcp__tidybara__propose_cleanup","input":{{"goal_bytes":{goal},"items":[{{"path":"{}","reason":"Old films","safety":"check_first"}},{{"path":"{}","reason":"An old copy","safety":"safe"}}]}}}}]}}}}"#,
+        root.join("Movies").display(),
+        root.join("Downloads/backup.zip").display()
+    );
+    let script = ai::testing::answering_with(&[call]);
+    let _claude = with_helper(&mut harness, Some(&script));
+    open_chat(&mut harness);
+    harness.state_mut().helper.ask("Free 2 MB");
+    wait_for_answer(&mut harness);
+
+    let bytes = kit::format::bytes;
+    let to_go = format!(
+        "Goal: 2 MB · {} ticked · {} to go",
+        bytes(zip),
+        bytes(goal - zip)
+    );
+    harness.get_by_label(&to_go);
+    // Again by the button, in sight when the top of a long card isn't.
+    let left = format!("{} to go", bytes(goal - zip));
+    let button = harness.get_by_label_contains("Add 1 to Cleanup").rect();
+    let gap = button.top() - harness.get_by_label(&left).rect().bottom();
+    assert!((0.0..16.0).contains(&gap), "{gap}");
+    harness.get_by_label_contains("until you empty it");
+    let top = |harness: &Harness<'_, App>, name: &str| {
+        let row = harness.get_by_role_and_label(Role::CheckBox, name);
+        row.rect().top()
+    };
+    assert!(top(&harness, "backup.zip") < top(&harness, "Movies"));
+    screenshot(&mut harness, "helper-goal");
+
+    // It follows the ticks.
+    let movies_row = |harness: &Harness<'_, App>| {
+        let row = harness.get_by_role_and_label(Role::CheckBox, "Movies");
+        row.click();
+    };
+    movies_row(&harness);
+    harness.run_steps(2);
+    let reached = format!("Goal: 2 MB · {} ticked · goal reached", bytes(zip + movies));
+    harness.get_by_label(&reached);
+    harness.get_by_label("Goal reached");
+    movies_row(&harness);
+    harness.run_steps(2);
+    harness.get_by_label(&to_go);
+
+    harness.get_by_label_contains("Add 1 to Cleanup").click();
+    harness.run_steps(3);
+    harness.get_by_label(&to_go.replace("ticked", "added"));
+    assert!(
+        harness.query_by_label(&left).is_none(),
+        "no button, no line"
+    );
+    screenshot(&mut harness, "helper-goal-added");
+}
+
+/// A goal out of reach says so while there is something to tick; a card without a goal has
+/// no word of one.
+#[test]
+fn a_goal_out_of_reach_says_so_and_no_goal_says_nothing() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let zip = scan_root(&harness).join("Downloads/backup.zip");
+    let plain = ai::testing::proposing(&[(&zip, "An old copy")]);
+    let with_goal = plain.replacen("\"items\"", "\"goal_bytes\":9000000,\"items\"", 1);
+    assert_ne!(plain, with_goal);
+    for (call, goal) in [(plain, false), (with_goal, true)] {
+        let script = ai::testing::answering_with(&[call]);
+        let _claude = with_helper(&mut harness, Some(&script));
+        open_chat(&mut harness);
+        harness.state_mut().helper.ask("Free some space");
+        wait_for_answer(&mut harness);
+        harness.get_by_label_contains("Add 1 to Cleanup");
+        for text in ["Goal: 9 MB", "less than your goal", "until you empty it"] {
+            let shown = harness.query_by_label_contains(text).is_some();
+            assert_eq!(shown, goal, "{text}");
+        }
+    }
+    screenshot(&mut harness, "helper-goal-short");
+    harness.get_by_label_contains("Add 1 to Cleanup").click();
+    harness.run_steps(3);
+    harness.get_by_label_contains("added · ");
+    let short = harness.query_by_label_contains("less than your goal");
+    assert!(short.is_none(), "nothing left to tick");
+}
+
 /// The first question brings what was found, so Claude needn't look first; the next ones
 /// don't, until there is another scan.
 #[test]
@@ -1964,6 +2061,83 @@ done"#;
     harness.state_mut().helper.ask("And now?");
     wait_for_answer(&mut harness);
     harness.get_by_label("3 with");
+}
+
+/// Claude hears what is in Cleanup with the next question, when that has changed.
+#[test]
+fn the_ai_helper_hears_what_is_in_cleanup() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let script = r#"case "$1" in auth) echo '{"loggedIn": true}'; exit 0;; esac
+while read line; do
+n=$((n + 1)); answer="$n not told"
+case "$line" in
+*"In Cleanup now"*backup.zip*) answer="$n told";;
+*"Cleanup is empty now"*) answer="$n empty";;
+esac
+echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"$answer\"}]}}"
+echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
+done"#;
+    let _claude = with_helper(&mut harness, Some(script));
+    open_chat(&mut harness);
+    let ask = |harness: &mut Harness<'_, App>, answer: &str| {
+        harness.run_steps(2);
+        harness.state_mut().helper.ask("What else?");
+        wait_for_answer(harness);
+        harness.get_by_label(answer);
+    };
+    ask(&mut harness, "1 not told");
+    let zip = id_of(&harness, "backup.zip");
+    act(&mut harness, Action::AddToCleanup(vec![zip]));
+    ask(&mut harness, "2 told");
+    ask(&mut harness, "3 not told");
+    act(&mut harness, Action::RemoveFromCleanup(zip));
+    ask(&mut harness, "4 empty");
+    ask(&mut harness, "5 not told");
+}
+
+/// A new question comes into view, also when the person had scrolled up.
+#[test]
+fn a_new_question_is_scrolled_to() {
+    let (_folder, mut harness) = scanned(Theme::Light);
+    let long = "A long line of the answer that goes on for a while. ".repeat(60);
+    // The second answer takes a moment, so the question is on its own for a while.
+    let answer = answering(&long).replace(
+        "while read line; do",
+        "while read line; do $wait; wait='sleep 1'",
+    );
+    assert!(answer.contains("sleep 1"));
+    let _claude = with_helper(&mut harness, Some(&answer));
+    open_chat(&mut harness);
+    harness.state_mut().helper.ask("First?");
+    wait_for_answer(&mut harness);
+    harness.run_steps(3);
+    let window = harness.ctx.content_rect();
+    let seen = |harness: &Harness<'_, App>, text: &str| {
+        window.contains_rect(harness.get_by_label(text).rect())
+    };
+    assert!(
+        !seen(&harness, "First?"),
+        "the end of the answer is in view"
+    );
+    harness.hover_at(egui::pos2(window.right() - 180.0, 300.0));
+    harness.step();
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, 9000.0),
+        source: egui::MouseWheelSource::Wheel,
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run_steps(30);
+    assert!(seen(&harness, "First?"), "scrolled up");
+
+    harness.state_mut().helper.ask("Second?");
+    harness.run_steps(2);
+    assert!(harness.state().helper.is_waiting() && seen(&harness, "Second?"));
+    // And its answer is followed as it comes.
+    wait_for_answer(&mut harness);
+    harness.run_steps(3);
+    assert!(!seen(&harness, "Second?") && !seen(&harness, "First?"));
 }
 
 /// Stop takes Send's place while an answer is written, and keeps the chat.

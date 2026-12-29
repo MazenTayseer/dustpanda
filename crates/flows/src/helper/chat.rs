@@ -45,11 +45,16 @@ pub(crate) struct Picker {
     pub nodes: usize,
 }
 
-/// What a scan's first question tells Claude Code, so it needn't look first.
+/// What a question tells Claude Code of the scan, so it needn't look first: all of it with
+/// the first question, then what is in Cleanup when that has changed.
 pub(crate) struct Brief {
     /// Which scan (`Tree::scan`).
     pub scan: u64,
     pub text: String,
+    /// What is in Cleanup, which `text` tells too.
+    pub in_cleanup: Vec<String>,
+    /// Only that, in words.
+    pub cleanup: String,
 }
 
 /// How long Claude Code may take to stop before it is ended.
@@ -109,6 +114,10 @@ pub(crate) struct Chat {
     warned: bool,
     /// The scan the session was told about (`Brief`).
     briefed: Option<u64>,
+    /// What was in Cleanup when the session was last told.
+    told_cleanup: Vec<String>,
+    /// A question was just asked: the panel scrolls to it.
+    pub asked: bool,
     /// The session has answered: it knows things that go when it ends.
     answered: bool,
     /// Pieces of the current block of the answer came in, so its whole text, which
@@ -149,6 +158,7 @@ impl Chat {
             .iter()
             .any(|reference| Some(&reference.path) == self.here.as_ref());
         self.entries.push(Entry::User(typed, shown));
+        self.asked = true;
         if self.session.is_none() {
             match Session::start(&options()) {
                 // It starts with its default, and is told of another below: a refusal then
@@ -165,9 +175,19 @@ impl Chat {
                 }
             }
         }
-        if let Some(brief) = brief.filter(|brief| self.briefed != Some(brief.scan)) {
-            text = format!("{}\n\nThe person asks:\n{text}", brief.text);
+        if let Some(brief) = brief {
+            let news = if self.briefed != Some(brief.scan) {
+                Some(brief.text)
+            } else if self.told_cleanup != brief.in_cleanup {
+                Some(brief.cleanup)
+            } else {
+                None
+            };
+            if let Some(news) = news {
+                text = format!("{news}\n\nThe person asks:\n{text}");
+            }
             self.briefed = Some(brief.scan);
+            self.told_cleanup = brief.in_cleanup;
         }
         let session = self.session.as_ref().expect("started above");
         if self.told != model {
@@ -687,6 +707,8 @@ mod tests {
             let brief = Brief {
                 scan,
                 text: format!("SUMMARY{scan}"),
+                in_cleanup: Vec::new(),
+                cleanup: String::new(),
             };
             send(&mut chat, dir.path(), claude.clone(), question, Some(brief));
             wait(&mut chat, |chat| !chat.waiting);

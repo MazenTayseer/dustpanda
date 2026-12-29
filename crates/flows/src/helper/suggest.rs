@@ -11,6 +11,8 @@ use crate::Picks;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Suggestion {
     pub items: Vec<Suggested>,
+    /// How much space the person asked to free, when they named an amount.
+    pub goal: Option<u64>,
     pub stage: Stage,
 }
 
@@ -24,6 +26,8 @@ pub(crate) enum Stage {
     Added {
         added: usize,
         asked: usize,
+        /// The size of those added: it stays once they are gone from the scan.
+        size: u64,
     },
 }
 
@@ -40,6 +44,23 @@ pub(crate) struct Suggested {
     pub caution: Option<String>,
 }
 
+/// How far a card gets towards the space the person wants.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Progress {
+    pub goal: u64,
+    /// What is ticked, or was added.
+    pub done: u64,
+    /// Everything on the card, while it can still be ticked.
+    pub all: Option<u64>,
+}
+
+impl Progress {
+    /// What is still missing.
+    pub fn left(&self) -> u64 {
+        self.goal.saturating_sub(self.done)
+    }
+}
+
 impl Suggestion {
     /// The card for a `propose_cleanup` call: what `ai::offer` shows of it, with only what
     /// is safe ticked. None when nothing is left.
@@ -48,7 +69,9 @@ impl Suggestion {
         picks: &Picks<'_>,
         snapshot: &Snapshot,
     ) -> Option<Suggestion> {
-        let mut items: Vec<Suggested> = ai::offer::offered(snapshot, input)
+        let offered = ai::offer::offered(snapshot, input);
+        let goal = offered.goal;
+        let mut items: Vec<Suggested> = offered
             .items
             .into_iter()
             .filter_map(|offer| {
@@ -77,17 +100,38 @@ impl Suggestion {
         }
         (!items.is_empty()).then_some(Suggestion {
             items,
+            goal,
             stage: Stage::Open,
         })
     }
 
     /// The ticked items that aren't inside another ticked one: what goes to Cleanup.
     fn chosen(&self) -> impl Iterator<Item = &Suggested> {
-        let ticked = || self.items.iter().filter(|item| item.ticked);
-        ticked()
-            .zip(outermost(ticked().map(|item| item.path.as_path())))
+        self.outer(|item| item.ticked)
+    }
+
+    /// The items that count, without those inside another that does.
+    fn outer(&self, counts: impl Fn(&Suggested) -> bool) -> impl Iterator<Item = &Suggested> {
+        let counted: Vec<_> = self.items.iter().filter(|item| counts(item)).collect();
+        let outer = outermost(counted.iter().map(|item| item.path.as_path()));
+        let kept: Vec<_> = counted.into_iter().zip(outer).collect();
+        kept.into_iter()
             .filter(|(_, outer)| *outer)
             .map(|(item, _)| item)
+    }
+
+    /// How far the card gets towards its goal, if it has one.
+    pub fn progress(&self) -> Option<Progress> {
+        let done = match self.stage {
+            Stage::Added { size, .. } => size,
+            _ => self.ticked().1,
+        };
+        let all: u64 = self.outer(|_| true).map(|item| item.size).sum();
+        self.goal.map(|goal| Progress {
+            goal,
+            done,
+            all: self.is_open().then_some(all),
+        })
     }
 
     /// How many items go to Cleanup, and their size together.
@@ -139,7 +183,11 @@ impl Suggestion {
         }
         self.stage = match added {
             0 => Stage::Open,
-            _ => Stage::Added { added, asked },
+            _ => Stage::Added {
+                added,
+                asked,
+                size: self.ticked().1,
+            },
         };
     }
 
@@ -357,8 +405,61 @@ mod tests {
         // It took one, by its folder.
         collector.add(&tree, at("/x/downloads"));
         card.settle(&picks(&tree, &collector));
-        assert_eq!(card.stage, Stage::Added { added: 1, asked: 2 });
+        let added = Stage::Added {
+            added: 1,
+            asked: 2,
+            size: 600,
+        };
+        assert_eq!(card.stage, added);
         assert!(!card.items[0].ticked && card.items[1].ticked);
+    }
+
+    #[test]
+    fn a_goal_is_followed_as_items_are_ticked_and_added() {
+        let tree = sample();
+        let collector = Collector::default();
+        let input = json!({"goal_bytes": 1200, "items": [
+            {"path": "/x/movie.mov", "safety": "check_first"},
+            {"path": "/x/downloads", "safety": "check_first"},
+            {"path": "/x/downloads/old.zip", "safety": "safe"},
+        ]});
+        let picks = Picks {
+            tree: &tree,
+            marks: &NoMarks,
+            collector: &collector,
+            open: None,
+        };
+        let mut card = card_for(&input, &picks).unwrap();
+        let progress = |card: &Suggestion| {
+            let progress = card.progress().unwrap();
+            assert_eq!(progress.goal, 1200);
+            (progress.done, progress.all)
+        };
+        assert_eq!(card.items[0].name, "old.zip", "the safe one first");
+        // The zip in its folder counts once.
+        assert_eq!(progress(&card), (600, Some(1600)));
+        card.items[1].ticked = true;
+        assert_eq!(progress(&card), (1600, Some(1600)));
+        card.items[1].ticked = false;
+        card.add();
+        let mut added = Collector::default();
+        added.add(&tree, tree.find(Path::new("/x/downloads/old.zip")).unwrap());
+        card.settle(&Picks {
+            collector: &added,
+            ..picks
+        });
+        assert_eq!(progress(&card), (600, None));
+        // Moved to the Trash since: what was reached stays.
+        card.items.retain(|item| item.name != "old.zip");
+        assert_eq!(progress(&card), (600, None));
+
+        let input = json!({"items": [{"path": "/x/movie.mov"}]});
+        let collector = Collector::default();
+        let picks = Picks {
+            collector: &collector,
+            ..picks
+        };
+        assert_eq!(card_for(&input, &picks).unwrap().progress(), None);
     }
 
     #[test]

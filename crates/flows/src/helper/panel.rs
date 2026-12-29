@@ -13,7 +13,7 @@ use kit::widgets::{self, Kind, icons::Icon, menu};
 use super::HelperSettings;
 use super::chat::{Chat, Entry, Pointed};
 use super::refs::{MEASURE_LIMIT, Measure, Reference};
-use super::suggest::{Stage, Suggestion};
+use super::suggest::{Progress, Stage, Suggestion};
 use kit::format;
 use kit::widgets::Tick;
 
@@ -422,7 +422,14 @@ fn ready(ui: &mut Ui, p: &Palette, settings: HelperSettings, chat: &mut Chat, di
             egui::ScrollArea::vertical()
                 .auto_shrink(false)
                 .stick_to_bottom(true)
-                .show(ui, |ui| conversation(ui, p, chat, did));
+                // While it glides to a new question it wouldn't follow the answer.
+                .animated(false)
+                .show(ui, |ui| {
+                    conversation(ui, p, chat, did);
+                    if std::mem::take(&mut chat.asked) {
+                        ui.scroll_to_cursor(Some(Align::Max));
+                    }
+                });
         });
 }
 
@@ -525,6 +532,47 @@ fn is_step(entry: &Entry) -> bool {
     matches!(entry, Entry::Looked(_))
 }
 
+/// On a card with a goal: why the space isn't there at once.
+const TRASH_NOTE: &str = "What goes to the Trash takes up space until you empty it.";
+
+/// How far a card gets towards its goal: a line, a bar, and a word when even everything on
+/// the card isn't enough.
+fn goal(ui: &mut Ui, p: &Palette, progress: Progress, open: bool) {
+    let Progress { goal, done, all } = progress;
+    ui.spacing_mut().item_spacing.y = 6.0;
+    let what = if open { "ticked" } else { "added" };
+    let rest = match progress.left() {
+        0 => "goal reached".to_owned(),
+        left => format!("{} to go", format::bytes(left)),
+    };
+    let line = format!(
+        "Goal: {} · {} {what} · {rest}",
+        goal_text(goal),
+        format::bytes(done)
+    );
+    let line = RichText::new(line).font(theme::text::small()).color(p.text);
+    ui.add(egui::Label::new(line).wrap());
+    let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 4.0), Sense::hover());
+    let fraction = (done as f64 / goal as f64) as f32;
+    widgets::paint_meter(ui.painter(), bar, fraction, p.sunk, p.accent);
+    ui.add_space(4.0);
+    if let Some(all) = all.filter(|all| *all < goal) {
+        let short = format!(
+            "Everything here adds up to {}, less than your goal.",
+            format::bytes(all)
+        );
+        let short = RichText::new(short).font(theme::text::caption());
+        ui.add(egui::Label::new(short.color(p.caution)).wrap());
+    }
+    ui.spacing_mut().item_spacing.y = 8.0;
+}
+
+/// A goal as the person said it: "20 GB", not "20.0 GB".
+fn goal_text(goal: u64) -> String {
+    let (value, unit) = format::split_bytes(goal);
+    format!("{} {unit}", value.strip_suffix(".0").unwrap_or(&value))
+}
+
 /// A suggestion card: the items with a tick box, size and reason, and the button that
 /// adds the ticked ones to Cleanup.
 fn suggestion(ui: &mut Ui, p: &Palette, entry: usize, card: &Suggestion, did: &mut Vec<Did>) {
@@ -558,6 +606,9 @@ fn suggestion(ui: &mut Ui, p: &Palette, entry: usize, card: &Suggestion, did: &m
                     }
                 });
             });
+            if let Some(progress) = card.progress() {
+                goal(ui, p, progress, open);
+            }
             // The rows are click targets, not text to select.
             ui.style_mut().interaction.selectable_labels = false;
             for (index, item) in card.items.iter().enumerate() {
@@ -615,7 +666,11 @@ fn suggestion(ui: &mut Ui, p: &Palette, entry: usize, card: &Suggestion, did: &m
                 }
             }
             let (count, size) = card.ticked();
-            if let Stage::Added { added, asked } = card.stage {
+            if card.goal.is_some() {
+                let note = RichText::new(TRASH_NOTE).font(theme::text::caption());
+                ui.add(egui::Label::new(note.color(p.text_muted)).wrap());
+            }
+            if let Stage::Added { added, asked, .. } = card.stage {
                 let text = if added == asked {
                     "Added to Cleanup".to_owned()
                 } else {
@@ -627,6 +682,15 @@ fn suggestion(ui: &mut Ui, p: &Palette, entry: usize, card: &Suggestion, did: &m
                         .color(p.text_muted),
                 );
             } else {
+                // The top of a long card is out of sight while its last items are ticked.
+                if let Some(progress) = card.progress() {
+                    let line = match progress.left() {
+                        0 => "Goal reached".to_owned(),
+                        left => format!("{} to go", format::bytes(left)),
+                    };
+                    let line = RichText::new(line).font(theme::text::label());
+                    ui.label(line.color(p.text));
+                }
                 let text = format!("Add {count} to Cleanup · {}", format::bytes(size));
                 let width = ui.available_width();
                 if widgets::button_wide(ui, &text, Kind::Primary, open && count > 0, width)
@@ -903,6 +967,12 @@ const SEARCH: &str = "Search this scan";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_goal_reads_as_the_person_said_it() {
+        assert_eq!(super::goal_text(20_000_000_000), "20 GB");
+        assert_eq!(super::goal_text(1_500_000_000), "1.5 GB");
+    }
 
     #[test]
     fn the_width_leaves_room_for_the_screen() {
