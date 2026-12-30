@@ -300,6 +300,8 @@ Where they live:
 ### Appearance
 Settings offers three cards: Daylight, Ember, and Match System, which follows macOS's light or dark (`theme::ThemeChoice`). Ember is the default.
 
+Under them, a part each for the AI helper (while it is on), protected folders and, in Tidybara itself, Updates: the version (`kit::frame::release`) and "Check for Updates", which opens the releases page in the browser, as the app never goes online itself. The title and Close stay in place, and the parts scroll when the window is too low for them, 16px from its edges.
+
 ### Menus
 `menu::dropdown` under a button, `menu::context` on a right-click (232px). A 1px line around it (`border` in Ember, `border_strong` in Daylight). 6px around the items; an item is 32px (44 with a second line), 10px inside, with an icon before its name; one choice of several has no icon, so its name starts level with the heading, and a tick at the right end when chosen; and an optional figure or shortcut at the right. `heading` (medium 11, faint) and `separator` divide groups. The hovered or focused item takes `hover`; the only `danger` item is deleting permanently. `submenu` is an item that opens a menu of its own beside this one, with what is chosen there and an arrow at its right end; its last row is level with the item.
 

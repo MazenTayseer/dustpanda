@@ -61,6 +61,17 @@ pub fn app_name(ctx: &egui::Context) -> &'static str {
         .unwrap_or("Tidybara")
 }
 
+/// Says which release this is ("0.1.2"). Once, at startup, and only by an app that has
+/// releases to update to.
+pub fn set_release(ctx: &egui::Context, version: &'static str) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::unique("release"), version));
+}
+
+/// The running app's release; None for an app that has none of its own.
+pub fn release(ctx: &egui::Context) -> Option<&'static str> {
+    ctx.data(|data| data.get_temp(egui::Id::unique("release")))
+}
+
 /// Whether the window is in full screen (macOS then hides the window buttons).
 pub fn is_fullscreen(ctx: &egui::Context) -> bool {
     ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))

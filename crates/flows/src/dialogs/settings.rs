@@ -1,5 +1,5 @@
-//! Settings: the theme, each shown as a small preview of the app, and on macOS how to
-//! allow access to protected folders.
+//! Settings: the theme, each shown as a small preview of the app, on macOS how to allow
+//! access to protected folders, and where to get a newer version.
 
 use crate::Event;
 use egui::{
@@ -10,6 +10,10 @@ use kit::widgets::icons::Icon;
 use kit::widgets::{self, Kind};
 
 const WIDTH: f32 = 480.0;
+/// The least space between the dialog and the window's edges, above and below.
+const EDGE: f32 = 16.0;
+/// Where new versions are. The browser opens it: the app itself never goes online.
+const RELEASES: &str = "https://github.com/MazenTayseer/tidybara/releases/latest";
 
 /// The Settings dialog. `appearance` says what the theme colors
 /// ("Colors for the whole app, including the treemap…").
@@ -52,70 +56,92 @@ pub fn settings(
                     });
                 });
 
-            Frame::new()
-                .inner_margin(Margin {
-                    left: 24,
-                    right: 24,
-                    top: 10,
-                    bottom: 24,
-                })
+            // The title stays in place; the rest scrolls when the window is too low for it.
+            let room = ctx.content_rect().height() - 2.0 * EDGE - ui.min_rect().height();
+            egui::ScrollArea::vertical()
+                .max_height(room)
+                // As tall as what is in it, where a dialog's own first guess is lower.
+                .min_scrolled_height(room)
                 .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.label(RichText::new("Appearance").font(theme::text::small_strong()));
-                    ui.label(
-                        RichText::new(appearance).color(p.text_muted),
-                    );
-                    ui.add_space(14.0);
-                    let gap = 16.0;
-                    let columns = ThemeChoice::ALL.len() as f32;
-                    let card_width = (ui.available_width() - gap * (columns - 1.0)) / columns;
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = gap;
-                        for choice in ThemeChoice::ALL {
-                            if card(ui, choice, choice == current, card_width).clicked() && choice != current {
-                                events.push(Event::SetTheme(choice));
-                            }
-                        }
-                    });
-                    if crate::helper::offer(ui.ctx()).turned_on {
-                        ui.add_space(24.0);
-                        ui.label(RichText::new("AI helper").font(theme::text::small_strong()));
-                        ui.label(
-                            RichText::new("On. It answers questions about a scan with Claude Code on this Mac.")
-                                .color(p.text_muted),
-                        );
-                        ui.add_space(10.0);
-                        if widgets::button_sized(ui, "Turn Off AI Helper", Kind::Normal, true, 32.0)
-                            .clicked()
-                        {
-                            crate::helper::switch(ui.ctx(), false);
-                        }
-                    }
-                    if kit::frame::MAC {
-                        ui.add_space(24.0);
-                        ui.label(RichText::new("Protected folders").font(theme::text::small_strong()));
-                        if full_disk_access == Some(true) {
+                    Frame::new()
+                        .inner_margin(Margin {
+                            left: 24,
+                            right: 24,
+                            top: 10,
+                            bottom: 24,
+                        })
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            ui.label(RichText::new("Appearance").font(theme::text::small_strong()));
                             ui.label(
-                                RichText::new(
-                                    format!("{app} has Full Disk Access. The few folders it still can’t read are locked by macOS for every app."),
-                                )
-                                .color(p.text_muted),
+                                RichText::new(appearance).color(p.text_muted),
                             );
-                        } else {
-                            ui.label(
-                                RichText::new(
-                                    format!("macOS keeps some folders (Mail, Messages, other apps’ data) out of scans until {app} has Full Disk Access."),
-                                )
-                                .color(p.text_muted),
-                            );
-                            ui.add_space(10.0);
-                            if widgets::button_sized(ui, "How to Allow Access", Kind::Normal, true, 32.0)
-                                .clicked()
-                            {
-                                events.push(Event::ShowFullDiskAccess);
+                            ui.add_space(14.0);
+                            let gap = 16.0;
+                            let columns = ThemeChoice::ALL.len() as f32;
+                            let card_width = (ui.available_width() - gap * (columns - 1.0)) / columns;
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = gap;
+                                for choice in ThemeChoice::ALL {
+                                    if card(ui, choice, choice == current, card_width).clicked() && choice != current {
+                                        events.push(Event::SetTheme(choice));
+                                    }
+                                }
+                            });
+                            if crate::helper::offer(ui.ctx()).turned_on {
+                                ui.add_space(24.0);
+                                ui.label(RichText::new("AI helper").font(theme::text::small_strong()));
+                                ui.label(
+                                    RichText::new("On. It answers questions about a scan with Claude Code on this Mac.")
+                                        .color(p.text_muted),
+                                );
+                                ui.add_space(10.0);
+                                if widgets::button_sized(ui, "Turn Off AI Helper", Kind::Normal, true, 32.0)
+                                    .clicked()
+                                {
+                                    crate::helper::switch(ui.ctx(), false);
+                                }
                             }
-                        }
-                    }
+                            if kit::frame::MAC {
+                                ui.add_space(24.0);
+                                ui.label(RichText::new("Protected folders").font(theme::text::small_strong()));
+                                if full_disk_access == Some(true) {
+                                    ui.label(
+                                        RichText::new(
+                                            format!("{app} has Full Disk Access. The few folders it still can’t read are locked by macOS for every app."),
+                                        )
+                                        .color(p.text_muted),
+                                    );
+                                } else {
+                                    ui.label(
+                                        RichText::new(
+                                            format!("macOS keeps some folders (Mail, Messages, other apps’ data) out of scans until {app} has Full Disk Access."),
+                                        )
+                                        .color(p.text_muted),
+                                    );
+                                    ui.add_space(10.0);
+                                    if widgets::button_sized(ui, "How to Allow Access", Kind::Normal, true, 32.0)
+                                        .clicked()
+                                    {
+                                        events.push(Event::ShowFullDiskAccess);
+                                    }
+                                }
+                            }
+                            if let Some(version) = kit::frame::release(ui.ctx()) {
+                                ui.add_space(24.0);
+                                ui.label(RichText::new("Updates").font(theme::text::small_strong()));
+                                ui.label(
+                                    RichText::new(format!("You have {app} {version}. The button opens the releases page in your browser."))
+                                        .color(p.text_muted),
+                                );
+                                ui.add_space(10.0);
+                                if widgets::button_sized(ui, "Check for Updates", Kind::Normal, true, 32.0)
+                                    .clicked()
+                                {
+                                    ui.ctx().open_url(egui::OpenUrl::new_tab(RELEASES));
+                                }
+                            }
+                        });
                 });
         });
     if modal.should_close() {

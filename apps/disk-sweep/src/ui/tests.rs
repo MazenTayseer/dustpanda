@@ -1022,6 +1022,10 @@ fn daylight_and_ember_can_be_chosen_in_settings() {
     for id in super::theme::ThemeId::ALL {
         harness.get_by_label(id.name());
     }
+    assert!(
+        harness.query_by_label("Check for Updates").is_none(),
+        "only Tidybara itself has releases"
+    );
     harness.run_steps(20);
     screenshot(&mut harness, "settings");
     assert!(

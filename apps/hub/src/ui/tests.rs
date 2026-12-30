@@ -11,17 +11,23 @@ use kit::theme;
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use sweep::scan::NodeId;
 use testkit::MemoryStorage;
 
 fn harness(theme_kind: Theme) -> Harness<'static, App> {
+    harness_sized(theme_kind, egui::vec2(1300.0, 800.0))
+}
+
+fn harness_sized(theme_kind: Theme, size: egui::Vec2) -> Harness<'static, App> {
     Harness::builder()
-        .with_size(egui::vec2(1300.0, 800.0))
+        .with_size(size)
         .with_theme(theme_kind)
         .wgpu()
         .build_eframe(move |cc| {
             theme::install(&cc.egui_ctx);
+            super::introduce(&cc.egui_ctx);
             let id = match theme_kind {
                 Theme::Light => theme::ThemeId::Daylight,
                 Theme::Dark => theme::ThemeId::Ember,
@@ -616,4 +622,84 @@ fn a_question_from_the_welcome_screen_is_answered_in_its_own_section() {
     });
     harness.run_steps(2);
     harness.get_by_label("And the rest?");
+}
+
+fn open_settings(harness: &mut Harness<'_, App>) {
+    harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Comma);
+    harness.run_steps(3);
+}
+
+#[test]
+fn settings_says_the_version_and_opens_the_releases_page() {
+    for theme_kind in [Theme::Dark, Theme::Light] {
+        let mut harness = harness(theme_kind);
+        harness.run_steps(2);
+        open_settings(&mut harness);
+        harness.get_by_label(concat!(
+            "You have Tidybara ",
+            env!("CARGO_PKG_VERSION"),
+            ". The button opens the releases page in your browser."
+        ));
+        screenshot(&mut harness, &format!("settings-{theme_kind:?}"));
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let seen = opened.clone();
+        harness.ctx.on_end_pass(
+            "opened pages",
+            Arc::new(move |ctx| {
+                ctx.output(|o| {
+                    for command in &o.commands {
+                        if let egui::OutputCommand::OpenUrl(open) = command {
+                            seen.lock().unwrap().push(open.url.clone());
+                        }
+                    }
+                });
+            }),
+        );
+        harness.get_by_label("Check for Updates").click();
+        harness.run_steps(3);
+        assert_eq!(
+            *opened.lock().unwrap(),
+            ["https://github.com/MazenTayseer/tidybara/releases/latest"]
+        );
+        harness.get_by_label("Settings");
+    }
+}
+
+#[test]
+fn settings_scrolls_in_the_smallest_window() {
+    let size = egui::Vec2::from(super::SMALLEST);
+    let mut harness = harness_sized(Theme::Dark, size);
+    // With the AI helper on, Settings is at its tallest.
+    harness.state_mut().helper = flows::Helper::new(flows::HelperSettings {
+        turned_on: true,
+        ..Default::default()
+    })
+    .with_finder(flows::helper::Finder::only(Vec::new()));
+    harness.run_steps(2);
+    open_settings(&mut harness);
+    harness.get_by_label("Turn Off AI Helper");
+    screenshot(&mut harness, "settings-small");
+    let window = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+    let in_window = |harness: &Harness<'_, App>, label: &str| {
+        window.contains_rect(harness.get_by_label(label).rect())
+    };
+    assert!(in_window(&harness, "Close settings"));
+    assert!(
+        !in_window(&harness, "Check for Updates"),
+        "it has to scroll"
+    );
+
+    harness.hover_at(window.center());
+    harness.step();
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        source: egui::MouseWheelSource::Wheel,
+        delta: egui::vec2(0.0, -600.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run_steps(30);
+    screenshot(&mut harness, "settings-small-scrolled");
+    assert!(in_window(&harness, "Check for Updates"));
+    assert!(in_window(&harness, "Close settings"), "the title stays");
 }
