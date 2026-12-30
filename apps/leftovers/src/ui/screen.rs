@@ -439,7 +439,7 @@ impl Default for AdminRemoval {
 #[derive(Default)]
 pub struct Screen {
     pub(super) inventory: Option<Inventory>,
-    search: Option<Search>,
+    pub(super) search: Option<Search>,
     pub(super) view: View,
     pub(super) collector: Collector,
     /// What the AI helper suggests (marked in the list).
@@ -457,7 +457,7 @@ pub struct Screen {
     /// Why an app that was asked to quit didn't, once it has said so.
     quit_failed: Arc<Mutex<Option<String>>>,
     pub(super) icons: Icons,
-    full_disk_access: Option<bool>,
+    pub(super) full_disk_access: Option<bool>,
     disk_name: String,
     /// The program running this, to know its own app in the list.
     pub(super) this_program: Option<PathBuf>,
@@ -1098,7 +1098,8 @@ impl flows::Screen for Screen {
                 header::no_home(ui, &mut actions)
             }),
             None => frame::pane(ui, surface, Margin::same(16), |ui| {
-                header::waiting(ui, self.search.as_ref().map(|s| s.started))
+                let started = self.search.as_ref().map(|s| s.started);
+                header::waiting(ui, started, self.full_disk_access)
             }),
             Some(shown) => {
                 frame::main_header(ui, |ui| header::header(ui, shown, &mut actions));

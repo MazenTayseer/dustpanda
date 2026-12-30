@@ -152,11 +152,15 @@ pub fn header(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
     }
 }
 
-/// The map's place while the apps are looked through.
-pub fn waiting(ui: &mut Ui, started: Option<Instant>) {
+/// The map's place while the apps are looked through. Without Full Disk Access, macOS may
+/// hold the search until its question about other apps' data is answered.
+pub fn waiting(ui: &mut Ui, started: Option<Instant>, full_disk_access: Option<bool>) {
     let mut lines = vec!["Measuring each app and what it keeps in your Library."];
     if started.is_some_and(|t| t.elapsed().as_secs() >= 4) {
         lines.push("Large apps and libraries take a little longer.");
+        if full_disk_access == Some(false) {
+            lines.push("If macOS asks about data from other apps, choose Allow. The search waits for your answer.");
+        }
     }
     widgets::waiting_state(ui, Some("Looking through your apps"), &lines);
 }

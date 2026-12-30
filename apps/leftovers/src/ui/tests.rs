@@ -5,6 +5,7 @@
 use super::app::App;
 use super::screen::{Action, AdminRemoval, Selected};
 use crate::find::Places;
+use crate::gather::Search;
 use crate::inventory::Tab;
 use eframe::egui::{self, Theme};
 use egui_kittest::Harness;
@@ -969,4 +970,32 @@ fn without_a_home_folder_it_says_so_and_offers_to_try_again() {
     harness.state_mut().screen.wait_for_search();
     harness.run_steps(2);
     assert!(harness.state().screen.inventory.is_some());
+}
+
+/// macOS holds the search until its question about other apps' data is answered, and that
+/// question can be out of sight. With Full Disk Access it never asks.
+#[test]
+fn a_long_search_says_macos_may_be_asking_for_permission() {
+    use std::time::{Duration, Instant};
+    for theme_kind in [Theme::Light, Theme::Dark] {
+        let (_dir, places) = computer();
+        let mut harness = harness(theme_kind, places);
+        harness.state_mut().screen.inventory = None;
+        let mut says = |seconds, access| {
+            let screen = &mut harness.state_mut().screen;
+            let started = Instant::now().checked_sub(Duration::from_secs(seconds));
+            screen.search = Some(Search::stuck(started.unwrap()));
+            screen.full_disk_access = access;
+            harness.run_steps(2);
+            harness.get_by_label("Looking through your apps");
+            harness
+                .query_by_label_contains("If macOS asks about data from other apps, choose Allow.")
+                .is_some()
+        };
+        assert!(!says(0, Some(false)), "too soon");
+        assert!(!says(10, Some(true)), "macOS has nothing to ask");
+        assert!(!says(10, None), "no such setting");
+        assert!(says(10, Some(false)));
+        screenshot(&mut harness, &format!("waiting-{theme_kind:?}"));
+    }
 }

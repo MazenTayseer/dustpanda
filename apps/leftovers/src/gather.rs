@@ -93,6 +93,13 @@ impl Search {
         }
     }
 
+    /// A search begun at `started` that never finishes.
+    #[cfg(test)]
+    pub(crate) fn stuck(started: Instant) -> Search {
+        let (_, result) = mpsc::channel();
+        Search { started, result }
+    }
+
     /// The inventory, once the search is done.
     pub fn poll(&self) -> Option<Inventory> {
         self.result.try_recv().ok()
