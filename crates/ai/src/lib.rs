@@ -1,7 +1,7 @@
 //! The Tidybara apps' AI helper, without its window (that is `flows::helper`).
 //!
 //! The helper runs on the person's own Claude Code: the `claude` program they installed
-//! and signed in to. Tidybara never holds a key and makes no network calls itself.
+//! and signed in to. Tidybara never holds a key, and only Claude Code goes online.
 //!
 //! - `detect`    finding `claude` and whether it is signed in
 //! - `session`   a conversation with it, one JSON message per line

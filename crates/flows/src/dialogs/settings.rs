@@ -2,6 +2,7 @@
 //! access to protected folders, and where to get a newer version.
 
 use crate::Event;
+use crate::update::{State, Updates};
 use egui::{
     self, Color32, Frame, Margin, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
@@ -12,8 +13,6 @@ use kit::widgets::{self, Kind};
 const WIDTH: f32 = 480.0;
 /// The least space between the dialog and the window's edges, above and below.
 const EDGE: f32 = 16.0;
-/// Where new versions are. The browser opens it: the app itself never goes online.
-const RELEASES: &str = "https://github.com/MazenTayseer/tidybara/releases/latest";
 
 /// The Settings dialog. `appearance` says what the theme colors
 /// ("Colors for the whole app, including the treemap…").
@@ -127,19 +126,8 @@ pub fn settings(
                                     }
                                 }
                             }
-                            if let Some(version) = kit::frame::release(ui.ctx()) {
-                                ui.add_space(24.0);
-                                ui.label(RichText::new("Updates").font(theme::text::small_strong()));
-                                ui.label(
-                                    RichText::new(format!("You have {app} {version}. The button opens the releases page in your browser."))
-                                        .color(p.text_muted),
-                                );
-                                ui.add_space(10.0);
-                                if widgets::button_sized(ui, "Check for Updates", Kind::Normal, true, 32.0)
-                                    .clicked()
-                                {
-                                    ui.ctx().open_url(egui::OpenUrl::new_tab(RELEASES));
-                                }
+                            if let Some(updates) = crate::update::of(ui.ctx()) {
+                                updates_part(ui, &updates, full_disk_access);
                             }
                         });
                 });
@@ -147,6 +135,81 @@ pub fn settings(
     if modal.should_close() {
         events.push(Event::CloseDialog);
     }
+}
+
+/// Updates: the version, and on macOS a button that gets a newer one. Elsewhere, and where
+/// the app can't be replaced, the button opens the releases page in the browser.
+fn updates_part(ui: &mut Ui, updates: &Updates, full_disk_access: Option<bool>) {
+    let p = theme::palette(ui.ctx());
+    let app = kit::frame::app_name(ui.ctx());
+    let version = updates.current();
+    let state = updates.state();
+    let (text, button) = match &state {
+        _ if !kit::frame::MAC => (
+            format!(
+                "You have {app} {version}. The button opens the releases page in your browser."
+            ),
+            "Check for Updates",
+        ),
+        State::Idle => (
+            format!(
+                "You have {app} {version}. The button looks for a newer version on GitHub and downloads it."
+            ),
+            "Check for Updates",
+        ),
+        State::Checking => ("Looking for a newer version…".to_owned(), "Checking…"),
+        State::Latest => (
+            format!("You have {app} {version}, the latest version."),
+            "Check Again",
+        ),
+        State::Downloading(new) => (format!("Downloading {app} {new}…"), "Downloading…"),
+        State::Preparing(new) => (format!("Getting {app} {new} ready…"), "Getting Ready…"),
+        State::Ready(new) | State::Installed(new) => {
+            let mut text = format!(
+                "{app} {new} is ready. It’s installed when you quit {app}, or right now with the button. Reopening clears your scans and Cleanup list."
+            );
+            if full_disk_access == Some(true) {
+                text.push_str(" macOS will ask for Full Disk Access again.");
+            }
+            (text, "Update and Reopen")
+        }
+        State::ByHand(new) => (
+            format!(
+                "{app} {new} is out, but {app} can’t replace itself where it is now. Download it, then drag it to Applications."
+            ),
+            "Open Releases Page",
+        ),
+        State::Failed(why) => (
+            format!("The update didn’t work. {why} You still have {app} {version}."),
+            "Try Again",
+        ),
+    };
+    ui.add_space(24.0);
+    ui.label(RichText::new("Updates").font(theme::text::small_strong()));
+    let said = ui.label(RichText::new(text).color(p.text_muted));
+    if state != State::Idle {
+        kit::a11y::announce(&said);
+    }
+    ui.add_space(10.0);
+    let ready = matches!(state, State::Ready(_) | State::Installed(_));
+    let kind = if ready { Kind::Primary } else { Kind::Normal };
+    ui.horizontal(|ui| {
+        if widgets::button_sized(ui, button, kind, !state.working(), 32.0).clicked() {
+            if !kit::frame::MAC || matches!(state, State::ByHand(_)) {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(updates.page()));
+            } else if ready {
+                updates.reopen(ui.ctx());
+            } else {
+                let ctx = ui.ctx().clone();
+                updates.start(move || ctx.request_repaint());
+            }
+        }
+        if matches!(state, State::Failed(_))
+            && widgets::button_sized(ui, "Open Releases Page", Kind::Normal, true, 32.0).clicked()
+        {
+            ui.ctx().open_url(egui::OpenUrl::new_tab(updates.page()));
+        }
+    });
 }
 
 /// One choice: a miniature of the app in its colors (both themes, side by side, for

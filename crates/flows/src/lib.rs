@@ -11,6 +11,7 @@
 //! - `first_page`  the places to scan and a question box, which stays while a scan runs
 //! - `toast`       a short message above the cleanup bar (`progress`: one with a spinner)
 //! - `helper`      the AI helper's panel, on the person's own Claude Code
+//! - `update`      getting a newer version, from Settings
 //!
 //! They don't change the app's state: they report what the person did as `Event`s,
 //! which the app turns into its own actions.
@@ -24,6 +25,7 @@ mod names;
 mod review;
 mod screen;
 mod toast;
+pub mod update;
 mod watch;
 
 /// Runs the AI helper's tools when the app was started as their server, and returns the

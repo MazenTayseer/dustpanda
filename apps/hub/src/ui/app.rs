@@ -78,6 +78,8 @@ pub struct App {
     space: Watch<Option<Space>>,
     /// macOS: the window buttons, moved down into the top bar.
     window_buttons: Option<WindowButtons>,
+    /// A newer version that is ready when the app quits is installed then.
+    updates: Option<flows::update::Updates>,
     /// The theme in use, for saving (`save` gets no context to read it from).
     theme: ThemeChoice,
     /// The AI helper, about the section shown.
@@ -125,6 +127,7 @@ impl App {
             dev: devsweep::ui::Screen::new(settings.dev),
             apps: leftovers::ui::Screen::new(settings.apps),
             window_buttons: WindowButtons::new(cc),
+            updates: flows::update::of(&cc.egui_ctx),
             theme: settings.theme_id,
             helper: flows::Helper::new(settings.helper),
             ..App::default()
@@ -336,6 +339,12 @@ impl eframe::App for App {
             helper: self.helper.settings(),
         };
         eframe::set_value(storage, eframe::APP_KEY, &settings);
+    }
+
+    fn on_exit(&mut self) {
+        if let Some(updates) = &self.updates {
+            updates.quit();
+        }
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {

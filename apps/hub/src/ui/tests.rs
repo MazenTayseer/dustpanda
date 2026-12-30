@@ -6,6 +6,7 @@ use super::{App, Section};
 use eframe::egui::{self, Theme};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
+use flows::update::State;
 use flows::{Event, Screen};
 use kit::theme;
 use std::fs;
@@ -629,39 +630,106 @@ fn open_settings(harness: &mut Harness<'_, App>) {
     harness.run_steps(3);
 }
 
+/// Settings, with the update as far as `state`.
+fn settings_with_update(theme_kind: Theme, state: State) -> Harness<'static, App> {
+    let mut harness = harness(theme_kind);
+    harness.run_steps(2);
+    flows::update::show_for_test(&harness.ctx, "0.1.0", state);
+    open_settings(&mut harness);
+    harness
+}
+
 #[test]
-fn settings_says_the_version_and_opens_the_releases_page() {
-    for theme_kind in [Theme::Dark, Theme::Light] {
-        let mut harness = harness(theme_kind);
-        harness.run_steps(2);
-        open_settings(&mut harness);
-        harness.get_by_label(concat!(
-            "You have Tidybara ",
-            env!("CARGO_PKG_VERSION"),
-            ". The button opens the releases page in your browser."
-        ));
-        screenshot(&mut harness, &format!("settings-{theme_kind:?}"));
-        let opened = Arc::new(Mutex::new(Vec::new()));
-        let seen = opened.clone();
-        harness.ctx.on_end_pass(
-            "opened pages",
-            Arc::new(move |ctx| {
-                ctx.output(|o| {
-                    for command in &o.commands {
-                        if let egui::OutputCommand::OpenUrl(open) = command {
-                            seen.lock().unwrap().push(open.url.clone());
-                        }
+fn settings_says_the_version() {
+    let mut harness = harness(Theme::Dark);
+    harness.run_steps(2);
+    open_settings(&mut harness);
+    harness.get_by_label_contains(concat!(
+        "You have Tidybara ",
+        env!("CARGO_PKG_VERSION"),
+        "."
+    ));
+    harness.get_by_label("Check for Updates");
+}
+
+#[test]
+fn settings_opens_the_releases_page_when_the_app_cant_replace_itself() {
+    let mut harness = settings_with_update(Theme::Dark, State::ByHand("0.2.0".into()));
+    let opened = Arc::new(Mutex::new(Vec::new()));
+    let seen = opened.clone();
+    harness.ctx.on_end_pass(
+        "opened pages",
+        Arc::new(move |ctx| {
+            ctx.output(|o| {
+                for command in &o.commands {
+                    if let egui::OutputCommand::OpenUrl(open) = command {
+                        seen.lock().unwrap().push(open.url.clone());
                     }
-                });
-            }),
-        );
-        harness.get_by_label("Check for Updates").click();
-        harness.run_steps(3);
-        assert_eq!(
-            *opened.lock().unwrap(),
-            ["https://github.com/MazenTayseer/tidybara/releases/latest"]
-        );
-        harness.get_by_label("Settings");
+                }
+            });
+        }),
+    );
+    let button = if kit::frame::MAC {
+        "Open Releases Page"
+    } else {
+        "Check for Updates"
+    };
+    harness.get_by_label(button).click();
+    harness.run_steps(3);
+    assert_eq!(
+        *opened.lock().unwrap(),
+        ["https://github.com/MazenTayseer/tidybara/releases/latest"]
+    );
+    harness.get_by_label("Settings");
+}
+
+/// Only macOS replaces the app.
+#[cfg(target_os = "macos")]
+#[test]
+fn settings_shows_how_far_an_update_is() {
+    let new = || "0.2.0".to_owned();
+    for (name, state, text, button) in [
+        ("latest", State::Latest, "the latest version", "Check Again"),
+        ("checking", State::Checking, "Looking for", "Checking…"),
+        (
+            "downloading",
+            State::Downloading(new()),
+            "Downloading Tidybara 0.2.0",
+            "Downloading…",
+        ),
+        (
+            "preparing",
+            State::Preparing(new()),
+            "Getting Tidybara 0.2.0",
+            "Getting Ready…",
+        ),
+        (
+            "ready",
+            State::Ready(new()),
+            "Tidybara 0.2.0 is ready",
+            "Update and Reopen",
+        ),
+        (
+            "by-hand",
+            State::ByHand(new()),
+            "drag it to Applications",
+            "Open Releases Page",
+        ),
+        (
+            "failed",
+            State::Failed("No connection.".into()),
+            "No connection. You still have Tidybara 0.1.0",
+            "Try Again",
+        ),
+    ] {
+        for theme_kind in [Theme::Dark, Theme::Light] {
+            let working = state.working();
+            let mut harness = settings_with_update(theme_kind, state.clone());
+            screenshot(&mut harness, &format!("update-{name}-{theme_kind:?}"));
+            harness.get_by_label_contains(text);
+            let button = harness.get_by_label(button);
+            assert_eq!(button.accesskit_node().is_disabled(), working, "{name}");
+        }
     }
 }
 

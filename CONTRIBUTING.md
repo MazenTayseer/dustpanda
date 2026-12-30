@@ -36,8 +36,9 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 - Anything that decides what may be removed (protected places, Tidybara Dev's
   rules, Tidybara Apps' leftovers) needs a test for what must *not* match, not
   only for what should.
-- Tidybara makes no network requests and collects nothing. Pull requests that
-  add either won't be accepted. The AI helper, off until turned on, hands names,
+- Tidybara collects nothing, and goes online for one thing only: "Check for
+  Updates", when the person presses it (`crates/flows/src/update.rs`). Pull
+  requests that add any other request won't be accepted. The AI helper, off until turned on, hands names,
   paths, sizes and dates to the person's own Claude Code; never file contents,
   and nothing new without the README saying so.
 - Tests that aren't `#[ignore]` never touch the real Trash or anything outside
@@ -71,6 +72,9 @@ Releases are made by hand, on a Mac:
    gh release create v0.2.0 --verify-tag --title "Tidybara 0.2.0" \
        --notes-file target/dist/notes.md target/dist/Tidybara-0.2.0.dmg*
    ```
+
+Installed copies update themselves from the latest release, so its tag must be
+`v<version>` and its files must keep the names the script gives them.
 
 ## Reporting bugs and ideas
 

@@ -1,8 +1,8 @@
 # Tidybara
 
 See what takes up space on your Mac, and remove it safely. Free, native, and
-written in Rust. No telemetry, and nothing leaves your Mac unless you turn on
-the optional [AI helper](#ai-helper).
+written in Rust. No telemetry, and nothing about your files leaves your Mac unless
+you turn on the optional [AI helper](#ai-helper).
 
 **Website:** [tidybara.pages.dev](https://tidybara.pages.dev)
 
@@ -32,6 +32,11 @@ Download the `.dmg` from [Releases](https://github.com/MazenTayseer/tidybara/rel
 (macOS 11 or newer) and drag Tidybara to Applications. It isn't signed with an Apple
 certificate, so macOS blocks it the first time: allow it in **System Settings ›
 Privacy & Security › Open Anyway**.
+
+To update, press **Settings › Check for Updates**. Tidybara downloads the newest
+release from GitHub, checks it, and installs it when you reopen or quit the app. It
+goes online only when you press the button. After an update, macOS may ask for Full
+Disk Access again.
 
 ## Build and run
 
