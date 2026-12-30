@@ -13,8 +13,8 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-const RELEASES: &str = "https://github.com/MazenTayseer/tidybara/releases";
-const BUNDLE_ID: &str = "app.tidybara.mac";
+const RELEASES: &str = "https://github.com/MazenTayseer/dustpanda/releases";
+const BUNDLE_ID: &str = "app.dustpanda.mac";
 /// Far more than a release has ever been (14 MB).
 const LARGEST_DOWNLOAD: &str = "200000000";
 
@@ -149,7 +149,7 @@ impl Updates {
 
     /// Downloads a version's disk image to `folder`, and checks it against its checksum.
     fn download(&self, version: &str, folder: &Path) -> Result<PathBuf, String> {
-        let name = format!("Tidybara-{version}.dmg");
+        let name = format!("Dustpanda-{version}.dmg");
         let url = format!("{}/download/v{version}/{name}", self.releases);
         let image = folder.join(&name);
         let to = image
@@ -324,7 +324,7 @@ fn bundle_of(exe: &Path) -> Option<PathBuf> {
 
 /// Where a new version waits: next to the app, so taking its place is only a rename.
 fn staging_folder(app: &Path) -> PathBuf {
-    app.with_file_name(".Tidybara-update")
+    app.with_file_name(".Dustpanda-update")
 }
 
 /// The folder a new version waits in, removed again unless it is kept.
@@ -373,7 +373,7 @@ impl WorkFolder {
             .elapsed()
             .map_or(0, |time| time.as_nanos());
         let folder =
-            std::env::temp_dir().join(format!("tidybara-update-{}-{since}", std::process::id()));
+            std::env::temp_dir().join(format!("dustpanda-update-{}-{since}", std::process::id()));
         fs::create_dir(&folder)
             .map_err(|err| format!("There is no place for the download ({err})."))?;
         Ok(WorkFolder(folder))
@@ -394,7 +394,7 @@ fn copy_app(image: &Path, mount: &Path, to: &Path) -> Result<(), String> {
         .arg(mount)
         .arg(image))?;
     let copied = run(Command::new("/usr/bin/ditto")
-        .arg(mount.join("Tidybara.app"))
+        .arg(mount.join("Dustpanda.app"))
         .arg(to));
     let detach = |force: &[&str]| {
         run(Command::new("/usr/bin/hdiutil")
@@ -409,7 +409,7 @@ fn copy_app(image: &Path, mount: &Path, to: &Path) -> Result<(), String> {
     copied.map(drop)
 }
 
-/// Whether `app` is whole, is Tidybara, and is the version that was asked for.
+/// Whether `app` is whole, is Dustpanda, and is the version that was asked for.
 fn check_app(app: &Path, version: &str) -> Result<(), String> {
     run(Command::new("/usr/bin/codesign")
         .args(["--verify", "--strict", "--all-architectures"])
@@ -424,7 +424,7 @@ fn check_app(app: &Path, version: &str) -> Result<(), String> {
     if says("CFBundleIdentifier")? == BUNDLE_ID && says("CFBundleShortVersionString")? == version {
         Ok(())
     } else {
-        Err("The download isn’t the expected version of Tidybara.".to_owned())
+        Err("The download isn’t the expected version of Dustpanda.".to_owned())
     }
 }
 

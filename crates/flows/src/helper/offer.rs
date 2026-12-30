@@ -14,7 +14,7 @@ pub(super) const FACTS: [(&str, &str); 3] = [
     (
         "What it sends",
         "Names, paths, sizes and dates from this scan and of anything you point at, what is \
-         in Cleanup, Tidybara’s notes, and your free disk space.",
+         in Cleanup, Dustpanda’s notes, and your free disk space.",
     ),
     (
         "What it never does",
@@ -53,7 +53,7 @@ pub(super) enum Request {
 }
 
 fn request_id() -> Id {
-    Id::unique("tidybara-ai-helper-request")
+    Id::unique("dustpanda-ai-helper-request")
 }
 
 fn request(ctx: &Context, request: Request) {
@@ -67,19 +67,19 @@ pub(super) fn take_request(ctx: &Context) -> Option<Request> {
 }
 
 fn offer_id() -> Id {
-    Id::unique("tidybara-ai-helper-offer")
+    Id::unique("dustpanda-ai-helper-offer")
 }
 
 fn models_id() -> Id {
-    Id::unique("tidybara-ai-helper-models")
+    Id::unique("dustpanda-ai-helper-models")
 }
 
 fn question_id() -> Id {
-    Id::unique("tidybara-ai-helper-question")
+    Id::unique("dustpanda-ai-helper-question")
 }
 
 fn switch_id() -> Id {
-    Id::unique("tidybara-ai-helper-switch")
+    Id::unique("dustpanda-ai-helper-switch")
 }
 
 /// What the helper can do, as of this frame.

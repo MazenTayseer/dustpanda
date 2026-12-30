@@ -1,4 +1,4 @@
-//! Colors, fonts and sizes shared by every Tidybara app. A theme is a palette: the
+//! Colors, fonts and sizes shared by every Dustpanda app. A theme is a palette: the
 //! colors of the app and of its charts, its font and its corners.
 //!
 //! - `themes` Daylight and Ember
@@ -239,7 +239,7 @@ pub fn choice(ctx: &egui::Context) -> ThemeChoice {
 pub fn install(ctx: &egui::Context) {
     apply(ctx, ThemeChoice::default());
     ctx.on_begin_pass(
-        "tidybara",
+        "dustpanda",
         std::sync::Arc::new(|ui| {
             let ctx = ui.ctx();
             follow_system(ctx);
@@ -248,7 +248,7 @@ pub fn install(ctx: &egui::Context) {
         }),
     );
     ctx.on_end_pass(
-        "tidybara focus ring",
+        "dustpanda focus ring",
         std::sync::Arc::new(crate::focus::draw_ring),
     );
 }

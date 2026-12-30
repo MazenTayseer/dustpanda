@@ -1,8 +1,8 @@
 [package]
 name = "cleaning-kits-ui"
 version = "0.1.0"
-description = "The shared look of the Tidybara apps: theme, fonts, icons, controls and number formatting (egui)"
-authors = ["The Tidybara contributors"]
+description = "The shared look of the Dustpanda apps: theme, fonts, icons, controls and number formatting (egui)"
+authors = ["The Dustpanda contributors"]
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

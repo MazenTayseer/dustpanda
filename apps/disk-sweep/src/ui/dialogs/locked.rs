@@ -102,7 +102,7 @@ fn words(lock: Option<Lock>) -> (Icon, &'static str, &'static str) {
         Some(Lock::NeedsAccess) => (
             Icon::Lock,
             "Needs Full Disk Access",
-            "Private until you allow Tidybara to read them.",
+            "Private until you allow Dustpanda to read them.",
         ),
         Some(Lock::MayNeedAccess) => (
             Icon::Lock,
@@ -151,9 +151,9 @@ pub fn locked(
                 access_is_on(ui);
             } else {
                 let what = if hidden {
-                    "Tidybara skipped these, so what’s inside them counts as hidden space."
+                    "Dustpanda skipped these, so what’s inside them counts as hidden space."
                 } else {
-                    "Tidybara skipped these, so what’s inside them is not in the totals."
+                    "Dustpanda skipped these, so what’s inside them is not in the totals."
                 };
                 ui.label(RichText::new(what).color(p.text_muted));
             }

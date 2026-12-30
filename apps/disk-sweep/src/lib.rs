@@ -1,4 +1,4 @@
-//! Tidybara Disk: a disk usage analyzer.
+//! Dustpanda Disk: a disk usage analyzer.
 //!
 //! - `ui`     the egui interface
 //!

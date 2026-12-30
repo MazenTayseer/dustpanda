@@ -1,5 +1,5 @@
 //! Drawing the AI helper's panel and its top bar button (the design: the canvas
-//! "Tidybara helper panel"). Reports what the person did as `Did`s.
+//! "Dustpanda helper panel"). Reports what the person did as `Did`s.
 
 use ai::effort::Effort;
 use ai::model::{Model, Models};
@@ -822,7 +822,7 @@ fn question_chip(ui: &mut Ui, reference: &Reference, why: &str) -> bool {
         }
         Measure::Measuring(_) => {
             let about = format!(
-                "Not in this scan: Tidybara is measuring it (at most {} seconds). {}",
+                "Not in this scan: Dustpanda is measuring it (at most {} seconds). {}",
                 MEASURE_LIMIT.as_secs(),
                 home_path(&reference.path)
             );
@@ -839,7 +839,7 @@ fn question_chip(ui: &mut Ui, reference: &Reference, why: &str) -> bool {
             (
                 widgets::ChipDetail::Text(&size),
                 format!(
-                    "Not in this scan: Tidybara stopped measuring after {} seconds, so it \
+                    "Not in this scan: Dustpanda stopped measuring after {} seconds, so it \
                      holds at least this much. {}",
                     MEASURE_LIMIT.as_secs(),
                     home_path(&reference.path)
@@ -851,14 +851,14 @@ fn question_chip(ui: &mut Ui, reference: &Reference, why: &str) -> bool {
             (
                 widgets::ChipDetail::Text(&size),
                 format!(
-                    "Not in this scan: Tidybara measured it apart. {}",
+                    "Not in this scan: Dustpanda measured it apart. {}",
                     home_path(&reference.path)
                 ),
             )
         }
         Measure::Failed(why) => (
             widgets::ChipDetail::Text("Can’t read"),
-            format!("Tidybara couldn’t read it: {why}"),
+            format!("Dustpanda couldn’t read it: {why}"),
         ),
     };
     widgets::chip(

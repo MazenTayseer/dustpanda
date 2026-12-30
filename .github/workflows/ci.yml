@@ -51,7 +51,7 @@ jobs:
       - name: Oldest Rust
         run: cargo +1.95 check --workspace --locked
 
-  # Known vulnerabilities in the libraries Tidybara uses.
+  # Known vulnerabilities in the libraries Dustpanda uses.
   audit:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

@@ -1,6 +1,6 @@
-# Contributing to Tidybara
+# Contributing to Dustpanda
 
-Thanks for helping. Tidybara removes files from people's computers, so the bar
+Thanks for helping. Dustpanda removes files from people's computers, so the bar
 for changes that touch scanning or removal is high: every such change comes
 with a test.
 
@@ -10,7 +10,7 @@ You need macOS, the Xcode Command Line Tools (`xcode-select --install`) and
 Rust 1.95 or newer.
 
 ```sh
-cargo run --release -p hub     # run Tidybara
+cargo run --release -p hub     # run Dustpanda
 cargo test --workspace         # run every test
 ```
 
@@ -33,10 +33,10 @@ RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
   separate pull requests.
 - Add or update tests for what you change. The window tests use
   `egui_kittest`; see any app's `src/ui/tests.rs` for the pattern.
-- Anything that decides what may be removed (protected places, Tidybara Dev's
-  rules, Tidybara Apps' leftovers) needs a test for what must *not* match, not
+- Anything that decides what may be removed (protected places, Dustpanda Dev's
+  rules, Dustpanda Apps' leftovers) needs a test for what must *not* match, not
   only for what should.
-- Tidybara collects nothing, and goes online for one thing only: "Check for
+- Dustpanda collects nothing, and goes online for one thing only: "Check for
   Updates", when the person presses it (`crates/flows/src/update.rs`). Pull
   requests that add any other request won't be accepted. The AI helper, off until turned on, hands names,
   paths, sizes and dates to the person's own Claude Code; never file contents,
@@ -69,8 +69,8 @@ Releases are made by hand, on a Mac:
    ```sh
    git tag v0.2.0 && git push origin v0.2.0
    scripts/release-notes.sh v0.2.0 > target/dist/notes.md   # then write what is new
-   gh release create v0.2.0 --verify-tag --title "Tidybara 0.2.0" \
-       --notes-file target/dist/notes.md target/dist/Tidybara-0.2.0.dmg*
+   gh release create v0.2.0 --verify-tag --title "Dustpanda 0.2.0" \
+       --notes-file target/dist/notes.md target/dist/Dustpanda-0.2.0.dmg*
    ```
 
 Installed copies update themselves from the latest release, so its tag must be

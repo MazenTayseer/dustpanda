@@ -22,7 +22,7 @@ pub struct Options {
     pub cwd: PathBuf,
     /// A file with the MCP servers it may use (`--mcp-config`).
     pub mcp_config: Option<PathBuf>,
-    /// The tools it may call, by full name (`mcp__tidybara__overview`).
+    /// The tools it may call, by full name (`mcp__dustpanda__overview`).
     pub allowed_tools: Vec<String>,
     /// Added to Claude Code's own system prompt.
     pub system_prompt: String,
@@ -409,12 +409,12 @@ mod tests {
 
     #[test]
     fn reads_a_tool_call() {
-        let line = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__tidybara__overview","input":{"limit":3}}]}}"#;
+        let line = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__dustpanda__overview","input":{"limit":3}}]}}"#;
         assert_eq!(
             parse(line),
             vec![Message::ToolUse {
                 id: "t1".into(),
-                name: "mcp__tidybara__overview".into(),
+                name: "mcp__dustpanda__overview".into(),
                 input: json!({"limit": 3}),
             }]
         );
@@ -530,8 +530,8 @@ mod tests {
             claude: "claude".into(),
             mcp_config: Some("/tmp/mcp.json".into()),
             allowed_tools: vec![
-                "mcp__tidybara__overview".into(),
-                "mcp__tidybara__item".into(),
+                "mcp__dustpanda__overview".into(),
+                "mcp__dustpanda__item".into(),
             ],
             system_prompt: "Be brief.".into(),
             effort: "xhigh".into(),
@@ -555,7 +555,7 @@ mod tests {
         assert_eq!(after("--mcp-config"), "/tmp/mcp.json");
         assert_eq!(
             after("--allowedTools"),
-            "mcp__tidybara__overview,mcp__tidybara__item"
+            "mcp__dustpanda__overview,mcp__dustpanda__item"
         );
         assert_eq!(after("--append-system-prompt"), "Be brief.");
         assert_eq!(after("--effort"), "xhigh");

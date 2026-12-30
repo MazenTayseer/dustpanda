@@ -1,8 +1,8 @@
 [package]
 name = "cleaning-kits-sweep"
 version = "0.1.0"
-description = "What every Tidybara app scans with: the parallel disk scanner, the scan result, removal (Trash or delete), protected places, mounted disks and treemap layout"
-authors = ["The Tidybara contributors"]
+description = "What every Dustpanda app scans with: the parallel disk scanner, the scan result, removal (Trash or delete), protected places, mounted disks and treemap layout"
+authors = ["The Dustpanda contributors"]
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

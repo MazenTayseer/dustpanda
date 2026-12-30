@@ -1,8 +1,8 @@
 #!/bin/bash
-# Makes the Tidybara .dmg people download: one app for Apple silicon and Intel Macs, with the
+# Makes the Dustpanda .dmg people download: one app for Apple silicon and Intel Macs, with the
 # licenses of everything inside it. Needs cargo-bundle, cargo-about and both Rust targets.
 #
-#   scripts/package-mac.sh    # writes target/dist/Tidybara-<version>.dmg and its checksum
+#   scripts/package-mac.sh    # writes target/dist/Dustpanda-<version>.dmg and its checksum
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -10,19 +10,19 @@ arm=aarch64-apple-darwin
 intel=x86_64-apple-darwin
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/hub/Cargo.toml)
 dist=target/dist
-app=$dist/disk/Tidybara.app
-dmg=Tidybara-$version.dmg
+app=$dist/disk/Dustpanda.app
+dmg=Dustpanda-$version.dmg
 
 export MACOSX_DEPLOYMENT_TARGET=11.0
 # Keeps this computer's folder names, such as the home folder, out of the app.
-export RUSTFLAGS="--remap-path-prefix=$PWD=/tidybara --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
+export RUSTFLAGS="--remap-path-prefix=$PWD=/dustpanda --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo"
 
 cargo build --release --locked -p hub --target "$arm" --target "$intel"
 (cd apps/hub && cargo bundle --release --format osx --target "$arm")
 
 rm -rf "$dist"
 mkdir -p "$dist/disk"
-cp -R "target/$arm/release/bundle/osx/Tidybara.app" "$app"
+cp -R "target/$arm/release/bundle/osx/Dustpanda.app" "$app"
 lipo -create "target/$arm/release/hub" "target/$intel/release/hub" -output "$app/Contents/MacOS/hub"
 /usr/libexec/PlistBuddy -c "Add :LSMinimumSystemVersion string $MACOSX_DEPLOYMENT_TARGET" \
     "$app/Contents/Info.plist"
@@ -35,13 +35,13 @@ cargo about generate --locked --fail --manifest-path apps/hub/Cargo.toml \
 
 # "-" signs without a certificate. macOS still warns about the app, but without this it calls
 # a downloaded copy damaged and offers no way to open it.
-codesign --force --sign - --identifier app.tidybara.mac "$app"
+codesign --force --sign - --identifier app.dustpanda.mac "$app"
 codesign --verify --strict --all-architectures "$app"
 
 ln -s /Applications "$dist/disk/Applications"
 # Now and then macOS holds on to the new disk image for a moment.
 for try in 1 2 3; do
-    hdiutil create -quiet -ov -volname Tidybara -srcfolder "$dist/disk" -format UDZO "$dist/$dmg" && break
+    hdiutil create -quiet -ov -volname Dustpanda -srcfolder "$dist/disk" -format UDZO "$dist/$dmg" && break
     [ "$try" -lt 3 ] || exit 1
     sleep 5
 done

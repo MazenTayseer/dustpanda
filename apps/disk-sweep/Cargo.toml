@@ -2,7 +2,7 @@
 name = "disksweep"
 version = "0.1.0"
 description = "A disk usage analyzer"
-authors = ["The Tidybara contributors"]
+authors = ["The Dustpanda contributors"]
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -24,15 +24,15 @@ tempfile = "3.27.0"
 
 # The release profile is in the workspace Cargo.toml (profiles only work there).
 
-# For `cargo bundle --release` (https://github.com/burtonageo/cargo-bundle): makes Tidybara Disk.app.
+# For `cargo bundle --release` (https://github.com/burtonageo/cargo-bundle): makes Dustpanda Disk.app.
 [package.metadata.bundle]
-name = "Tidybara Disk"
-identifier = "app.tidybara.disk"
+name = "Dustpanda Disk"
+identifier = "app.dustpanda.disk"
 icon = ["assets/icons/32x32.png", "assets/icons/128x128.png", "assets/icons/128x128@2x.png", "assets/icons/icon.icns", "assets/icons/icon.ico"]
 category = "Utility"
 short_description = "See what's taking up space on your disks"
-long_description = "Tidybara Disk scans folders and disks and shows what uses the space as a sortable tree, a treemap and a sunburst."
-copyright = "© 2026 The Tidybara contributors"
+long_description = "Dustpanda Disk scans folders and disks and shows what uses the space as a sortable tree, a treemap and a sunburst."
+copyright = "© 2026 The Dustpanda contributors"
 
 [package.metadata.bundle.osx]
 minimum_system_version = "11.0"

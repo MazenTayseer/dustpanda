@@ -307,7 +307,7 @@ pub fn review_parts(
                             });
                             let place = marks.place(id).unwrap_or_else(|| tree.path(id).display().to_string());
                             ui.add(egui::Label::new(RichText::new(place).font(theme::mono(11.0)).color(p.text_faint)).truncate());
-                            // What the app has to say about it (Tidybara Dev: how it comes back).
+                            // What the app has to say about it (Dustpanda Dev: how it comes back).
                             if let Some(note) = marks.note(id) {
                                 ui.label(RichText::new(note).font(theme::text::caption()).color(p.text_muted));
                             }

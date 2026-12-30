@@ -114,8 +114,8 @@ impl Known {
     }
 }
 
-/// The scanned folder and those scanned apart from it (Tidybara Dev's tool caches;
-/// Tidybara Apps' apps, which are all it scans).
+/// The scanned folder and those scanned apart from it (Dustpanda Dev's tool caches;
+/// Dustpanda Apps' apps, which are all it scans).
 fn tops(tree: &Tree) -> impl Iterator<Item = NodeId> + '_ {
     std::iter::once(Tree::ROOT).chain(tree.attached())
 }
@@ -143,7 +143,7 @@ pub(crate) fn item(picks: &Picks<'_>, known: &Known, id: NodeId) -> Item {
     };
     match marks.suggest_as(id) {
         _ if id == Tree::ROOT => item.blocked = Some("This is the scanned folder itself.".into()),
-        None => item.blocked = Some("Tidybara doesn’t clear this by itself.".into()),
+        None => item.blocked = Some("Dustpanda doesn’t clear this by itself.".into()),
         Some(other) if other != id => {
             item.goes_as = Some(tree.path(other).to_string_lossy().into_owned());
         }
@@ -294,7 +294,7 @@ mod tests {
             open: None,
         };
         let snapshot = snapshot(
-            "Tidybara Disk",
+            "Dustpanda Disk",
             "the scanned folder",
             &picks,
             &Known::default(),
@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(snapshot.items[1].note.as_deref(), Some("comes back"));
         assert!(snapshot.items[2].folder);
 
-        let small = super::snapshot("Tidybara Disk", "", &picks, &Known::default(), 3);
+        let small = super::snapshot("Dustpanda Disk", "", &picks, &Known::default(), 3);
         assert_eq!(small.items.len(), 3);
         assert!(small.truncated);
 

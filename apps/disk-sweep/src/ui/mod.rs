@@ -1,7 +1,7 @@
 //! The egui interface.
 //!
-//! - `screen`   Tidybara Disk's screen: its state, its layout, and what each action does
-//!   (shared with the Tidybara hub)
+//! - `screen`   Dustpanda Disk's screen: its state, its layout, and what each action does
+//!   (shared with the Dustpanda hub)
 //! - `app`      the standalone window around the screen: top bar, cleanup bar, saving
 //! - `screens`  welcome (also while scanning), and the results around the list and map
 //! - `views`    what is shown (zoom, selection) and its views: folder list, map, sunburst
@@ -31,12 +31,12 @@ pub(crate) use screen::{Action, Places, REVEAL_LABEL, RecentScan, Scan};
 pub use screen::{Screen, ScreenSettings};
 
 /// The app's name and what its scan covers, for the AI helper (the hub uses them too).
-pub const AI_HELPER: (&str, &str) = ("Tidybara Disk", "the folder the person scanned");
+pub const AI_HELPER: (&str, &str) = ("Dustpanda Disk", "the folder the person scanned");
 pub use views::MapView;
 
 /// Opens the main window and runs until it is closed.
 pub fn run() -> eframe::Result {
-    let mut viewport = kit::frame::viewport("Tidybara Disk", [1200.0, 780.0], [900.0, 560.0]);
+    let mut viewport = kit::frame::viewport("Dustpanda Disk", [1200.0, 780.0], [900.0, 560.0]);
     if let Ok(icon) =
         eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icons/icon.png"))
     {
@@ -47,11 +47,11 @@ pub fn run() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Tidybara Disk",
+        "Dustpanda Disk",
         options,
         Box::new(|cc| {
             theme::install(&cc.egui_ctx);
-            kit::frame::set_app_name(&cc.egui_ctx, "Tidybara Disk");
+            kit::frame::set_app_name(&cc.egui_ctx, "Dustpanda Disk");
             Ok(Box::new(App::new(cc)))
         }),
     )

@@ -1,4 +1,4 @@
-//! Prints what Tidybara Apps finds on this computer: `cargo run -p leftovers --example find_apps`.
+//! Prints what Dustpanda Apps finds on this computer: `cargo run -p leftovers --example find_apps`.
 
 use kit::format;
 use leftovers::find::Places;

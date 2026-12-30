@@ -139,7 +139,7 @@ pub fn header(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
         let response = ui
             .interact(link_rect, ui.scope_id().with("blocked"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
-            .on_hover_text("macOS keeps some places out until Tidybara has Full Disk Access");
+            .on_hover_text("macOS keeps some places out until Dustpanda has Full Disk Access");
         painter.hline(
             link_rect.x_range(),
             link_rect.bottom() - 1.0,
@@ -167,7 +167,7 @@ pub fn waiting(ui: &mut Ui, started: Option<Instant>, full_disk_access: Option<b
 
 /// The map's place when there is no home folder to look in, instead of waiting for ever.
 pub fn no_home(ui: &mut Ui, actions: &mut Vec<Action>) {
-    let text = "Tidybara couldn’t find your home folder, so it can’t see what your apps keep there. Log out of your Mac and back in, then try again.";
+    let text = "Dustpanda couldn’t find your home folder, so it can’t see what your apps keep there. Log out of your Mac and back in, then try again.";
     if widgets::empty_state(
         ui,
         Icon::Home,
@@ -204,7 +204,7 @@ pub fn nothing(ui: &mut Ui, shown: &Shown) {
         ),
         (false, Tab::Installed) => (
             "No apps found".to_string(),
-            "Tidybara looked in /Applications and in the Applications folder of your home folder.".to_string(),
+            "Dustpanda looked in /Applications and in the Applications folder of your home folder.".to_string(),
         ),
     };
     // Only a clean Library is good news.

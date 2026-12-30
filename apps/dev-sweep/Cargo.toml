@@ -2,7 +2,7 @@
 name = "devsweep"
 version = "0.1.0"
 description = "Finds the folders developer tools rebuild on their own, and clears the ones you choose"
-authors = ["The Tidybara contributors"]
+authors = ["The Dustpanda contributors"]
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -25,15 +25,15 @@ tempfile = "3.27.0"
 
 # The release profile is in the workspace Cargo.toml (profiles only work there).
 
-# For `cargo bundle --release` (https://github.com/burtonageo/cargo-bundle): makes Tidybara Dev.app.
+# For `cargo bundle --release` (https://github.com/burtonageo/cargo-bundle): makes Dustpanda Dev.app.
 [package.metadata.bundle]
-name = "Tidybara Dev"
-identifier = "app.tidybara.dev"
+name = "Dustpanda Dev"
+identifier = "app.dustpanda.dev"
 icon = ["assets/icons/32x32.png", "assets/icons/128x128.png", "assets/icons/128x128@2x.png", "assets/icons/icon.icns", "assets/icons/icon.ico"]
 category = "DeveloperTool"
 short_description = "Clear the build folders your tools rebuild"
-long_description = "Tidybara Dev finds dependency and build folders (node_modules, target, .venv, DerivedData and more), groups them by project with when each was last touched, and moves the ones you choose to the Trash."
-copyright = "© 2026 The Tidybara contributors"
+long_description = "Dustpanda Dev finds dependency and build folders (node_modules, target, .venv, DerivedData and more), groups them by project with when each was last touched, and moves the ones you choose to the Trash."
+copyright = "© 2026 The Dustpanda contributors"
 
 [package.metadata.bundle.osx]
 minimum_system_version = "11.0"

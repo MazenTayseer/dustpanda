@@ -1,4 +1,4 @@
-//! The shared look of the Tidybara apps, drawn with egui. See DESIGN.md at the
+//! The shared look of the Dustpanda apps, drawn with egui. See DESIGN.md at the
 //! workspace root for the rules behind it.
 //!
 //! - `frame`          the shared window: slate top bar (with the window buttons), cleanup

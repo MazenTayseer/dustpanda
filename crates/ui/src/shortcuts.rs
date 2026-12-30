@@ -129,7 +129,7 @@ mod mac {
         // SAFETY: NSObject has no rules for subclasses, and the class has no Drop.
         #[unsafe(super(NSObject))]
         #[thread_kind = MainThreadOnly]
-        #[name = "TidybaraMenuTarget"]
+        #[name = "DustpandaMenuTarget"]
         #[ivars = Picker]
         struct MenuTarget;
 

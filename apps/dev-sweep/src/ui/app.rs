@@ -1,4 +1,4 @@
-//! The standalone window around Tidybara Dev's screen: the window buttons, the top bar,
+//! The standalone window around Dustpanda Dev's screen: the window buttons, the top bar,
 //! the cleanup bar, and what is saved between launches.
 
 use super::screen::{RecentScan, Screen, ScreenSettings, SortBy};

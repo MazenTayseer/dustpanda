@@ -1,7 +1,7 @@
 //! The egui interface.
 //!
-//! - `screen`       Tidybara Dev's screen: its state, its layout and what each action does
-//!   (shared with the Tidybara hub)
+//! - `screen`       Dustpanda Dev's screen: its state, its layout and what each action does
+//!   (shared with the Dustpanda hub)
 //! - `app`          the standalone window around the screen: top bar, cleanup bar, saving
 //! - `welcome`      the first page: what each place had to clear, for `flows::first_page`
 //! - `results`      the header over the map, the details strip, "nothing to clear"
@@ -24,8 +24,8 @@ pub use app::App;
 
 /// The app's name and what its scan covers, for the AI helper (the hub uses them too).
 pub const AI_HELPER: (&str, &str) = (
-    "Tidybara Dev",
-    "the build folders and tool caches Tidybara Dev found (each one's note says how it comes back). Only those junk folders can be suggested, never a project itself",
+    "Dustpanda Dev",
+    "the build folders and tool caches Dustpanda Dev found (each one's note says how it comes back). Only those junk folders can be suggested, never a project itself",
 );
 use kit::theme;
 pub use screen::{Probe, Screen, ScreenSettings, SortBy};
@@ -39,7 +39,7 @@ pub fn run() -> eframe::Result {
         .map(PathBuf::from)
         // Absolute and with symlinks and `..` resolved, so protected places match it.
         .map(|p| std::fs::canonicalize(&p).unwrap_or(p));
-    let mut viewport = kit::frame::viewport("Tidybara Dev", [1100.0, 720.0], [900.0, 560.0]);
+    let mut viewport = kit::frame::viewport("Dustpanda Dev", [1100.0, 720.0], [900.0, 560.0]);
     if let Ok(icon) =
         eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icons/icon.png"))
     {
@@ -50,11 +50,11 @@ pub fn run() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Tidybara Dev",
+        "Dustpanda Dev",
         options,
         Box::new(|cc| {
             theme::install(&cc.egui_ctx);
-            kit::frame::set_app_name(&cc.egui_ctx, "Tidybara Dev");
+            kit::frame::set_app_name(&cc.egui_ctx, "Dustpanda Dev");
             Ok(Box::new(App::new(cc, folder)))
         }),
     )

@@ -1,4 +1,4 @@
-//! What Tidybara Apps asks macOS: when apps were last opened (Spotlight), which apps exist
+//! What Dustpanda Apps asks macOS: when apps were last opened (Spotlight), which apps exist
 //! anywhere on the disk (Spotlight), which are running (`ps`), quitting one, and removing
 //! files in /Library, which asks for your password.
 //!
@@ -109,7 +109,7 @@ pub fn quit(bundle_id: &str) -> Result<(), String> {
 /// administrator's password, giving it the other arguments. Nothing is ever pasted into
 /// the script's text: each argument is passed on as `quoted form`.
 pub const ADMIN_SCRIPT: &str = "on run argv
-set cmd to \"/bin/sh -c \" & quoted form of item 1 of argv & \" tidybara\"
+set cmd to \"/bin/sh -c \" & quoted form of item 1 of argv & \" dustpanda\"
 repeat with i from 2 to count of argv
 set cmd to cmd & \" \" & quoted form of item i of argv
 end repeat
@@ -177,11 +177,11 @@ fn admin_args(
     let mut args = Vec::new();
     for (i, path) in paths.iter().enumerate() {
         let folder = real_folder(path)?;
-        // Where it really is must be a place Tidybara Apps removes from, too.
+        // Where it really is must be a place Dustpanda Apps removes from, too.
         let real = folder.join(path.file_name().unwrap_or_default());
         if !places.may_remove(&real) {
             return Err(format!(
-                "Tidybara won’t remove {}: it is really {}.",
+                "Dustpanda won’t remove {}: it is really {}.",
                 path.display(),
                 real.display()
             ));
@@ -246,7 +246,7 @@ pub fn remove_as_admin(
     }
     if let Some(path) = refused(paths, places) {
         return Err(format!(
-            "Tidybara won’t remove {}: it isn’t an app or a file an app keeps.",
+            "Dustpanda won’t remove {}: it isn’t an app or a file an app keeps.",
             path.display()
         ));
     }
@@ -365,7 +365,7 @@ mod tests {
         Command::new("/bin/sh")
             .arg("-c")
             .arg(admin_shell(how))
-            .arg("tidybara")
+            .arg("dustpanda")
             .args(args)
             .status()
             .unwrap()

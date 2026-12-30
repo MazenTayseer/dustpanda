@@ -1,5 +1,5 @@
 //! What the person points the helper at: items of the scan, and files and folders
-//! anywhere else, which Tidybara measures apart (names, sizes and dates only, like the scan).
+//! anywhere else, which Dustpanda measures apart (names, sizes and dates only, like the scan).
 
 use ai::snapshot::Item;
 use std::cmp::Reverse;
@@ -18,7 +18,7 @@ use crate::Picks;
 /// How many items inside a pointed-at folder the helper is told about.
 const INSIDE: usize = 20;
 
-/// How long something outside the scan is measured before Tidybara settles for what it has
+/// How long something outside the scan is measured before Dustpanda settles for what it has
 /// counted (a whole disk would take minutes).
 pub(crate) const MEASURE_LIMIT: Duration = Duration::from_secs(20);
 
@@ -33,7 +33,7 @@ pub(crate) struct Reference {
     pub measure: Measure,
 }
 
-/// What Tidybara knows of its size.
+/// What Dustpanda knows of its size.
 pub(crate) enum Measure {
     /// It is in the scan, this big.
     Scan(u64),
@@ -183,11 +183,11 @@ impl Reference {
         match &self.measure {
             Measure::Scan(_) => format!("- {} ({kind})", self.path.display()),
             Measure::Failed(why) => format!(
-                "- {} ({kind}, outside the scan; Tidybara couldn't read it: {why})",
+                "- {} ({kind}, outside the scan; Dustpanda couldn't read it: {why})",
                 self.path.display()
             ),
             Measure::Measured(items, true) => format!(
-                "- {} ({kind}, outside the scan; at least {}: Tidybara stopped measuring \
+                "- {} ({kind}, outside the scan; at least {}: Dustpanda stopped measuring \
                  after {} seconds)",
                 self.path.display(),
                 ai::mcp::size_text(items.first().map_or(0, |item| item.size)),
@@ -350,7 +350,7 @@ fn measure(
                 folder: true,
                 outside: true,
                 note: Some(format!(
-                    "Tidybara stopped measuring after {} seconds: it holds at least this \
+                    "Dustpanda stopped measuring after {} seconds: it holds at least this \
                      much, and what is inside wasn't listed.",
                     MEASURE_LIMIT.as_secs()
                 )),

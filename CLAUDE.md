@@ -1,8 +1,8 @@
-# Tidybara
+# Dustpanda
 
-Rust + egui apps (Disk, Dev, Apps, and the Tidybara hub) sharing one look. Design rules: DESIGN.md.
+Rust + egui apps (Disk, Dev, Apps, and the Dustpanda hub) sharing one look. Design rules: DESIGN.md.
 
-This folder is the Rust workspace (`apps/`, `crates/`) and its own git repository. Run every `cargo` command here. The website is a separate repository, beside this one in `../tidybara-website`.
+This folder is the Rust workspace (`apps/`, `crates/`) and its own git repository. Run every `cargo` command here. The website is a separate repository, beside this one in `../dustpanda-website`.
 
 ## Shared UI lives in kit
 

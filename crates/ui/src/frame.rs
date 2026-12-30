@@ -1,4 +1,4 @@
-//! The window every Tidybara app shares: a top bar on the window's ground with the
+//! The window every Dustpanda app shares: a top bar on the window's ground with the
 //! window buttons in it, the cleanup bar along the bottom, and rounded panels between.
 //!
 //! An app builds its frame from these, in this order each frame:
@@ -55,10 +55,10 @@ pub fn set_app_name(ctx: &egui::Context, name: &'static str) {
     ctx.data_mut(|data| data.insert_temp(egui::Id::unique("app-name"), name));
 }
 
-/// The running app's name: "Tidybara Disk", or "Tidybara" when its screen is in the hub.
+/// The running app's name: "Dustpanda Disk", or "Dustpanda" when its screen is in the hub.
 pub fn app_name(ctx: &egui::Context) -> &'static str {
     ctx.data(|data| data.get_temp(egui::Id::unique("app-name")))
-        .unwrap_or("Tidybara")
+        .unwrap_or("Dustpanda")
 }
 
 /// Says which release this is ("0.1.2"). Once, at startup, and only by an app that has
@@ -127,7 +127,7 @@ pub fn rounded_panel(ui: &mut Ui, margin: Margin, add: impl FnOnce(&mut Ui)) {
 }
 
 /// Where a screen's parts are drawn: as rounded panels on the window's ground (a
-/// standalone app), or as flat panes inside one card (the Tidybara hub, where the
+/// standalone app), or as flat panes inside one card (the Dustpanda hub, where the
 /// card is the only rounded shape).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Surface {

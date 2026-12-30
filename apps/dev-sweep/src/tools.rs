@@ -30,7 +30,7 @@ pub enum How {
     Trash(Vec<PathBuf>),
     /// The tool's own command, program first; nothing goes to the Trash.
     Command(Vec<String>),
-    /// Tidybara Dev doesn't clear it: it holds your data.
+    /// Dustpanda Dev doesn't clear it: it holds your data.
     Kept,
 }
 
@@ -110,7 +110,7 @@ pub static DOCKER_CONTAINERS: Cache = kind(
 pub static DOCKER_VOLUMES: Cache = kind(
     "Docker",
     "Volumes",
-    "Volumes hold your data: databases, uploads, anything a container saved. Docker doesn’t rebuild them, so Tidybara doesn’t clear them. To remove one yourself: docker volume rm <name>",
+    "Volumes hold your data: databases, uploads, anything a container saved. Docker doesn’t rebuild them, so Dustpanda doesn’t clear them. To remove one yourself: docker volume rm <name>",
     Section::Containers,
     false,
 );
@@ -138,7 +138,7 @@ pub static SIM_UNAVAILABLE: Cache = kind(
 pub static SIM_IN_USE: Cache = kind(
     "Simulators",
     "Simulators in use",
-    "These hold the apps and data you installed on your simulators, and the systems they run. Tidybara doesn’t clear them; Xcode’s Devices window does, one by one.",
+    "These hold the apps and data you installed on your simulators, and the systems they run. Dustpanda doesn’t clear them; Xcode’s Devices window does, one by one.",
     Section::Containers,
     false,
 );

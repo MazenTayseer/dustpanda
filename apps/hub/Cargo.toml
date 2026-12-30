@@ -1,8 +1,8 @@
 [package]
 name = "hub"
-version = "0.1.4"
-description = "Tidybara: Tidybara Disk, Tidybara Dev and Tidybara Apps in one window, with one Cleanup basket"
-authors = ["The Tidybara contributors"]
+version = "0.1.0"
+description = "Dustpanda: Dustpanda Disk, Dustpanda Dev and Dustpanda Apps in one window, with one Cleanup basket"
+authors = ["The Dustpanda contributors"]
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -26,9 +26,9 @@ tempfile = "3.27.0"
 
 # The release profile is in the workspace Cargo.toml (profiles only work there).
 
-# For `cargo bundle --release`: makes Tidybara.app.
+# For `cargo bundle --release`: makes Dustpanda.app.
 [package.metadata.bundle]
-name = "Tidybara"
-identifier = "app.tidybara.mac"
+name = "Dustpanda"
+identifier = "app.dustpanda.mac"
 icon = ["assets/icons/32x32.png", "assets/icons/128x128.png", "assets/icons/128x128@2x.png", "assets/icons/icon.icns", "assets/icons/icon.ico"]
 category = "Utility"

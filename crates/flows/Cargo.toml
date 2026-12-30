@@ -1,8 +1,8 @@
 [package]
 name = "cleaning-kits-flows"
 version = "0.1.0"
-description = "What every Tidybara app shares between finding and removing: the Trash bin bar, the review, settings and help dialogs"
-authors = ["The Tidybara contributors"]
+description = "What every Dustpanda app shares between finding and removing: the Trash bin bar, the review, settings and help dialogs"
+authors = ["The Dustpanda contributors"]
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

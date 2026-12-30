@@ -245,7 +245,7 @@ impl Places {
         }
     }
 
-    /// Whether `path` is something Tidybara Apps may remove: an item directly inside one of
+    /// Whether `path` is something Dustpanda Apps may remove: an item directly inside one of
     /// the Library folders it looks in, or an app bundle in an app folder (or one folder
     /// down). Never a Library folder itself, the disk, or anything reached through "..".
     pub fn may_remove(&self, path: &Path) -> bool {

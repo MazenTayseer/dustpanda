@@ -293,7 +293,7 @@ fn hidden_space(ui: &mut Ui, name: String, size: u64, actions: &mut Vec<Action>)
             let width = ui.available_width();
             widgets::name_and_size(ui, name, size, width);
             ui.label(
-                RichText::new("In use on this disk, but not in any folder Tidybara could read.")
+                RichText::new("In use on this disk, but not in any folder Dustpanda could read.")
                     .font(theme::text::small())
                     .color(p.text_muted),
             );

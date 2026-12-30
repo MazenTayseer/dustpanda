@@ -1,10 +1,10 @@
-# Tidybara
+# Dustpanda
 
 See what takes up space on your Mac, and remove it safely. Free, native, and
 written in Rust. No telemetry, and nothing about your files leaves your Mac unless
 you turn on the optional [AI helper](#ai-helper).
 
-**Website:** [tidybara.pages.dev](https://tidybara.pages.dev)
+**Website:** [dustpanda.pages.dev](https://dustpanda.pages.dev)
 
 ![Mac full? Just ask. The AI helper suggesting three things to clear, with a reason for each](docs/just-ask.png)
 
@@ -17,10 +17,10 @@ you turn on the optional [AI helper](#ai-helper).
 
 | App | What it does |
 |---|---|
-| [Tidybara](apps/hub) | All three below in one window |
-| [Tidybara Disk](apps/disk-sweep) | Shows what uses space on a disk or folder |
-| [Tidybara Dev](apps/dev-sweep) | Finds build folders and caches you can rebuild, like `node_modules` and `target/` |
-| [Tidybara Apps](apps/leftovers) | Removes apps with everything they leave in your Library |
+| [Dustpanda](apps/hub) | All three below in one window |
+| [Dustpanda Disk](apps/disk-sweep) | Shows what uses space on a disk or folder |
+| [Dustpanda Dev](apps/dev-sweep) | Finds build folders and caches you can rebuild, like `node_modules` and `target/` |
+| [Dustpanda Apps](apps/leftovers) | Removes apps with everything they leave in your Library |
 
 You review everything before it is removed. Files go to the Trash unless you
 choose to delete them permanently; Docker items are cleared by Docker itself,
@@ -28,12 +28,12 @@ which can't be undone.
 
 ## Install
 
-Download the `.dmg` from [Releases](https://github.com/MazenTayseer/tidybara/releases)
-(macOS 11 or newer) and drag Tidybara to Applications. It isn't signed with an Apple
+Download the `.dmg` from [Releases](https://github.com/MazenTayseer/dustpanda/releases)
+(macOS 11 or newer) and drag Dustpanda to Applications. It isn't signed with an Apple
 certificate, so macOS blocks it the first time: allow it in **System Settings ›
 Privacy & Security › Open Anyway**.
 
-To update, press **Settings › Check for Updates**. Tidybara downloads the newest
+To update, press **Settings › Check for Updates**. Dustpanda downloads the newest
 release from GitHub, checks it, and installs it when you reopen or quit the app. It
 goes online only when you press the button. After an update, macOS may ask for Full
 Disk Access again.
@@ -65,7 +65,7 @@ Cleanup, before or during a scan, or open the helper next to the results.
 
 - **What it sends:** your questions; names, full paths (they include your account
   name), sizes, types and dates of the biggest items in the scan and of anything you
-  point it at; what is in Cleanup; Tidybara's notes and warnings on items; when apps
+  point it at; what is in Cleanup; Dustpanda's notes and warnings on items; when apps
   were last opened; how many folders couldn't be read; and the disk's free space.
   Never what is inside your files.
 - **What it can do:** only look. It can't move or delete anything; you add its

@@ -237,7 +237,7 @@ impl Tree {
     }
 
     /// The item at `path`: inside the scanned folder or inside an attached one. An
-    /// attached folder may sit under the scanned one's path without being in it (Tidybara
+    /// attached folder may sit under the scanned one's path without being in it (Dustpanda
     /// Apps scans nothing at "/" and attaches each app), so each top is tried in turn.
     pub fn find(&self, path: &Path) -> Option<NodeId> {
         let tops = std::iter::once((Tree::ROOT, self.root_path.as_path()))

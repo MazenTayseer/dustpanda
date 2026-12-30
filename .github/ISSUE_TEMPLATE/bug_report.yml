@@ -1,12 +1,12 @@
 name: Bug report
-description: Something in Tidybara doesn't work as it should
+description: Something in Dustpanda doesn't work as it should
 labels: [bug]
 body:
   - type: dropdown
     id: app
     attributes:
       label: Which app?
-      options: [Tidybara, Tidybara Disk, Tidybara Dev, Tidybara Apps]
+      options: [Dustpanda, Dustpanda Disk, Dustpanda Dev, Dustpanda Apps]
     validations:
       required: true
   - type: textarea
@@ -28,4 +28,4 @@ body:
       required: true
   - type: markdown
     attributes:
-      value: If Tidybara removed something it shouldn't have, please report it privately instead (see SECURITY.md).
+      value: If Dustpanda removed something it shouldn't have, please report it privately instead (see SECURITY.md).

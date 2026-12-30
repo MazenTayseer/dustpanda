@@ -34,7 +34,7 @@ fn harness_sized(theme_kind: Theme, size: egui::Vec2) -> Harness<'static, App> {
                 Theme::Dark => theme::ThemeId::Ember,
             };
             theme::apply(&cc.egui_ctx, id);
-            // Tidybara Apps' screen has no places here, so it never reads this computer's apps.
+            // Dustpanda Apps' screen has no places here, so it never reads this computer's apps.
             // Nor does it look for this computer's own Claude Code.
             let nowhere = flows::helper::Finder::only(Vec::new());
             let mut app = App::default();
@@ -60,7 +60,7 @@ fn write(root: &Path, files: &[(&str, usize)]) {
     }
 }
 
-/// Tidybara Dev's tools, made up: none of them has anything.
+/// Dustpanda Dev's tools, made up: none of them has anything.
 fn no_tools(_: &Path, _: &AtomicBool) -> Vec<devsweep::tools::ToolItem> {
     Vec::new()
 }
@@ -260,7 +260,7 @@ fn a_restart_keeps_each_screens_settings_and_opens_on_explore_disk() {
         .build_eframe(move |cc| {
             theme::install(&cc.egui_ctx);
             cc.storage = Some(storage);
-            // No frame runs, so Tidybara Apps never starts looking through this computer's apps.
+            // No frame runs, so Dustpanda Apps never starts looking through this computer's apps.
             App::new(cc)
         });
     assert_eq!(reopened.state().section, Section::Disk);
@@ -352,7 +352,7 @@ fn the_basket_waits_while_a_section_is_busy() {
     );
 }
 
-/// Tidybara Dev's tools, made up and slow: the scan stays busy for a while.
+/// Dustpanda Dev's tools, made up and slow: the scan stays busy for a while.
 /// Asking for a scan while one runs is refused with a toast in the corner, whether or not
 /// another section's results keep the Cleanup bar on screen.
 #[test]
@@ -442,7 +442,7 @@ fn a_fresh_install_opens_in_ember() {
 #[test]
 fn a_sections_notices_sit_inside_the_card() {
     let mut harness = harness(Theme::Dark);
-    // A folder that isn't there: Tidybara Disk says so in a banner.
+    // A folder that isn't there: Dustpanda Disk says so in a banner.
     let gone = temp_dir().path().join("not-here");
     harness.state_mut().disk.start_scan(gone);
     wait(&mut harness, "the error", |app| !app.disk.busy());
@@ -645,7 +645,7 @@ fn settings_says_the_version() {
     harness.run_steps(2);
     open_settings(&mut harness);
     harness.get_by_label_contains(concat!(
-        "You have Tidybara ",
+        "You have Dustpanda ",
         env!("CARGO_PKG_VERSION"),
         "."
     ));
@@ -678,7 +678,7 @@ fn settings_opens_the_releases_page_when_the_app_cant_replace_itself() {
     harness.run_steps(3);
     assert_eq!(
         *opened.lock().unwrap(),
-        ["https://github.com/MazenTayseer/tidybara/releases/latest"]
+        ["https://github.com/MazenTayseer/dustpanda/releases/latest"]
     );
     harness.get_by_label("Settings");
 }
@@ -694,19 +694,19 @@ fn settings_shows_how_far_an_update_is() {
         (
             "downloading",
             State::Downloading(new()),
-            "Downloading Tidybara 0.2.0",
+            "Downloading Dustpanda 0.2.0",
             "Downloading…",
         ),
         (
             "preparing",
             State::Preparing(new()),
-            "Getting Tidybara 0.2.0",
+            "Getting Dustpanda 0.2.0",
             "Getting Ready…",
         ),
         (
             "ready",
             State::Ready(new()),
-            "Tidybara 0.2.0 is ready",
+            "Dustpanda 0.2.0 is ready",
             "Update and Reopen",
         ),
         (
@@ -718,7 +718,7 @@ fn settings_shows_how_far_an_update_is() {
         (
             "failed",
             State::Failed("No connection.".into()),
-            "No connection. You still have Tidybara 0.1.0",
+            "No connection. You still have Dustpanda 0.1.0",
             "Try Again",
         ),
     ] {

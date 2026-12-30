@@ -1,4 +1,4 @@
-//! Tidybara Dev's first page: what the last scan of each folder found to clear, for the
+//! Dustpanda Dev's first page: what the last scan of each folder found to clear, for the
 //! page every app that scans shares (`flows::first_page`).
 
 use super::screen::{Places, RecentScan};

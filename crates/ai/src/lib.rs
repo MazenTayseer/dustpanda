@@ -1,7 +1,7 @@
-//! The Tidybara apps' AI helper, without its window (that is `flows::helper`).
+//! The Dustpanda apps' AI helper, without its window (that is `flows::helper`).
 //!
 //! The helper runs on the person's own Claude Code: the `claude` program they installed
-//! and signed in to. Tidybara never holds a key, and only Claude Code goes online.
+//! and signed in to. Dustpanda never holds a key, and only Claude Code goes online.
 //!
 //! - `detect`    finding `claude` and whether it is signed in
 //! - `session`   a conversation with it, one JSON message per line
@@ -48,14 +48,14 @@ pub mod testing {
     pub fn answering_with(lines: &[String]) -> String {
         let mut body = String::from(
             "case \"$1\" in auth) echo '{\"loggedIn\": true}'; exit 0;; esac\n\
-             while read line; do\ncat <<'TIDYBARA_END'\n",
+             while read line; do\ncat <<'DUSTPANDA_END'\n",
         );
         for line in lines {
             body.push_str(line);
             body.push('\n');
         }
         body.push_str(r#"{"type":"result","subtype":"success","is_error":false,"result":""}"#);
-        body.push_str("\nTIDYBARA_END\ndone");
+        body.push_str("\nDUSTPANDA_END\ndone");
         body
     }
 

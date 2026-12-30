@@ -1,3 +1,3 @@
-//! The shared Tidybara theme (`kit::theme`): Daylight and Ember.
+//! The shared Dustpanda theme (`kit::theme`): Daylight and Ember.
 
 pub use kit::theme::*;

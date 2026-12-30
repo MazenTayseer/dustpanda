@@ -1,7 +1,7 @@
 //! The egui interface.
 //!
-//! - `screen`   Tidybara Apps' screen: its state, its layout and what each action does
-//!   (shared with the Tidybara hub)
+//! - `screen`   Dustpanda Apps' screen: its state, its layout and what each action does
+//!   (shared with the Dustpanda hub)
 //! - `app`      the standalone window around the screen: top bar, cleanup bar, saving
 //! - `list`     the app panel: Installed and Already removed, search, the apps and their
 //!   pieces, and the details strip under it
@@ -26,7 +26,7 @@ pub use app::App;
 
 /// The app's name and what its scan covers, for the AI helper (the hub uses them too).
 pub const AI_HELPER: (&str, &str) = (
-    "Tidybara Apps",
+    "Dustpanda Apps",
     "the apps installed on this Mac and the files they keep in the Library. Only whole apps can be suggested: clearing one moves the app and everything it keeps to the Trash",
 );
 use eframe::egui::{self, Align2, Color32, Rect, pos2};
@@ -42,7 +42,7 @@ pub fn run() -> eframe::Result {
         .map(PathBuf::from)
         // Absolute and with symlinks and `..` resolved, so protected places match it.
         .map(|p| std::fs::canonicalize(&p).unwrap_or(p));
-    let mut viewport = kit::frame::viewport("Tidybara Apps", [1200.0, 780.0], [960.0, 600.0]);
+    let mut viewport = kit::frame::viewport("Dustpanda Apps", [1200.0, 780.0], [960.0, 600.0]);
     if let Ok(icon) =
         eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icons/icon.png"))
     {
@@ -53,11 +53,11 @@ pub fn run() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "Tidybara Apps",
+        "Dustpanda Apps",
         options,
         Box::new(|cc| {
             theme::install(&cc.egui_ctx);
-            kit::frame::set_app_name(&cc.egui_ctx, "Tidybara Apps");
+            kit::frame::set_app_name(&cc.egui_ctx, "Dustpanda Apps");
             Ok(Box::new(App::new(cc, chosen)))
         }),
     )

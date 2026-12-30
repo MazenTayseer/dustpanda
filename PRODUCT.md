@@ -14,7 +14,7 @@ Two groups, served by the same apps: everyday Mac users whose disk is filling up
 
 ## Product Purpose
 
-Tidybara is a family of small, focused cleaning apps that share one scanner, one set of safety rules and one look. Tidybara Disk (shipped) shows what takes up space on a disk or folder as a tree beside a treemap or sunburst. Planned: a dev junk cleaner, a duplicate finder, an app uninstaller, a caches and logs cleaner. Success is a user finding the large, forgotten items within a minute and freeing space without deleting anything they needed.
+Dustpanda is a family of small, focused cleaning apps that share one scanner, one set of safety rules and one look. Dustpanda Disk (shipped) shows what takes up space on a disk or folder as a tree beside a treemap or sunburst. Planned: a dev junk cleaner, a duplicate finder, an app uninstaller, a caches and logs cleaner. Success is a user finding the large, forgotten items within a minute and freeing space without deleting anything they needed.
 
 ## Positioning
 
@@ -32,11 +32,11 @@ Free, open source and written from scratch. Fast native scanning with sizes that
 
 - Each app is one Rust program drawn with egui: custom painting is cheap, web effects (blur, CSS) do not exist. Fonts must be bundled.
 - Shared actions: Reveal in Finder, Copy Path, Rescan, Add to Cleanup, Move to Trash, Delete Permanently (confirmed).
-- No accounts, no telemetry, and Tidybara goes online itself only to get an update from GitHub, when the person presses Check for Updates. Apart from that there is only the optional AI helper, off until turned on: it runs the person's own Claude Code, which sends names, paths, sizes and dates (never file contents) to Anthropic.
+- No accounts, no telemetry, and Dustpanda goes online itself only to get an update from GitHub, when the person presses Check for Updates. Apart from that there is only the optional AI helper, off until turned on: it runs the person's own Claude Code, which sends names, paths, sizes and dates (never file contents) to Anthropic.
 
 ## Brand Commitments
 
-- Family name: Tidybara. First app: Tidybara Disk.
+- Family name: Dustpanda. First app: Dustpanda Disk.
 - Nothing visual is fixed: colors, type, icon and light/dark handling are all open (decided 2026-12-11).
 - Voice: plain, friendly, exact. Finder vocabulary ("Move to Trash", "on disk").
 

@@ -15,13 +15,13 @@ fn versions_compare_by_number() {
 fn only_an_app_that_can_be_replaced_is_one() {
     let of = |path: &str| bundle_of(Path::new(path));
     assert_eq!(
-        of("/Applications/Tidybara.app/Contents/MacOS/hub"),
-        Some(PathBuf::from("/Applications/Tidybara.app"))
+        of("/Applications/Dustpanda.app/Contents/MacOS/hub"),
+        Some(PathBuf::from("/Applications/Dustpanda.app"))
     );
     for not_one in [
-        "/Users/ada/tidybara/target/debug/hub",
-        "/Volumes/Tidybara/Tidybara.app/Contents/MacOS/hub",
-        "/private/var/folders/x/T/AppTranslocation/1-2/d/Tidybara.app/Contents/MacOS/hub",
+        "/Users/ada/dustpanda/target/debug/hub",
+        "/Volumes/Dustpanda/Dustpanda.app/Contents/MacOS/hub",
+        "/private/var/folders/x/T/AppTranslocation/1-2/d/Dustpanda.app/Contents/MacOS/hub",
     ] {
         assert_eq!(of(not_one), None, "{not_one}");
     }
@@ -30,7 +30,7 @@ fn only_an_app_that_can_be_replaced_is_one() {
 #[test]
 fn a_swap_that_fails_leaves_the_app() {
     let folder = tempfile::tempdir().unwrap();
-    let app = folder.path().join("Tidybara.app");
+    let app = folder.path().join("Dustpanda.app");
     fs::create_dir(&app).unwrap();
     fs::write(app.join("version"), "old").unwrap();
     // Nothing is waiting.
@@ -90,8 +90,8 @@ mod whole {
                 let (head, body): (&str, &[u8]) = match path {
                     "/releases/latest" => ("302 Found\r\nLocation: /releases/tag/v0.2.0", b""),
                     "/releases/tag/v0.2.0" => ("200 OK", b""),
-                    "/releases/download/v0.2.0/Tidybara-0.2.0.dmg" => ("200 OK", &image),
-                    "/releases/download/v0.2.0/Tidybara-0.2.0.dmg.sha256" => {
+                    "/releases/download/v0.2.0/Dustpanda-0.2.0.dmg" => ("200 OK", &image),
+                    "/releases/download/v0.2.0/Dustpanda-0.2.0.dmg.sha256" => {
                         ("200 OK", checksum.as_bytes())
                     }
                     _ => ("404 Not Found", b""),
@@ -117,10 +117,10 @@ mod whole {
         /// Version `current` of the app, and a release of the app `id` that says it is `version`.
         fn new(current: &'static str, id: &str, version: &str, checksum: Option<&str>) -> Set {
             let folder = tempfile::tempdir().unwrap();
-            let app = folder.path().join("Applications/Tidybara.app");
+            let app = folder.path().join("Applications/Dustpanda.app");
             make_app(&app, BUNDLE_ID, current);
             let disk = folder.path().join("disk");
-            make_app(&disk.join("Tidybara.app"), id, version);
+            make_app(&disk.join("Dustpanda.app"), id, version);
             let image = folder.path().join("release.dmg");
             run(Command::new("/usr/bin/hdiutil")
                 .args(["create", "-quiet", "-format", "UDZO", "-srcfolder"])
@@ -210,7 +210,7 @@ mod whole {
     #[test]
     fn an_app_changed_after_signing_is_refused() {
         let folder = tempfile::tempdir().unwrap();
-        let app = folder.path().join("Tidybara.app");
+        let app = folder.path().join("Dustpanda.app");
         make_app(&app, BUNDLE_ID, "0.2.0");
         check_app(&app, "0.2.0").unwrap();
         fs::copy("/usr/bin/false", app.join("Contents/MacOS/hub")).unwrap();

@@ -90,7 +90,7 @@ pub fn header(
             "None found in your home folder".to_string()
         }
         (Tab::Caches, None) if side.kept > 0 => format!(
-            "{} from {} · + {} kept, which Tidybara doesn’t clear",
+            "{} from {} · + {} kept, which Dustpanda doesn’t clear",
             format::plural(side.findings.len() as u64, "item"),
             format::plural(side.groups.len() as u64, "tool"),
             format::bytes(side.kept),
@@ -141,7 +141,7 @@ pub fn header(
             .interact(link_rect, ui.scope_id().with("unreadable"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_text(if full_disk_access == Some(false) {
-                "macOS keeps some folders out of the scan until Tidybara has Full Disk Access"
+                "macOS keeps some folders out of the scan until Dustpanda has Full Disk Access"
             } else {
                 "Some folders could not be read"
             });
@@ -168,12 +168,12 @@ pub fn nothing(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
         Tab::Projects => (
             "Nothing to clear",
             format!(
-                "Tidybara found no build folders in {name}. They show up here after you install packages or build a project."
+                "Dustpanda found no build folders in {name}. They show up here after you install packages or build a project."
             ),
         ),
         Tab::Caches => (
             "No tool caches",
-            "Tidybara looked in your home folder for the caches of Xcode, Gradle, npm, Yarn, Cargo, pip, Homebrew, CocoaPods and Go, and found none.".to_string(),
+            "Dustpanda looked in your home folder for the caches of Xcode, Gradle, npm, Yarn, Cargo, pip, Homebrew, CocoaPods and Go, and found none.".to_string(),
         ),
     };
     let button = (scan.view.tab == Tab::Projects).then_some("Scan Folder…");
@@ -227,7 +227,7 @@ pub fn selection_bar(ui: &mut Ui, scan: &Scan, actions: &mut Vec<Action>) {
                             .into(),
                     ),
                     (Some(tool), _) => lines.push(format!(
-                        "What {tool} keeps. Each row says how it comes back; what is locked holds your data, and Tidybara leaves it alone."
+                        "What {tool} keeps. Each row says how it comes back; what is locked holds your data, and Dustpanda leaves it alone."
                     )),
                     (None, _) => {}
                 }

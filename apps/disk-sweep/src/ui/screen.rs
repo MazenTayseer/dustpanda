@@ -1,4 +1,4 @@
-//! Tidybara Disk's screen: its state, its layout, and what each action does.
+//! Dustpanda Disk's screen: its state, its layout, and what each action does.
 
 use crate::ui::dialogs;
 use crate::ui::panels::{banners, toolbar};
@@ -168,7 +168,7 @@ impl From<Click> for Action {
     }
 }
 
-/// What the shared parts (`flows`) report, as Tidybara Disk actions.
+/// What the shared parts (`flows`) report, as Dustpanda Disk actions.
 impl From<flows::Event> for Action {
     fn from(event: flows::Event) -> Self {
         use flows::Event;
@@ -199,8 +199,8 @@ pub(super) enum Dialog {
     FullDiskAccess,
 }
 
-/// Tidybara Disk's screen: the scan, what is shown and picked, and everything drawn from it.
-/// The standalone app (`App`) puts it in its own window; the Tidybara hub puts the
+/// Dustpanda Disk's screen: the scan, what is shown and picked, and everything drawn from it.
+/// The standalone app (`App`) puts it in its own window; the Dustpanda hub puts the
 /// same screen in its card.
 #[derive(Default)]
 pub struct Screen {
@@ -553,7 +553,7 @@ fn now_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// How a window drives the screen (the standalone app's, or the Tidybara hub's).
+/// How a window drives the screen (the standalone app's, or the Dustpanda hub's).
 impl flows::Screen for Screen {
     /// Things to do every frame before drawing, shown or not: pick up scan results and
     /// refresh the disks. Every screen a window holds is polled.

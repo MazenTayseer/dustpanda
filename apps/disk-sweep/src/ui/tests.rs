@@ -1024,7 +1024,7 @@ fn daylight_and_ember_can_be_chosen_in_settings() {
     }
     assert!(
         harness.query_by_label("Check for Updates").is_none(),
-        "only Tidybara itself has releases"
+        "only Dustpanda itself has releases"
     );
     harness.run_steps(20);
     screenshot(&mut harness, "settings");
@@ -1304,7 +1304,7 @@ fn the_access_banner_counts_only_what_access_opens() {
     let mut harness = whole_disk(Theme::Dark, false);
     // Of 19 locked folders, the 3 private ones.
     harness
-        .get_by_label("3 private folders were skipped. Full Disk Access lets Tidybara read them.");
+        .get_by_label("3 private folders were skipped. Full Disk Access lets Dustpanda read them.");
     screenshot(&mut harness, "access-banner");
 
     // Turned on since the scan: the way to include them is to scan again.
@@ -1865,9 +1865,9 @@ while [ $# -gt 0 ]; do
 done
 snapshot="$(dirname "$config")/snapshot.json"
 answer="no-scan"
-grep -q Movies "$snapshot" && grep -q -- --tidybara-mcp "$config" && echo "$allowed" | grep -q mcp__tidybara__propose_cleanup && answer="has-the-scan"
+grep -q Movies "$snapshot" && grep -q -- --dustpanda-mcp "$config" && echo "$allowed" | grep -q mcp__dustpanda__propose_cleanup && answer="has-the-scan"
 while read line; do
-echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__tidybara__biggest","input":{"under":"/x/Movies"}}]}}'
+echo '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"mcp__dustpanda__biggest","input":{"under":"/x/Movies"}}]}}'
 echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"$answer\"}]}}"
 echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 done"#;
@@ -1893,7 +1893,7 @@ fn the_ai_helpers_suggestions_are_outlined_and_go_to_cleanup_when_added() {
     let movies = root.join("Movies");
     let notes = root.join("notes.txt");
     let call = format!(
-        r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"t1","name":"mcp__tidybara__propose_cleanup","input":{{"items":[{{"path":"{}","reason":"Old films","safety":"safe"}},{{"path":"{}","reason":"A note","safety":"check_first"}},{{"path":"/etc/hosts","reason":"not scanned"}}]}}}}]}}}}"#,
+        r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"t1","name":"mcp__dustpanda__propose_cleanup","input":{{"items":[{{"path":"{}","reason":"Old films","safety":"safe"}},{{"path":"{}","reason":"A note","safety":"check_first"}},{{"path":"/etc/hosts","reason":"not scanned"}}]}}}}]}}}}"#,
         movies.display(),
         notes.display()
     );
@@ -1955,7 +1955,7 @@ fn a_space_goal_shows_how_far_the_ticked_items_get() {
     let goal = 2_000_000;
     assert!(zip < goal && movies > goal);
     let call = format!(
-        r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"t1","name":"mcp__tidybara__propose_cleanup","input":{{"goal_bytes":{goal},"items":[{{"path":"{}","reason":"Old films","safety":"check_first"}},{{"path":"{}","reason":"An old copy","safety":"safe"}}]}}}}]}}}}"#,
+        r#"{{"type":"assistant","message":{{"content":[{{"type":"tool_use","id":"t1","name":"mcp__dustpanda__propose_cleanup","input":{{"goal_bytes":{goal},"items":[{{"path":"{}","reason":"Old films","safety":"check_first"}},{{"path":"{}","reason":"An old copy","safety":"safe"}}]}}}}]}}}}"#,
         root.join("Movies").display(),
         root.join("Downloads/backup.zip").display()
     );
@@ -2046,7 +2046,7 @@ fn the_ai_helpers_first_question_about_a_scan_brings_what_was_found() {
     let script = r#"case "$1" in auth) echo '{"loggedIn": true}'; exit 0;; esac
 while read line; do
 n=$((n + 1)); answer="$n without"
-case "$line" in *"What Tidybara found"*biggest_that_can_be_cleared*Movies*) answer="$n with";; esac
+case "$line" in *"What Dustpanda found"*biggest_that_can_be_cleared*Movies*) answer="$n with";; esac
 echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"$answer\"}]}}"
 echo '{"type":"result","subtype":"success","is_error":false,"result":""}'
 done"#;
@@ -2487,7 +2487,7 @@ fn the_ai_helpers_effort_changes_in_the_same_chat() {
 fn the_ai_helper_folds_what_it_looked_at_into_one_line() {
     let (_folder, mut harness) = scanned(Theme::Dark);
     let script = r#"case "$1" in auth) echo '{"loggedIn": true}'; exit 0;; esac
-look() { echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"mcp__tidybara__$1\",\"input\":$2}]}}"; }
+look() { echo "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"mcp__dustpanda__$1\",\"input\":$2}]}}"; }
 while read line; do
 look overview '{}'
 look biggest '{}'

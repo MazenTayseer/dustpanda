@@ -367,7 +367,7 @@ mod tests {
                 PathBuf::from(root),
                 ScannedEntry::dir(
                     root,
-                    vec![ScannedEntry::dir("tidybara-test-never-exists", vec![])],
+                    vec![ScannedEntry::dir("dustpanda-test-never-exists", vec![])],
                 ),
             );
             let id = tree.node(Tree::ROOT).children[0];

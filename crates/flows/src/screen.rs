@@ -1,5 +1,5 @@
 //! One app's screen as a window holds it: the standalone app's own window, or the
-//! Tidybara hub, which holds Tidybara Disk's, Tidybara Dev's and Tidybara Apps' screens and
+//! Dustpanda hub, which holds Dustpanda Disk's, Dustpanda Dev's and Dustpanda Apps' screens and
 //! gathers what is picked in all of them into one Cleanup basket.
 
 use crate::{Collector, Event, Helper, Marks};
@@ -15,7 +15,7 @@ pub struct Picks<'a> {
     pub tree: &'a Tree,
     pub marks: &'a dyn Marks,
     pub collector: &'a Collector,
-    /// What the person has open: a folder (Tidybara Disk), a project (Dev) or an app (Apps).
+    /// What the person has open: a folder (Dustpanda Disk), a project (Dev) or an app (Apps).
     /// None, or the scan's root, while all of the scan shows.
     pub open: Option<NodeId>,
 }
@@ -58,7 +58,7 @@ pub trait Screen {
 }
 
 /// One frame of a standalone app's window holding `screen` alone: the top bar (with the
-/// window buttons and the AI helper's button), what sits under it (`under_top_bar`: Tidybara
+/// window buttons and the AI helper's button), what sits under it (`under_top_bar`: Dustpanda
 /// Disk's notices), the screen's own cleanup bar, the AI helper's panel while it is open,
 /// and the content as rounded panels.
 pub fn standalone<S: Screen>(

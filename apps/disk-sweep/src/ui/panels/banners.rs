@@ -63,7 +63,7 @@ pub fn banners(
             None => (
                 Tone::Caution,
                 format!(
-                    "{} {were} skipped. Full Disk Access lets Tidybara read {}.",
+                    "{} {were} skipped. Full Disk Access lets Dustpanda read {}.",
                     format::plural(private, "private folder"),
                     if private == 1 { "it" } else { "them" }
                 ),

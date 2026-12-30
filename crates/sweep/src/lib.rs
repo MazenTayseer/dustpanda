@@ -1,4 +1,4 @@
-//! What the Tidybara apps scan with. No UI.
+//! What the Dustpanda apps scan with. No UI.
 //!
 //! - `scan`   what is on disk: the scanner, the scan result, the background session
 //! - `system` the computer around the scan: disks, the Trash, protected places

@@ -27,7 +27,7 @@ pub fn hidden_space(ctx: &egui::Context, summary: &Summary, actions: &mut Vec<Ac
         |ui| {
             ui.label(
                 RichText::new(format!(
-                    "macOS says {used} of this disk is in use. Tidybara found {found} of it in folders. The other {hidden} is hidden: some always is, and Tidybara can’t clean it."
+                    "macOS says {used} of this disk is in use. Dustpanda found {found} of it in folders. The other {hidden} is hidden: some always is, and Dustpanda can’t clean it."
                 ))
                 .color(p.text_muted),
             );
@@ -59,7 +59,7 @@ pub fn hidden_space(ctx: &egui::Context, summary: &Summary, actions: &mut Vec<Ac
                 (
                     "Locked folders and the rest",
                     format!(
-                        "What’s inside {} Tidybara can’t open, plus snapshots and what every disk uses to keep track of files. macOS doesn’t say how much each takes, and clears snapshots by itself when the disk fills up.",
+                        "What’s inside {} Dustpanda can’t open, plus snapshots and what every disk uses to keep track of files. macOS doesn’t say how much each takes, and clears snapshots by itself when the disk fills up.",
                         format::plural(locked, "folder")
                     ),
                 )

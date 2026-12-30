@@ -226,7 +226,7 @@ const fn models(tool: &'static str, path: &'static str, rows: Rows) -> Cache {
 /// How an AI model comes back.
 pub const DOWNLOAD_AGAIN: &str = "Comes back only by downloading it again";
 
-/// The tool caches Tidybara Dev knows, each safe to clear: the tool downloads or rebuilds
+/// The tool caches Dustpanda Dev knows, each safe to clear: the tool downloads or rebuilds
 /// what it needs again. Left out on purpose: Maven's repository (it can hold artifacts
 /// only built here), pnpm's store (projects link into it), Xcode's Archives (your own
 /// builds), and Go's module cache (its files are read-only).
@@ -343,7 +343,7 @@ pub struct Finding {
     pub project: NodeId,
     pub kind: Kind,
     pub size: u64,
-    /// Tidybara Dev doesn't clear it (Docker's volumes, simulators in use): shown and
+    /// Dustpanda Dev doesn't clear it (Docker's volumes, simulators in use): shown and
     /// counted apart, never ticked.
     pub kept: bool,
 }

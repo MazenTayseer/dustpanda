@@ -1,4 +1,4 @@
-//! The parts every Tidybara app shares between finding things and removing them,
+//! The parts every Dustpanda app shares between finding things and removing them,
 //! drawn with the shared kit and working on a `sweep` scan:
 //!
 //! - `Collector`   the gathered items, waiting in the Trash bin
@@ -66,7 +66,7 @@ pub enum Event {
     RemoveFromCleanup(NodeId),
     /// Remove these items, to the Trash or permanently (confirmed).
     Remove(Vec<NodeId>, Removal),
-    /// Free this item so it can go (`Marks::held`): Tidybara Apps quits the open app.
+    /// Free this item so it can go (`Marks::held`): Dustpanda Apps quits the open app.
     Free(NodeId),
     /// Close the review without removing anything.
     CancelRemoval,
@@ -95,34 +95,34 @@ pub struct Hold {
 pub trait Marks {
     /// The item's color in the app's charts (its size or age step), when it has one.
     fn color(&self, id: NodeId) -> Option<Color32>;
-    /// A line about the item for the review, under its path (Tidybara Dev: how it comes back).
+    /// A line about the item for the review, under its path (Dustpanda Dev: how it comes back).
     fn note(&self, _id: NodeId) -> Option<String> {
         None
     }
     /// What the AI helper offers for Cleanup when it suggests the item: the item itself,
-    /// what stands for it (Tidybara Apps: a file an app keeps offers the app), or None when
-    /// it can't be offered (Tidybara Dev: anything but a junk folder that isn't kept).
+    /// what stands for it (Dustpanda Apps: a file an app keeps offers the app), or None when
+    /// it can't be offered (Dustpanda Dev: anything but a junk folder that isn't kept).
     fn suggest_as(&self, id: NodeId) -> Option<NodeId> {
         Some(id)
     }
     /// What the app's map opens for the item: the item itself, or what it belongs to there
-    /// (Tidybara Dev: its project or build folder; Tidybara Apps: what an app keeps). None
+    /// (Dustpanda Dev: its project or build folder; Dustpanda Apps: what an app keeps). None
     /// when the map has no place for it.
     fn opens(&self, id: NodeId) -> Option<NodeId> {
         Some(id)
     }
     /// The item's name in the bar and the review, when its own name says too little
-    /// (Tidybara Dev: "raycaster/target" instead of "target").
+    /// (Dustpanda Dev: "raycaster/target" instead of "target").
     fn name(&self, _id: NodeId) -> Option<String> {
         None
     }
-    /// The item's size, when it stands for more than itself (Tidybara Apps: an app with
+    /// The item's size, when it stands for more than itself (Dustpanda Apps: an app with
     /// everything it keeps).
     fn size(&self, _id: NodeId) -> Option<u64> {
         None
     }
     /// When the app was last opened, in seconds since 1970 (0: no record), for the AI
-    /// helper (Tidybara Apps).
+    /// helper (Dustpanda Apps).
     fn opened(&self, _id: NodeId) -> Option<u64> {
         None
     }
@@ -130,17 +130,17 @@ pub trait Marks {
     fn place(&self, _id: NodeId) -> Option<String> {
         None
     }
-    /// A warning about the item for the review (Tidybara Apps: "asks for your password").
+    /// A warning about the item for the review (Dustpanda Apps: "asks for your password").
     fn caution(&self, _id: NodeId) -> Option<String> {
         None
     }
-    /// Why the item can't go right now (Tidybara Apps: the app is open). It stays in
+    /// Why the item can't go right now (Dustpanda Apps: the app is open). It stays in
     /// Cleanup, but isn't counted or removed until this is None again.
     fn held(&self, _id: NodeId) -> Option<Hold> {
         None
     }
     /// When removing the item skips the Trash and can't be undone, a sentence that says so
-    /// (Tidybara Dev: what a tool clears with its own command). The review asks once more
+    /// (Dustpanda Dev: what a tool clears with its own command). The review asks once more
     /// before it.
     fn for_good(&self, _id: NodeId) -> Option<String> {
         None
@@ -154,7 +154,7 @@ pub trait Marks {
         None
     }
     /// What removing these items does, when it isn't only moving them to the Trash: the
-    /// cleanup bar's button and the review's (Tidybara Dev: "Review & Clear…", "Clear").
+    /// cleanup bar's button and the review's (Dustpanda Dev: "Review & Clear…", "Clear").
     fn remove_labels(&self, _ids: &[NodeId]) -> Option<(String, String)> {
         None
     }

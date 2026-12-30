@@ -1,4 +1,4 @@
-//! Tidybara Dev's screen: its state, its layout, and what each action does.
+//! Dustpanda Dev's screen: its state, its layout, and what each action does.
 
 use super::welcome::{self, Welcome};
 use super::{list, map, places_menu, results};
@@ -119,7 +119,7 @@ impl From<Click> for Action {
     }
 }
 
-/// What the shared parts (`flows`) report, as Tidybara Dev actions.
+/// What the shared parts (`flows`) report, as Dustpanda Dev actions.
 impl From<flows::Event> for Action {
     fn from(event: flows::Event) -> Self {
         use flows::Event;
@@ -483,8 +483,8 @@ impl Scan<'_> {
     }
 }
 
-/// Tidybara Dev's screen: the scan, its report, what is shown and picked, and everything
-/// drawn from it. The standalone app (`App`) puts it in its own window; the Tidybara
+/// Dustpanda Dev's screen: the scan, its report, what is shown and picked, and everything
+/// drawn from it. The standalone app (`App`) puts it in its own window; the Dustpanda
 /// hub puts the same screen in its card.
 #[derive(Default)]
 pub struct Screen {
@@ -1155,7 +1155,7 @@ pub fn now_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// How a window drives the screen (the standalone app's, or the Tidybara hub's).
+/// How a window drives the screen (the standalone app's, or the Dustpanda hub's).
 impl flows::Screen for Screen {
     /// Things to do every frame before drawing, shown or not: pick up scan results,
     /// refresh places, finish the tools' commands. Every screen a window holds is polled.

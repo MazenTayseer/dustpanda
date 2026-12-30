@@ -24,8 +24,8 @@ cat <<NOTES
 
 For macOS 11 or newer, on Apple silicon and Intel Macs.
 
-1. Open \`Tidybara-${tag#v}.dmg\` and drag Tidybara to Applications.
-2. Open Tidybara. macOS blocks it, because it isn't signed with an Apple certificate.
+1. Open \`Dustpanda-${tag#v}.dmg\` and drag Dustpanda to Applications.
+2. Open Dustpanda. macOS blocks it, because it isn't signed with an Apple certificate.
 3. Go to **System Settings › Privacy & Security** and choose **Open Anyway**.
 
 You only do this once per version. After an update, you may have to allow Full Disk Access again.

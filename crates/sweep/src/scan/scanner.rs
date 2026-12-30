@@ -193,7 +193,7 @@ pub fn scan(
         children: Vec::new(),
     };
 
-    // Our own thread pool, with tidybara stacks because each folder level uses a bit of stack.
+    // Our own thread pool, with dustpanda stacks because each folder level uses a bit of stack.
     let threads = std::thread::available_parallelism()
         .map_or(4, |n| n.get())
         .max(4);

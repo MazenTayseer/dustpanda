@@ -1,4 +1,4 @@
-//! The first page of the apps that scan (Tidybara Disk's and Tidybara Dev's): the places
+//! The first page of the apps that scan (Dustpanda Disk's and Dustpanda Dev's): the places
 //! to scan, a button that just scans, and a box for a question to the AI helper. The page
 //! stays while the scan runs: what it has read takes the title's place, a strip of colors
 //! the button's row, and nothing else moves.

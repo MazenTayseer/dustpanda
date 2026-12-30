@@ -1,13 +1,13 @@
-# Tidybara Dev
+# Dustpanda Dev
 
 Clears the folders your build tools rebuild on their own: `node_modules`,
 Rust's `target`, Python virtual environments and caches, Gradle and Xcode
-build data, and web build caches. Tidybara Dev groups them by project, shows
+build data, and web build caches. Dustpanda Dev groups them by project, shows
 when you last worked on each project, and moves the ones you choose to the
 Trash. Everything it finds comes back the next time you install or build.
 
 Written in pure Rust with [egui](https://github.com/emilk/egui), on the
-Tidybara shared code: scanning and removal from `crates/sweep`, the
+Dustpanda shared code: scanning and removal from `crates/sweep`, the
 cleanup flow (the Cleanup bar, the review, Settings) from `crates/flows`,
 and the look from the UI kit in `crates/ui`.
 
@@ -24,7 +24,7 @@ cargo run --release -p devsweep -- ~/Projects    # and scan a folder right away
 
 ```sh
 cargo install cargo-bundle --locked   # once
-cargo bundle --release                # in apps/dev-sweep: "../../target/release/bundle/osx/Tidybara Dev.app"
+cargo bundle --release                # in apps/dev-sweep: "../../target/release/bundle/osx/Dustpanda Dev.app"
 ```
 
 ## What it finds

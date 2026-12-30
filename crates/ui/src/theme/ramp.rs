@@ -1,9 +1,9 @@
 //! The charts' six-step color scales. Each step has a name, so the legend says what a
 //! color means and no item depends on color alone (its size or age is always written too).
 //!
-//! - size: Tidybara Disk colors files by how big they are. The steps scale with the scan,
+//! - size: Dustpanda Disk colors files by how big they are. The steps scale with the scan,
 //!   so a 300 GB home folder and a 40 MB project both use the whole ramp.
-//! - age: Tidybara Dev colors projects by how long they have gone untouched.
+//! - age: Dustpanda Dev colors projects by how long they have gone untouched.
 
 use super::Palette;
 use egui::Color32;

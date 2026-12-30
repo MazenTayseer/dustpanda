@@ -1,4 +1,4 @@
-//! Tidybara Disk's first page: what it knows of each disk and folder, for the page every
+//! Dustpanda Disk's first page: what it knows of each disk and folder, for the page every
 //! app that scans shares (`flows::first_page`).
 
 use crate::ui::widgets::icons::Icon;

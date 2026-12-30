@@ -13,7 +13,7 @@ pub const MAX_ITEMS: usize = 2000;
 /// A scan, as the helper sees it.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Snapshot {
-    /// Which app took it ("Tidybara Disk").
+    /// Which app took it ("Dustpanda Disk").
     pub app: String,
     /// What the scan covers, in the app's words ("the scanned folder").
     pub scope: String,
@@ -66,10 +66,10 @@ pub struct Item {
     /// Last change, in seconds since 1970 (0 when unknown).
     pub modified: u64,
     pub folder: bool,
-    /// What the app knows about it (Tidybara Dev: how it comes back).
+    /// What the app knows about it (Dustpanda Dev: how it comes back).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    /// Not in the scan: the person pointed at it, and Tidybara measured it apart.
+    /// Not in the scan: the person pointed at it, and Dustpanda measured it apart.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub outside: bool,
     /// A file's type, one of `TYPES`.
@@ -84,7 +84,7 @@ pub struct Item {
     /// Clearing it skips the Trash.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub for_good: bool,
-    /// The item that goes in its place (Tidybara Apps: a file an app keeps stands for
+    /// The item that goes in its place (Dustpanda Apps: a file an app keeps stands for
     /// the app).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub goes_as: Option<String>,
@@ -233,7 +233,7 @@ impl Workspace {
     }
 
     /// Writes the MCP config that starts `program args… <snapshot>` as the server
-    /// "tidybara", and returns its path.
+    /// "dustpanda", and returns its path.
     pub fn mcp_config(&self, program: &Path, args: &[&str]) -> io::Result<PathBuf> {
         std::fs::create_dir_all(self.cwd())?;
         let mut all: Vec<String> = args.iter().map(|a| a.to_string()).collect();
@@ -254,7 +254,7 @@ impl Workspace {
 }
 
 /// What every helper folder's name starts with, before the run's process id.
-pub const PREFIX: &str = "tidybara-ai-";
+pub const PREFIX: &str = "dustpanda-ai-";
 
 /// Removes the folders in `parent` that runs which have ended left behind (a crash or a
 /// force quit skips the cleanup on quitting). Folders of runs still going are kept.
@@ -308,7 +308,7 @@ mod tests {
             ..Default::default()
         };
         Snapshot {
-            app: "Tidybara Disk".into(),
+            app: "Dustpanda Disk".into(),
             scope: "the scanned folder".into(),
             root: "/home".into(),
             total_size: 100,
@@ -386,7 +386,7 @@ mod tests {
         let mine = parent
             .path()
             .join(format!("{PREFIX}{}-3", std::process::id()));
-        let other = parent.path().join("tidybara-notes");
+        let other = parent.path().join("dustpanda-notes");
         for dir in [&ended, &mine, &other] {
             std::fs::create_dir_all(dir.join("cwd")).unwrap();
         }
@@ -398,13 +398,13 @@ mod tests {
     #[test]
     fn the_workspace_is_removed_when_dropped() {
         let parent = tempfile::tempdir().unwrap();
-        let dir = parent.path().join("tidybara-ai");
+        let dir = parent.path().join("dustpanda-ai");
         let workspace = Workspace::create(dir.clone()).unwrap();
         let config = workspace
-            .mcp_config(Path::new("/Applications/Tidybara"), &["--tidybara-mcp"])
+            .mcp_config(Path::new("/Applications/Dustpanda"), &["--dustpanda-mcp"])
             .unwrap();
         let text = std::fs::read_to_string(config).unwrap();
-        assert!(text.contains("--tidybara-mcp"));
+        assert!(text.contains("--dustpanda-mcp"));
         assert!(text.contains("snapshot.json"));
         assert!(workspace.cwd().is_dir());
         drop(workspace);
