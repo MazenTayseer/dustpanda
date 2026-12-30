@@ -684,9 +684,11 @@ fn settings_scrolls_in_the_smallest_window() {
         window.contains_rect(harness.get_by_label(label).rect())
     };
     assert!(in_window(&harness, "Close settings"));
-    assert!(
-        !in_window(&harness, "Check for Updates"),
-        "it has to scroll"
+    // Only macOS has the part about protected folders. Without it, everything fits.
+    assert_eq!(
+        in_window(&harness, "Check for Updates"),
+        !kit::frame::MAC,
+        "it has to scroll on macOS"
     );
 
     harness.hover_at(window.center());
