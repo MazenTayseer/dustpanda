@@ -126,6 +126,7 @@ pub struct Shown<'a> {
     pub now: u64,
     pub home: Option<&'a Path>,
     pub full_disk_access: Option<bool>,
+    pub this_program: Option<&'a Path>,
 }
 
 impl<'a> Shown<'a> {
@@ -149,6 +150,22 @@ impl<'a> Shown<'a> {
             });
         }
         apps
+    }
+
+    /// What "Choose all" is about: the apps of the list shown, but not those that can't go:
+    /// the app this runs in, and the ones macOS protects (only their files would be removed).
+    pub fn choosable(&self) -> Vec<NodeId> {
+        let is_this_app = |entry: &Entry| {
+            entry
+                .bundle()
+                .zip(self.this_program)
+                .is_some_and(|(b, program)| program.starts_with(self.inventory.tree.path(b)))
+        };
+        self.apps()
+            .into_iter()
+            .filter(|entry| !entry.protected && !is_this_app(entry))
+            .filter_map(Entry::anchor)
+            .collect()
     }
 
     /// The app `anchor` stands for.
@@ -424,7 +441,7 @@ pub struct Screen {
     pub(super) inventory: Option<Inventory>,
     search: Option<Search>,
     pub(super) view: View,
-    collector: Collector,
+    pub(super) collector: Collector,
     /// What the AI helper suggests (marked in the list).
     pub(super) suggested: HashSet<NodeId>,
     /// Pieces left out of their app's removal.
@@ -442,6 +459,8 @@ pub struct Screen {
     pub(super) icons: Icons,
     full_disk_access: Option<bool>,
     disk_name: String,
+    /// The program running this, to know its own app in the list.
+    pub(super) this_program: Option<PathBuf>,
     /// An app to show once the search is done (given on the command line).
     pending: Option<PathBuf>,
     was_focused: bool,
@@ -478,6 +497,7 @@ macro_rules! shown {
             now: $screen.now,
             home: $home,
             full_disk_access: $screen.full_disk_access,
+            this_program: $screen.this_program.as_deref(),
         })
     };
 }
@@ -494,6 +514,7 @@ impl Screen {
     pub fn new(_settings: ScreenSettings) -> Self {
         Screen {
             places: Places::here(),
+            this_program: std::env::current_exe().ok(),
             ..Screen::default()
         }
     }

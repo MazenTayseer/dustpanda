@@ -63,7 +63,9 @@ does.
 - Pick an app to see what it keeps; double-click it (or its block on the
   shelves) to take it apart into a ring of its pieces.
 - Untick a piece to leave it when the app goes. The app itself always goes.
-- Tick apps to add them to Cleanup, then **Review & Move to Trash**. A running
+- Tick apps to add them to Cleanup, or **Choose all** for every app in the list
+  (with a search, only the matches; never this app itself or apps macOS
+  protects, like Safari), then **Review & Move to Trash**. A running
   app is never removed: quit it first (the banner offers to). Items in
   `/Library`, and apps installed by another user, ask for your password once
   for the whole batch. In the Trash they still belong to the system, so emptying

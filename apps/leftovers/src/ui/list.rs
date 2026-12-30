@@ -1,5 +1,5 @@
-//! The app panel: Installed and Already removed, the search field, then the apps
-//! (installed ones oldest first, removed ones largest first; each with a tick box, its
+//! The app panel: Installed and Already removed, the search field, "Choose all", then the
+//! apps (installed ones oldest first, removed ones largest first; each with a tick box, its
 //! tile, how long unopened and its age color) and, under an open one, its pieces. Under
 //! the list: the details strip for what is selected.
 
@@ -106,7 +106,7 @@ fn on_key(
     }
 }
 
-/// Installed and Already removed, then the search field.
+/// Installed and Already removed, the search field, then "Choose all".
 fn toolbar(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
     ui.add_space(space::INSET - 4.0);
     ui.spacing_mut().interact_size.y = 0.0;
@@ -134,6 +134,51 @@ fn toolbar(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
         }
     });
     ui.add_space(6.0);
+    choose_all(ui, shown, actions);
+}
+
+/// A tick box for every app of the list at once, over the apps' own, and how many that is.
+fn choose_all(ui: &mut Ui, shown: &Shown, actions: &mut Vec<Action>) {
+    let apps = shown.choosable();
+    if apps.is_empty() {
+        return;
+    }
+    let (chosen, others): (Vec<_>, Vec<_>) =
+        apps.iter().partition(|id| shown.collected.contains(id));
+    let tick = match (chosen.len(), others.len()) {
+        (0, _) => Tick::Off,
+        (_, 0) => Tick::On,
+        _ => Tick::Some,
+    };
+    let size = vec2(ui.available_width(), ROW_HEIGHT);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let y = rect.center().y;
+    let words = widgets::TickWords {
+        label: "Choose all",
+        tick: "Add every app in this list to Cleanup",
+        untick: "Take every app in this list back out of Cleanup",
+    };
+    let at = pos2(rect.left() + space::INSET + 26.0, y);
+    if widgets::tick_box_with_text(ui, at, "choose-all", tick, "Choose all", &words) {
+        if tick == Tick::On {
+            actions.extend(chosen.into_iter().map(Action::RemoveFromCleanup));
+        } else {
+            actions.push(Action::AddToCleanup(others));
+        }
+    }
+    let count = egui::Label::new(
+        RichText::new(format::plural(apps.len() as u64, "app"))
+            .font(theme::text::small())
+            .color(shown.palette.text_muted),
+    );
+    let right = Rect::from_min_max(rect.min, pos2(rect.right() - space::INSET, rect.bottom()));
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
+    ui.scope_builder(
+        egui::UiBuilder::new().max_rect(right).layout(layout),
+        |ui| {
+            ui.add(count);
+        },
+    );
 }
 
 fn app_row(ui: &mut Ui, shown: &Shown, entry: &Entry, actions: &mut Vec<Action>) {

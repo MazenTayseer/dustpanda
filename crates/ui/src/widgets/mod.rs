@@ -35,7 +35,9 @@ pub use button::{
     icon_button, icon_button_sized, menu_button, menu_button_up_to, nav_buttons,
     primary_icon_button, settings_button, small_icon_button, split_button, toggle_button,
 };
-pub use checkbox::{Tick, TickWords, paint_checkbox, paint_tick_badge, tick_box};
+pub use checkbox::{
+    Tick, TickWords, paint_checkbox, paint_tick_badge, tick_box, tick_box_with_text,
+};
 pub use chip::{CHIP_HEIGHT, ChipClick, ChipDetail, ChipWords, chip, color_chip, color_chip_width};
 pub use code_text::{code_in, code_text, code_text_with_links};
 pub use command_box::command_box;

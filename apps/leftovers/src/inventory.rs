@@ -38,6 +38,8 @@ pub struct Entry {
     /// When it was last opened (a removed app: when its files last changed), in seconds
     /// since 1970; 0 when unknown.
     pub last_used: u64,
+    /// Whether macOS keeps the app from being removed (Safari).
+    pub protected: bool,
 }
 
 impl Entry {
@@ -251,6 +253,9 @@ fn entry(
     measured: Vec<(PathBuf, Kind, Domain, ScannedEntry)>,
 ) -> Entry {
     let newest = measured.iter().map(|m| m.3.modified).max().unwrap_or(0);
+    let protected = measured
+        .iter()
+        .any(|(path, kind, ..)| *kind == Kind::App && is_protected(path));
     let mut pieces: Vec<Piece> = measured
         .into_iter()
         .map(|(path, kind, domain, scanned)| Piece {
@@ -266,7 +271,24 @@ fn entry(
         bundle_id,
         pieces,
         last_used: last_used.unwrap_or(newest),
+        protected,
     }
+}
+
+/// Whether macOS lets no one remove what is at `path`, not even with a password. For a link,
+/// as Safari is in Applications, this is about the link itself.
+#[cfg(target_os = "macos")]
+fn is_protected(path: &Path) -> bool {
+    use std::os::macos::fs::MetadataExt;
+    /// `SF_RESTRICTED` in macOS's `sys/stat.h`.
+    const RESTRICTED: u32 = 0x0008_0000;
+    path.symlink_metadata()
+        .is_ok_and(|meta| meta.st_flags() & RESTRICTED != 0)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn is_protected(_path: &Path) -> bool {
+    false
 }
 
 /// Measures a file or folder: the space it uses, whether all of it could be read, and
@@ -349,6 +371,16 @@ mod tests {
             aliases: vec![],
             path,
         }
+    }
+
+    /// Only reads what kind of folder macOS's own is; a test can't make one like it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn what_macos_protects_is_told_from_other_apps() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!is_protected(&app(dir.path(), "One").path));
+        assert!(!is_protected(&dir.path().join("Gone.app")));
+        assert!(is_protected(Path::new("/System")));
     }
 
     fn leftover(dir: &Path, folder: &str, name: &str, bytes: usize, domain: Domain) -> Leftover {

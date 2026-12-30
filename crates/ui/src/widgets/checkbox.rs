@@ -66,15 +66,52 @@ pub fn tick_box(
     tick: Tick,
     words: &TickWords<'_>,
 ) -> bool {
+    let space = box_at(at).expand(4.0);
+    tick_box_in(ui, space, at, id, tick, words)
+}
+
+/// A tick box centered on `at` with `text` after it, which ticks it too. Returns whether it
+/// was clicked. A screen reader reads the label in `words`.
+pub fn tick_box_with_text(
+    ui: &Ui,
+    at: Pos2,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    tick: Tick,
+    text: &str,
+    words: &TickWords<'_>,
+) -> bool {
     let p = theme::palette(ui.ctx());
-    let rect = Rect::from_center_size(at, vec2(16.0, 16.0));
+    let left = egui::pos2(box_at(at).right() + 8.0, at.y);
+    let font = theme::text::strong();
+    let text = ui
+        .painter()
+        .text(left, egui::Align2::LEFT_CENTER, text, font, p.text);
+    let space = box_at(at).expand(4.0).union(text);
+    tick_box_in(ui, space, at, id, tick, words)
+}
+
+/// The square of a tick box centered on `at`.
+fn box_at(at: Pos2) -> Rect {
+    Rect::from_center_size(at, vec2(16.0, 16.0))
+}
+
+/// A tick box centered on `at` that takes clicks anywhere in `space`.
+fn tick_box_in(
+    ui: &Ui,
+    space: Rect,
+    at: Pos2,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    tick: Tick,
+    words: &TickWords<'_>,
+) -> bool {
+    let p = theme::palette(ui.ctx());
     let on = tick == Tick::On;
     let response = ui
-        .interact(rect.expand(4.0), ui.scope_id().with(id), Sense::click())
+        .interact(space, ui.scope_id().with(id), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(if on { words.untick } else { words.tick });
     response
         .widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, words.label));
-    paint_checkbox(ui.painter(), rect, tick, p);
+    paint_checkbox(ui.painter(), box_at(at), tick, p);
     response.clicked()
 }

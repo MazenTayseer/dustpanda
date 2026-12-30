@@ -504,6 +504,90 @@ fn searching_narrows_the_list() {
     harness.get_by_label("No apps match");
 }
 
+/// Clicks "Choose all", and returns how many apps are in Cleanup then.
+fn choose_all(harness: &mut Harness<'_, App>) -> usize {
+    harness.get_by_label("Choose all").click();
+    harness.run_steps(3);
+    harness.state().screen.cleanup_len()
+}
+
+#[test]
+fn choose_all_puts_every_app_in_cleanup_and_takes_them_out() {
+    for theme_kind in [Theme::Light, Theme::Dark] {
+        let (_dir, places) = computer();
+        let mut harness = harness(theme_kind, places);
+        harness.get_by_label("5 apps");
+        // With some chosen already, the rest join them.
+        let docker = app(&harness, "Docker");
+        act(&mut harness, Action::ToggleCleanup(docker));
+        screenshot(&mut harness, &format!("choose-some-{theme_kind:?}"));
+        assert_eq!(choose_all(&mut harness), 5);
+        screenshot(&mut harness, &format!("choose-all-{theme_kind:?}"));
+        assert_eq!(choose_all(&mut harness), 0);
+    }
+}
+
+#[test]
+fn choose_all_is_only_about_the_apps_listed() {
+    let (_dir, places) = computer();
+    let mut harness = harness(Theme::Light, places);
+    let (docker, steam) = (app(&harness, "Docker"), app(&harness, "Steam"));
+    let chosen = |harness: &Harness<'_, App>| harness.state().screen.collector.ids();
+    act(&mut harness, Action::ToggleCleanup(steam));
+    // What the search hides stays as it was, both ways.
+    act(&mut harness, Action::SetSearch("doc".into()));
+    // Once for the list, once for Cleanup.
+    assert_eq!(harness.query_all_by_label("1 app").count(), 2);
+    choose_all(&mut harness);
+    assert_eq!(chosen(&harness), [steam, docker].into());
+    choose_all(&mut harness);
+    assert_eq!(chosen(&harness), [steam].into());
+    // And so does the other list.
+    act(&mut harness, Action::SetSearch(String::new()));
+    act(&mut harness, Action::SetTab(Tab::Removed));
+    assert_eq!(choose_all(&mut harness), 3);
+    assert_eq!(choose_all(&mut harness), 1);
+    // With nothing listed there is nothing to choose.
+    act(&mut harness, Action::SetSearch("zzz".into()));
+    assert!(harness.query_by_label("Choose all").is_none());
+}
+
+/// macOS keeps its own apps (Safari): removing one would only take its files.
+#[test]
+fn choose_all_leaves_out_the_apps_macos_protects() {
+    let (_dir, places) = computer();
+    let mut harness = harness(Theme::Light, places);
+    let inventory = harness.state_mut().screen.inventory.as_mut().unwrap();
+    for entry in &mut inventory.installed {
+        assert!(!entry.protected, "{} is made up", entry.name);
+        entry.protected = entry.name == "Figma";
+    }
+    let figma = app(&harness, "Figma");
+    harness.run_steps(2);
+    assert_eq!(choose_all(&mut harness), 4);
+    assert!(!harness.state().screen.collector.ids().contains(&figma));
+}
+
+/// The app that is running can't remove itself, so it isn't chosen with the others.
+#[test]
+fn choose_all_leaves_out_this_app() {
+    let (_dir, places) = computer();
+    let slack_path = places.root.join("Applications/Slack.app");
+    let mut harness = harness(Theme::Light, places);
+    harness.state_mut().screen.this_program = Some(slack_path.join("Contents/MacOS/app"));
+    let slack = app(&harness, "Slack");
+    harness.run_steps(2);
+    harness.get_by_label("4 apps");
+    assert_eq!(choose_all(&mut harness), 4);
+    assert!(!harness.state().screen.collector.ids().contains(&slack));
+    // Chosen by hand it stays: "Choose all" is not about it.
+    act(&mut harness, Action::ToggleCleanup(slack));
+    assert_eq!(choose_all(&mut harness), 1);
+    // Alone in the list, it leaves nothing to choose.
+    act(&mut harness, Action::SetSearch("slack".into()));
+    assert!(harness.query_by_label("Choose all").is_none());
+}
+
 /// Looks through this Mac's own apps and saves pictures (reads only; removes nothing).
 /// Run with `LEFTOVERS_SCREENSHOTS=<folder> cargo test -p leftovers -- --ignored`.
 #[test]
@@ -551,7 +635,7 @@ fn temp_dir() -> tempfile::TempDir {
 fn the_theme_survives_a_restart() {
     // Daylight, since Ember is what a fresh install has anyway.
     let (_dir, places) = computer();
-    let mut harness = harness(Theme::Dark, places);
+    let mut harness = harness(Theme::Dark, places.clone());
     act(
         &mut harness,
         Action::SetTheme(theme::ThemeId::Daylight.into()),
@@ -565,8 +649,11 @@ fn the_theme_survives_a_restart() {
         .build_eframe(move |cc| {
             theme::install(&cc.egui_ctx);
             cc.storage = Some(storage);
-            // No frame runs, so it never starts looking through this computer's apps.
-            App::new(cc, None)
+            let mut app = App::new(cc, None);
+            // The harness draws a frame, which starts the search: not on this computer.
+            app.screen.places = Some(places);
+            app.screen.made_up = true;
+            app
         });
     assert_eq!(theme::active(&reopened.ctx), theme::ThemeId::Daylight);
 }
