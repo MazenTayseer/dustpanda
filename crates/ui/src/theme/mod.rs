@@ -156,7 +156,7 @@ pub fn backdrop(p: &Palette) -> Color32 {
         Color32::from_black_alpha(150)
     } else {
         // Daylight dims toward its own navy rather than gray.
-        Color32::from_rgba_unmultiplied(16, 40, 74, 90)
+        Color32::from_rgba_unmultiplied(5, 41, 77, 90)
     }
 }
 

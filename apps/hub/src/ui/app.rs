@@ -107,6 +107,7 @@ impl App {
             .storage
             .and_then(|s| eframe::get_value(s, eframe::APP_KEY))
             .unwrap_or_default();
+        kit::window_colors::use_srgb(cc);
         theme::apply(&cc.egui_ctx, settings.theme_id);
         shortcuts::install_menus(
             &cc.egui_ctx,

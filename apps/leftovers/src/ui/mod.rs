@@ -66,14 +66,14 @@ pub fn run() -> eframe::Result {
 /// The calm colors app tiles are filled with, picked by name so an app keeps its color.
 /// They mark which app is which and mean nothing else, so they stay out of the charts.
 const TILE_COLORS: [Color32; 8] = [
-    Color32::from_rgb(0x3b, 0x5b, 0x8c),
-    Color32::from_rgb(0x2f, 0x7a, 0x6b),
-    Color32::from_rgb(0x8a, 0x4f, 0x7d),
-    Color32::from_rgb(0x9a, 0x5b, 0x2e),
-    Color32::from_rgb(0x4a, 0x4f, 0x8f),
-    Color32::from_rgb(0x55, 0x6b, 0x2f),
-    Color32::from_rgb(0x8c, 0x3f, 0x4a),
-    Color32::from_rgb(0x3f, 0x6f, 0x86),
+    Color32::from_rgb(0x30, 0x5c, 0x90),
+    Color32::from_rgb(0x00, 0x7c, 0x6b),
+    Color32::from_rgb(0x93, 0x4b, 0x80),
+    Color32::from_rgb(0xa4, 0x57, 0x21),
+    Color32::from_rgb(0x49, 0x4f, 0x94),
+    Color32::from_rgb(0x4f, 0x6c, 0x24),
+    Color32::from_rgb(0x97, 0x39, 0x49),
+    Color32::from_rgb(0x2c, 0x70, 0x89),
 ];
 
 /// An app's tile: its own icon, or until that is read (or when it has none) a rounded

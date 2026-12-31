@@ -11,6 +11,7 @@
 //! - `motion`         whether to move things (macOS's Reduce Motion)
 //! - `format`         sizes, counts, percents and times as people read them
 //! - `window_buttons` macOS: centers the window buttons in the app's top bar
+//! - `window_colors`  macOS: keeps colors the same on every screen
 
 pub mod a11y;
 mod focus;
@@ -21,3 +22,4 @@ pub mod shortcuts;
 pub mod theme;
 pub mod widgets;
 pub mod window_buttons;
+pub mod window_colors;

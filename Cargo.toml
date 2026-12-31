@@ -19,7 +19,7 @@ serde = { version = "1", features = ["derive"] }
 raw-window-handle = "0.6"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSString"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow", "NSControl", "NSButton", "NSApplication", "NSMenu", "NSMenuItem", "NSWorkspace", "NSAccessibility"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow", "NSControl", "NSButton", "NSApplication", "NSMenu", "NSMenuItem", "NSWorkspace", "NSAccessibility", "NSColorSpace"] }
 kit = { package = "cleaning-kits-ui", path = "crates/ui" }
 sweep = { package = "cleaning-kits-sweep", path = "crates/sweep" }
 flows = { package = "cleaning-kits-flows", path = "crates/flows" }
